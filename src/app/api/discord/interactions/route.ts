@@ -1,0 +1,2905 @@
+import { after } from "next/server";
+import { revalidatePath } from "next/cache";
+import nacl from "tweetnacl";
+
+import { isDiscordAdminUser } from "@/auth";
+import { getDb } from "@/db";
+import { commitments, payments } from "@/db/schema";
+import {
+  getAgreementNeedsReview,
+  getDueSoon,
+  getGmgKpis,
+  getHireableProjectsForStudio,
+  getLedgerAccounts,
+  getLedgerAccountUtilization,
+  getOpenCommitmentsForProject,
+  getPayableProjectsForStudio,
+  getProjectBudgetPressure,
+  getProjectById,
+  getResourceLines,
+  getRobuxToUsdRate,
+  getStudioDetail,
+  getStudioOverviews,
+  nextCommitmentPublicCode,
+  toNumber,
+  type DueObligation,
+  type GmgKpis,
+  type OpenCommitmentRow,
+  type StudioOverview,
+} from "@/lib/budget/queries";
+import { syncCommitmentPaidStatusFromLedger } from "@/lib/budget/payment-ledger";
+import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
+import {
+  ANSI,
+  ansiBlock,
+  ansiTable,
+  clip,
+  coloredBar,
+  coloredBarNoPercent,
+  stackedBarWithLegend,
+  daysUntil,
+  flag,
+  fmtCompactUsd,
+  heroNumber,
+  paint,
+  relTs,
+  shortCalendar,
+} from "@/lib/discord/visuals";
+import { formatUsd } from "@/lib/format-money";
+import { eq, or } from "drizzle-orm";
+
+export const runtime = "nodejs";
+
+const EPHEMERAL = 64;
+const COLOR_FOREST = 0x5fca94;
+const COLOR_CANOPY = 0x38a872;
+const COLOR_GOLD = 0xd4a254;
+const COLOR_AZURE = 0x6a7cff;
+const COLOR_DANGER = 0xd95f5f;
+const COLOR_GMG = 0xe14242;
+const COLOR_GMG_DEEP = 0xb91c1c;
+const EMBED_FOOTER = "ForestlyGames budget ops";
+
+const ASSET_PANEL_THUMB = "/brand/mascot-smile.png";
+const ASSET_FOREST_MARK = "/brand/fg-forest-mark.png";
+const ASSET_LOGO = "/brand/fg-logo.png";
+const ASSET_GAMES_ICON = "/brand/forestlygames-discord.png";
+const ASSET_DEVS_ICON = "/brand/forestlydevs-discord.png";
+const ASSET_FOOTER_ICON = "/brand/forestlygames-discord.png";
+
+const RESPONSE_CHANNEL_MESSAGE = 4;
+const RESPONSE_DEFERRED_CHANNEL_MESSAGE = 5;
+const RESPONSE_UPDATE_MESSAGE = 7;
+const RESPONSE_MODAL = 9;
+
+const BTN_PRIMARY = 1;
+const BTN_SECONDARY = 2;
+const BTN_SUCCESS = 3;
+
+const TEXT_INPUT_SHORT = 1;
+const TEXT_INPUT_PARAGRAPH = 2;
+
+const STRING_SELECT = 3;
+
+const MODAL_PAY_PREFIX = "m:pay:";
+const MODAL_HIRE_PREFIX = "m:hire:";
+
+const PAY_METHOD_MANUAL = "__manual__";
+
+const HIRE_CURRENCIES = ["USD", "ROBUX"] as const;
+type HireCurrency = (typeof HIRE_CURRENCIES)[number];
+
+type DiscordEmbed = {
+  title?: string;
+  description?: string;
+  color?: number;
+  fields?: Array<{ name: string; value: string; inline?: boolean }>;
+  footer?: { text: string; icon_url?: string };
+  timestamp?: string;
+  thumbnail?: { url: string };
+  image?: { url: string };
+  author?: { name: string; icon_url?: string };
+};
+
+type ViewCtx = {
+  assetBase: string | null;
+  /** Discord user id of the caller; used for `<@uid>` mentions in panel cards. */
+  userId: string | null;
+};
+
+type DiscordButton = {
+  type: 2;
+  style: number;
+  label: string;
+  custom_id?: string;
+  url?: string;
+  emoji?: { name: string };
+  disabled?: boolean;
+};
+
+type DiscordSelectOption = {
+  label: string;
+  value: string;
+  description?: string;
+  emoji?: { name: string };
+  default?: boolean;
+};
+
+type DiscordStringSelect = {
+  type: 3;
+  custom_id: string;
+  placeholder?: string;
+  min_values?: number;
+  max_values?: number;
+  options: DiscordSelectOption[];
+  disabled?: boolean;
+};
+
+type DiscordActionRow = {
+  type: 1;
+  components: Array<DiscordButton | DiscordStringSelect>;
+};
+
+type DiscordTextInput = {
+  type: 4;
+  custom_id: string;
+  label: string;
+  style: typeof TEXT_INPUT_SHORT | typeof TEXT_INPUT_PARAGRAPH;
+  min_length?: number;
+  max_length?: number;
+  required?: boolean;
+  value?: string;
+  placeholder?: string;
+};
+
+type DiscordModalActionRow = {
+  type: 1;
+  components: DiscordTextInput[];
+};
+
+type DiscordModalPayload = {
+  custom_id: string;
+  title: string;
+  components: DiscordModalActionRow[];
+};
+
+type DiscordPayload = {
+  embeds: DiscordEmbed[];
+  components?: DiscordActionRow[];
+};
+
+type DiscordInteraction = {
+  type: number;
+  id: string;
+  token: string;
+  member?: { user?: { id: string } };
+  user?: { id: string };
+  data?: {
+    name?: string;
+    custom_id?: string;
+    values?: string[];
+    component_type?: number;
+    options?: Array<{ name: string; type: number; value?: string | number; options?: unknown[] }>;
+    components?: Array<{
+      type: number;
+      components?: Array<{ type: number; custom_id?: string; value?: string }>;
+    }>;
+  };
+};
+
+function verifyRequest(publicKey: string, signature: string, timestamp: string, body: string): boolean {
+  try {
+    const pk = Buffer.from(publicKey, "hex");
+    const sig = Buffer.from(signature, "hex");
+    const msg = Buffer.concat([Buffer.from(timestamp), Buffer.from(body)]);
+    return nacl.sign.detached.verify(msg, sig, pk);
+  } catch {
+    return false;
+  }
+}
+
+function discordUserId(i: DiscordInteraction): string | null {
+  return i.member?.user?.id ?? i.user?.id ?? null;
+}
+
+function getAssetBase(request: Request): string | null {
+  const envBase = (process.env.PUBLIC_SITE_URL ?? process.env.AUTH_URL ?? "").trim().replace(/\/$/, "");
+  if (envBase.startsWith("https://")) return envBase;
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "";
+  const proto = request.headers.get("x-forwarded-proto") ?? "https";
+  if (!host || host.startsWith("localhost") || host.startsWith("127.")) return null;
+  return `${proto}://${host}`;
+}
+
+function assetUrl(ctx: ViewCtx, path: string): string | undefined {
+  if (!ctx.assetBase) return undefined;
+  return `${ctx.assetBase}${path}`;
+}
+
+function makeEmbed(ctx: ViewCtx, input: DiscordEmbed): DiscordEmbed {
+  const footerIcon = assetUrl(ctx, ASSET_FOOTER_ICON);
+  return {
+    color: COLOR_FOREST,
+    timestamp: new Date().toISOString(),
+    footer: { text: EMBED_FOOTER, ...(footerIcon ? { icon_url: footerIcon } : {}) },
+    ...input,
+  };
+}
+
+function thumbnail(ctx: ViewCtx, path: string): { thumbnail: { url: string } } | object {
+  const url = assetUrl(ctx, path);
+  return url ? { thumbnail: { url } } : {};
+}
+
+function author(ctx: ViewCtx, name: string, iconPath?: string): { author: DiscordEmbed["author"] } | object {
+  const icon = iconPath ? assetUrl(ctx, iconPath) : undefined;
+  return { author: { name, ...(icon ? { icon_url: icon } : {}) } };
+}
+
+function optionMap(interaction: DiscordInteraction): Record<string, string | number | undefined> {
+  return Object.fromEntries((interaction.data?.options ?? []).map((o) => [o.name, o.value]));
+}
+
+function optionNumber(interaction: DiscordInteraction, name: string, fallback: number): number {
+  const value = optionMap(interaction)[name];
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function optionString(interaction: DiscordInteraction, name: string): string {
+  const value = optionMap(interaction)[name];
+  return typeof value === "string" ? value : value != null ? String(value) : "";
+}
+
+function parseUsdInput(value: string): string | null {
+  const amount = Number.parseFloat(value.replace(/,/g, ""));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return amount.toFixed(2);
+}
+
+function button(opts: { id: string; label: string; style?: number; emoji?: string; disabled?: boolean }): DiscordButton {
+  return {
+    type: 2,
+    style: opts.style ?? BTN_SECONDARY,
+    label: opts.label,
+    custom_id: opts.id,
+    ...(opts.emoji ? { emoji: { name: opts.emoji } } : {}),
+    ...(opts.disabled ? { disabled: true } : {}),
+  };
+}
+
+function row(...components: Array<DiscordButton | DiscordStringSelect>): DiscordActionRow {
+  return { type: 1, components };
+}
+
+function stringSelect(opts: {
+  id: string;
+  placeholder?: string;
+  options: DiscordSelectOption[];
+  disabled?: boolean;
+}): DiscordStringSelect {
+  return {
+    type: STRING_SELECT,
+    custom_id: opts.id,
+    placeholder: opts.placeholder,
+    options: opts.options.slice(0, 25),
+    ...(opts.disabled ? { disabled: true } : {}),
+  };
+}
+
+function selectRow(select: DiscordStringSelect): DiscordActionRow {
+  return { type: 1, components: [select] };
+}
+
+function interactionValues(interaction: DiscordInteraction): string[] {
+  return interaction.data?.values ?? [];
+}
+
+function interactionFirstValue(interaction: DiscordInteraction): string {
+  return interactionValues(interaction)[0] ?? "";
+}
+
+/** Safely truncate a string for Discord select menu labels (max 100 chars). */
+function clipLabel(value: string, max = 100): string {
+  return clip(value, max);
+}
+
+function isHireCurrency(value: string): value is HireCurrency {
+  return (HIRE_CURRENCIES as readonly string[]).includes(value);
+}
+
+function parseUsdAmount(value: string): number | null {
+  const parsed = Number.parseFloat(value.replace(/[,$\s]/g, ""));
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+function parseRobuxAmount(value: string): number | null {
+  const parsed = Number.parseFloat(value.replace(/[R$,\s]/g, ""));
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  return Math.round(parsed);
+}
+
+function fmtRobux(amount: number): string {
+  return `R$${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+function commitmentDisplayRemaining(c: OpenCommitmentRow, robuxRate: number): {
+  text: string;
+  native: number;
+} {
+  if (c.currency === "ROBUX" && robuxRate > 0) {
+    const nativeRemaining = c.remainingUsd / robuxRate;
+    return { text: fmtRobux(nativeRemaining), native: nativeRemaining };
+  }
+  return { text: fmtCompactUsd(c.remainingUsd), native: c.remainingUsd };
+}
+
+function commitmentDisplayAmount(c: OpenCommitmentRow, robuxRate: number): string {
+  if (c.currency === "ROBUX" && robuxRate > 0) {
+    return fmtRobux(c.amountUsdEquivalent / robuxRate);
+  }
+  return fmtCompactUsd(c.amountUsdEquivalent);
+}
+
+function textInput(opts: {
+  id: string;
+  label: string;
+  style?: typeof TEXT_INPUT_SHORT | typeof TEXT_INPUT_PARAGRAPH;
+  required?: boolean;
+  placeholder?: string;
+  value?: string;
+  minLength?: number;
+  maxLength?: number;
+}): DiscordModalActionRow {
+  return {
+    type: 1,
+    components: [
+      {
+        type: 4,
+        custom_id: opts.id,
+        label: opts.label,
+        style: opts.style ?? TEXT_INPUT_SHORT,
+        required: opts.required ?? true,
+        ...(opts.placeholder ? { placeholder: opts.placeholder } : {}),
+        ...(opts.value ? { value: opts.value } : {}),
+        ...(opts.minLength ? { min_length: opts.minLength } : {}),
+        ...(opts.maxLength ? { max_length: opts.maxLength } : {}),
+      },
+    ],
+  };
+}
+
+function modalResponse(data: DiscordModalPayload) {
+  return Response.json({ type: RESPONSE_MODAL, data });
+}
+
+function updateMessageResponse(payload: DiscordPayload) {
+  return Response.json({ type: RESPONSE_UPDATE_MESSAGE, data: sanitizePayload(payload) });
+}
+
+function modalValues(interaction: DiscordInteraction): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const row of interaction.data?.components ?? []) {
+    for (const component of row.components ?? []) {
+      if (component.custom_id) values[component.custom_id] = component.value ?? "";
+    }
+  }
+  return values;
+}
+
+/* ---------- wizard primitives ---------- */
+
+type WizardField = {
+  name: string;
+  value: string;
+  inline?: boolean;
+};
+
+type WizardOpts = {
+  ctx: ViewCtx;
+  flow: "hire" | "pay";
+  step: number;
+  totalSteps: number;
+  title: string;
+  prompt: string;
+  state: WizardField[];
+  color?: number;
+};
+
+function wizardEmbed(opts: WizardOpts): DiscordEmbed {
+  const headerIcon = opts.flow === "pay" ? ASSET_GAMES_ICON : ASSET_DEVS_ICON;
+  const accent =
+    opts.color ?? (opts.flow === "pay" ? COLOR_GOLD : COLOR_AZURE);
+  return makeEmbed(opts.ctx, {
+    ...author(
+      opts.ctx,
+      opts.flow === "pay" ? "Record a payment" : "Create a commitment",
+      headerIcon,
+    ),
+    title: opts.title,
+    description: [
+      `**Step ${opts.step} of ${opts.totalSteps}** · ${opts.prompt}`,
+      opts.ctx.userId ? `Started by <@${opts.ctx.userId}> · ${relTs(new Date())}` : relTs(new Date()),
+    ].join("\n"),
+    color: accent,
+    fields: opts.state,
+    ...thumbnail(opts.ctx, ASSET_PANEL_THUMB),
+  });
+}
+
+function wizardNotChosen(): string {
+  return "_Pending…_";
+}
+
+function wizardNavRow(opts: {
+  flow: "hire" | "pay";
+  back?: { id: string; label: string };
+  extras?: DiscordButton[];
+}): DiscordActionRow {
+  const buttons: DiscordButton[] = [];
+  if (opts.back) {
+    buttons.push(
+      button({ id: opts.back.id, label: opts.back.label, style: BTN_SECONDARY, emoji: "⬅️" }),
+    );
+  }
+  buttons.push(
+    button({ id: `${opts.flow}:cancel`, label: "Cancel", style: BTN_SECONDARY, emoji: "❌" }),
+  );
+  buttons.push(
+    button({
+      id: `${opts.flow}:restart`,
+      label: "Start over",
+      style: BTN_SECONDARY,
+      emoji: "🔄",
+    }),
+  );
+  if (opts.extras) buttons.push(...opts.extras);
+  return row(...buttons);
+}
+
+function wizardErrorPayload(
+  ctx: ViewCtx,
+  flow: "hire" | "pay",
+  title: string,
+  description: string,
+): DiscordPayload {
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        ...author(ctx, flow === "pay" ? "Record a payment" : "Create a commitment", ASSET_FOOTER_ICON),
+        title,
+        description,
+        color: COLOR_DANGER,
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      }),
+    ],
+    components: [
+      row(
+        button({ id: `${flow}:restart`, label: "Start over", style: BTN_PRIMARY, emoji: "🔄" }),
+        button({ id: "v:panel", label: "Admin panel", style: BTN_SECONDARY, emoji: "🌲" }),
+      ),
+    ],
+  };
+}
+
+function wizardCanceledPayload(ctx: ViewCtx, flow: "hire" | "pay"): DiscordPayload {
+  const isPay = flow === "pay";
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        ...author(ctx, isPay ? "Record a payment" : "Create a commitment", ASSET_FOOTER_ICON),
+        title: `❌  ${isPay ? "Payment" : "Hire"} wizard canceled`,
+        description: "No changes were made.",
+        color: COLOR_GOLD,
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      }),
+    ],
+    components: [
+      row(
+        button({ id: `${flow}:restart`, label: "Start again", style: BTN_PRIMARY, emoji: "🔄" }),
+        button({ id: "v:panel", label: "Admin panel", style: BTN_SECONDARY, emoji: "🌲" }),
+      ),
+    ],
+  };
+}
+
+/* ---------- /hire wizard ---------- */
+
+async function hireStudioStep(ctx: ViewCtx): Promise<DiscordPayload> {
+  const studios = await getStudioOverviews();
+  if (studios.length === 0) {
+    return wizardErrorPayload(ctx, "hire", "No studios", "There are no studios configured to commit against.");
+  }
+  const options: DiscordSelectOption[] = studios.slice(0, 25).map((s) => ({
+    label: clipLabel(s.name, 90),
+    value: s.slug,
+    description: clipLabel(
+      s.budgetPolicy === "hard_cap"
+        ? `Hard cap ${fmtCompactUsd(s.cap)} · ${s.projectCount} project${s.projectCount === 1 ? "" : "s"}`
+        : `Flexible · ${s.projectCount} project${s.projectCount === 1 ? "" : "s"}`,
+      95,
+    ),
+    emoji: { name: s.slug === "gmg" ? "🔥" : s.budgetPolicy === "hard_cap" ? "🌳" : "🌿" },
+  }));
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "hire",
+        step: 1,
+        totalSteps: 4,
+        title: "🪶  Hire · Pick a studio",
+        prompt: "Choose the studio that will own this commitment.",
+        state: [
+          { name: "Studio", value: wizardNotChosen(), inline: true },
+          { name: "Project", value: wizardNotChosen(), inline: true },
+          { name: "Currency", value: wizardNotChosen(), inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: "hire:next_studio", placeholder: "Pick a studio…", options })),
+      wizardNavRow({ flow: "hire" }),
+    ],
+  };
+}
+
+async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<DiscordPayload> {
+  const [studios, projectsList] = await Promise.all([
+    getStudioOverviews(studioSlug),
+    getHireableProjectsForStudio(studioSlug),
+  ]);
+  const studio = studios[0];
+  if (!studio) {
+    return wizardErrorPayload(ctx, "hire", "Studio not found", `No studio exists with slug \`${studioSlug}\`.`);
+  }
+  if (projectsList.length === 0) {
+    return {
+      embeds: [
+        wizardEmbed({
+          ctx,
+          flow: "hire",
+          step: 2,
+          totalSteps: 4,
+          title: "🪶  Hire · No hireable games",
+          prompt: `${studio.name} has no active games or released games with budget left.`,
+          state: [
+            { name: "Studio", value: `✓ ${studio.name}`, inline: true },
+            { name: "Project", value: "_None available_", inline: true },
+            { name: "Currency", value: wizardNotChosen(), inline: true },
+          ],
+          color: COLOR_GOLD,
+        }),
+      ],
+      components: [
+        wizardNavRow({ flow: "hire", back: { id: "hire:to_studio", label: "Back" } }),
+      ],
+    };
+  }
+
+  const options: DiscordSelectOption[] = projectsList.slice(0, 25).map((p) => ({
+    label: clipLabel(p.name, 90),
+    value: p.id,
+    description: clipLabel(
+      p.remainingBudget == null
+        ? p.status
+        : `${p.status} · ${fmtCompactUsd(Math.max(p.remainingBudget, 0))} available`,
+      95,
+    ),
+    emoji: { name: p.status === "Released" ? "🚀" : "🌳" },
+  }));
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "hire",
+        step: 2,
+        totalSteps: 4,
+        title: "🪶  Hire · Pick a project",
+        prompt: `Pick which ${studio.name} project this commitment funds.`,
+        state: [
+          { name: "Studio", value: `✓ ${studio.name}`, inline: true },
+          { name: "Project", value: wizardNotChosen(), inline: true },
+          { name: "Currency", value: wizardNotChosen(), inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: `hire:next_project:${studio.slug}`, placeholder: "Pick a project…", options })),
+      wizardNavRow({ flow: "hire", back: { id: "hire:to_studio", label: "Back" } }),
+    ],
+  };
+}
+
+async function hireCurrencyStep(ctx: ViewCtx, projectId: string): Promise<DiscordPayload> {
+  const proj = await getProjectById(projectId);
+  if (!proj || !proj.studio) {
+    return wizardErrorPayload(ctx, "hire", "Project not found", "That project no longer exists. Start over to pick another.");
+  }
+  const robuxRate = await getRobuxToUsdRate();
+  const studioName = proj.studio.name;
+  const options: DiscordSelectOption[] = [
+    {
+      label: "USD",
+      value: "USD",
+      description: "Amount entered as US dollars",
+      emoji: { name: "💵" },
+    },
+    {
+      label: "Robux",
+      value: "ROBUX",
+      description: clipLabel(`Amount entered as Robux · rate $${robuxRate.toFixed(4)}/R$1`, 95),
+      emoji: { name: "🟢" },
+    },
+  ];
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "hire",
+        step: 3,
+        totalSteps: 4,
+        title: "🪶  Hire · Pick a currency",
+        prompt: "Choose whether you'll enter the amount in USD or native Robux.",
+        state: [
+          { name: "Studio", value: `✓ ${studioName}`, inline: true },
+          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Currency", value: wizardNotChosen(), inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(
+        stringSelect({ id: `hire:next_currency:${projectId}`, placeholder: "Pick a currency…", options }),
+      ),
+      wizardNavRow({
+        flow: "hire",
+        back: { id: `hire:to_project:${proj.studio.slug}`, label: "Back" },
+      }),
+    ],
+  };
+}
+
+function hireFinalModal(projectId: string, currency: HireCurrency): DiscordModalPayload {
+  const isRobux = currency === "ROBUX";
+  return {
+    custom_id: `${MODAL_HIRE_PREFIX}${projectId}:${currency}`,
+    title: isRobux ? "Hire · Robux commitment" : "Hire · USD commitment",
+    components: [
+      textInput({
+        id: "person",
+        label: "Person or slot",
+        placeholder: "Builder, artist, Jath, etc.",
+        minLength: 1,
+        maxLength: 120,
+      }),
+      textInput({
+        id: "amount",
+        label: isRobux ? "Amount (Robux)" : "Amount (USD)",
+        placeholder: isRobux ? "25000" : "1250 or 1,250.00",
+        minLength: 1,
+        maxLength: 24,
+      }),
+      textInput({
+        id: "due_date",
+        label: "Due date",
+        placeholder: "YYYY-MM-DD",
+        required: true,
+        maxLength: 10,
+        minLength: 10,
+      }),
+      textInput({
+        id: "notes",
+        label: "Notes",
+        style: TEXT_INPUT_PARAGRAPH,
+        placeholder: "Optional agreement or scope details",
+        required: false,
+        maxLength: 500,
+      }),
+    ],
+  };
+}
+
+/* ---------- /pay wizard ---------- */
+
+async function payStudioStep(ctx: ViewCtx): Promise<DiscordPayload> {
+  const studios = await getStudioOverviews();
+  if (studios.length === 0) {
+    return wizardErrorPayload(ctx, "pay", "No studios", "There are no studios configured.");
+  }
+  const options: DiscordSelectOption[] = studios.slice(0, 25).map((s) => ({
+    label: clipLabel(s.name, 90),
+    value: s.slug,
+    description: clipLabel(
+      s.budgetPolicy === "hard_cap"
+        ? `Hard cap ${fmtCompactUsd(s.cap)} · paid ${fmtCompactUsd(s.paid)}`
+        : `Flexible · paid ${fmtCompactUsd(s.paid)}`,
+      95,
+    ),
+    emoji: { name: s.slug === "gmg" ? "🔥" : s.budgetPolicy === "hard_cap" ? "🌳" : "🌿" },
+  }));
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "pay",
+        step: 1,
+        totalSteps: 4,
+        title: "💰  Pay · Pick a studio",
+        prompt: "Choose the studio whose commitment you'll pay.",
+        state: [
+          { name: "Studio", value: wizardNotChosen(), inline: true },
+          { name: "Project", value: wizardNotChosen(), inline: true },
+          { name: "Commitment", value: wizardNotChosen(), inline: true },
+          { name: "Method", value: wizardNotChosen(), inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: "pay:next_studio", placeholder: "Pick a studio…", options })),
+      wizardNavRow({ flow: "pay" }),
+    ],
+  };
+}
+
+async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<DiscordPayload> {
+  const [studios, projectsList] = await Promise.all([
+    getStudioOverviews(studioSlug),
+    getPayableProjectsForStudio(studioSlug),
+  ]);
+  const studio = studios[0];
+  if (!studio) {
+    return wizardErrorPayload(ctx, "pay", "Studio not found", `No studio exists with slug \`${studioSlug}\`.`);
+  }
+  if (projectsList.length === 0) {
+    return {
+      embeds: [
+        wizardEmbed({
+          ctx,
+          flow: "pay",
+          step: 2,
+          totalSteps: 4,
+          title: "💰  Pay · Nothing payable",
+          prompt: `${studio.name} has no approved unpaid commitments right now.`,
+          state: [
+            { name: "Studio", value: `✓ ${studio.name}`, inline: true },
+            { name: "Project", value: "_None available_", inline: true },
+            { name: "Commitment", value: wizardNotChosen(), inline: true },
+            { name: "Method", value: wizardNotChosen(), inline: true },
+          ],
+          color: COLOR_GOLD,
+        }),
+      ],
+      components: [wizardNavRow({ flow: "pay", back: { id: "pay:to_studio", label: "Back" } })],
+    };
+  }
+
+  const options: DiscordSelectOption[] = projectsList.slice(0, 25).map((p) => ({
+    label: clipLabel(p.name, 90),
+    value: p.id,
+    description: clipLabel(
+      `${p.status}${p.isOverhead ? " · overhead" : ""} · ${p.openCommitmentCount ?? 0} payable · ${fmtCompactUsd(p.remainingBudget ?? 0)} left`,
+      95,
+    ),
+    emoji: { name: p.isOverhead ? "🌿" : "🌳" },
+  }));
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "pay",
+        step: 2,
+        totalSteps: 4,
+        title: "💰  Pay · Pick a project",
+        prompt: `Pick the ${studio.name} project the payment is for.`,
+        state: [
+          { name: "Studio", value: `✓ ${studio.name}`, inline: true },
+          { name: "Project", value: wizardNotChosen(), inline: true },
+          { name: "Commitment", value: wizardNotChosen(), inline: true },
+          { name: "Method", value: wizardNotChosen(), inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: `pay:next_project:${studio.slug}`, placeholder: "Pick a project…", options })),
+      wizardNavRow({ flow: "pay", back: { id: "pay:to_studio", label: "Back" } }),
+    ],
+  };
+}
+
+async function payCommitmentStep(ctx: ViewCtx, projectId: string): Promise<DiscordPayload> {
+  const [proj, openCommitments, robuxRate] = await Promise.all([
+    getProjectById(projectId),
+    getOpenCommitmentsForProject(projectId),
+    getRobuxToUsdRate(),
+  ]);
+  if (!proj || !proj.studio) {
+    return wizardErrorPayload(ctx, "pay", "Project not found", "That project no longer exists. Start over to pick another.");
+  }
+  if (openCommitments.length === 0) {
+    return {
+      embeds: [
+        wizardEmbed({
+          ctx,
+          flow: "pay",
+          step: 3,
+          totalSteps: 4,
+          title: "💰  Pay · No open commitments",
+          prompt: `${proj.project.name} has no open commitments to pay.`,
+          state: [
+            { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
+            { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+            { name: "Commitment", value: "_None available_", inline: true },
+            { name: "Method", value: wizardNotChosen(), inline: true },
+          ],
+          color: COLOR_GOLD,
+        }),
+      ],
+      components: [
+        wizardNavRow({ flow: "pay", back: { id: `pay:to_project:${proj.studio.slug}`, label: "Back" } }),
+      ],
+    };
+  }
+
+  const options: DiscordSelectOption[] = openCommitments.slice(0, 25).map((c) => {
+    const remaining = commitmentDisplayRemaining(c, robuxRate);
+    const amount = commitmentDisplayAmount(c, robuxRate);
+    const label = clipLabel(commitmentDisplayName(c.personLabel, 90), 90);
+    const status = c.status === "PARTIAL" ? "partial" : c.status === "APPROVED" ? "approved" : c.status.toLowerCase();
+    const description = clipLabel(
+      `${remaining.text} left · ${amount} ${c.currency === "ROBUX" ? "R$" : "USD"} · ${status}`,
+      95,
+    );
+    return {
+      label,
+      value: c.publicCode ?? c.id,
+      description,
+      emoji: { name: c.currency === "ROBUX" ? "🟢" : "💵" },
+    };
+  });
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "pay",
+        step: 3,
+        totalSteps: 4,
+        title: "💰  Pay · Pick a commitment",
+        prompt: "Pick the commitment you'll record a payment against.",
+        state: [
+          { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
+          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Commitment", value: wizardNotChosen(), inline: true },
+          { name: "Method", value: wizardNotChosen(), inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({
+        id: `pay:next_commitment:${projectId}`,
+        placeholder: "Pick a commitment…",
+        options,
+      })),
+      wizardNavRow({ flow: "pay", back: { id: `pay:to_project:${proj.studio.slug}`, label: "Back" } }),
+    ],
+  };
+}
+
+async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<DiscordPayload> {
+  const code = commitmentCode.toUpperCase();
+  const db = getDb();
+  const [commitment] = await db
+    .select()
+    .from(commitments)
+    .where(or(eq(commitments.publicCode, code), eq(commitments.id, commitmentCode)))
+    .limit(1);
+  if (!commitment) {
+    return wizardErrorPayload(ctx, "pay", "Commitment not found", "That payment line could not be found.");
+  }
+  const proj = await getProjectById(commitment.projectId);
+  if (!proj || !proj.studio) {
+    return wizardErrorPayload(ctx, "pay", "Project missing", "That commitment's project no longer exists.");
+  }
+  const [accounts, robuxRate, openCommitments] = await Promise.all([
+    getLedgerAccounts(),
+    getRobuxToUsdRate(),
+    getOpenCommitmentsForProject(commitment.projectId),
+  ]);
+  const payableCommitment = openCommitments.find((c) => c.publicCode === code || c.id === commitment.id);
+  if (!payableCommitment) {
+    return wizardErrorPayload(ctx, "pay", "Commitment is not payable", "That line is already paid, cancelled, planned, or has no remaining balance.");
+  }
+
+  const remainingUsd = payableCommitment.remainingUsd;
+  const currency = commitment.currency ?? "USD";
+  const remainingDisplay =
+    currency === "ROBUX" && robuxRate > 0
+      ? fmtRobux(remainingUsd / robuxRate)
+      : fmtCompactUsd(remainingUsd);
+
+  const accountOptions: DiscordSelectOption[] = accounts.slice(0, 24).map((a) => ({
+    label: clipLabel(a.accountName, 90),
+    value: clipLabel(a.accountName, 90),
+    description: clipLabel(`${a.accountType} · ${fmtCompactUsd(toNumber(a.usdEquivalent))} available`, 95),
+    emoji: { name: "💳" },
+  }));
+
+  const options: DiscordSelectOption[] = [
+    ...accountOptions,
+    {
+      label: "Other / manual entry",
+      value: PAY_METHOD_MANUAL,
+      description: "I'll type the method into the next form",
+      emoji: { name: "📝" },
+    },
+  ];
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "pay",
+        step: 4,
+        totalSteps: 4,
+        title: "💰  Pay · Pick a method",
+        prompt: "Pick where the money is coming from.",
+        state: [
+          { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
+          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Commitment", value: `✓ ${commitmentDisplayName(commitment.personLabel, 36)}`, inline: false },
+          { name: "Currency", value: currency === "ROBUX" ? "Robux" : "USD", inline: true },
+          { name: "Remaining", value: remainingDisplay, inline: true },
+          { name: "Method", value: wizardNotChosen(), inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: `pay:next_method:${code}`, placeholder: "Pick a payment method…", options })),
+      wizardNavRow({ flow: "pay", back: { id: `pay:to_commitment:${commitment.projectId}`, label: "Back" } }),
+    ],
+  };
+}
+
+function payFinalModal(commitmentCode: string, method: string, currency: string): DiscordModalPayload {
+  const isRobux = currency === "ROBUX";
+  const isManual = method === PAY_METHOD_MANUAL;
+  const fields: DiscordModalActionRow[] = [];
+  if (isManual) {
+    fields.push(
+      textInput({
+        id: "method",
+        label: "Method / source",
+        placeholder: "Coffee, PayPal, Wise, etc.",
+        maxLength: 80,
+      }),
+    );
+  }
+  fields.push(
+    textInput({
+      id: "amount",
+      label: isRobux ? "Amount paid (Robux)" : "Amount paid (USD)",
+      placeholder: isRobux ? "25000" : "1250 or 1,250.00",
+      minLength: 1,
+      maxLength: 24,
+    }),
+    textInput({
+      id: "reference",
+      label: "Reference / receipt",
+      placeholder: "Optional",
+      required: false,
+      maxLength: 120,
+    }),
+    textInput({
+      id: "notes",
+      label: "Notes",
+      style: TEXT_INPUT_PARAGRAPH,
+      placeholder: "Optional context",
+      required: false,
+      maxLength: 500,
+    }),
+  );
+  return {
+    custom_id: `${MODAL_PAY_PREFIX}${commitmentCode}:${method}`,
+    title: isRobux ? "Pay · Robux" : "Pay · USD",
+    components: fields,
+  };
+}
+
+/* ---------- wizard router ---------- */
+
+type WizardRouteResult =
+  | { kind: "payload"; payload: DiscordPayload }
+  | { kind: "modal"; modal: DiscordModalPayload };
+
+async function routeWizardComponent(
+  customId: string,
+  interaction: DiscordInteraction,
+  ctx: ViewCtx,
+): Promise<WizardRouteResult> {
+  const parts = customId.split(":");
+  const ns = parts[0] ?? "";
+  const action = parts[1] ?? "";
+  const rest = parts.slice(2);
+
+  if (ns === "hire") {
+    if (action === "cancel") return { kind: "payload", payload: wizardCanceledPayload(ctx, "hire") };
+    if (action === "restart") return { kind: "payload", payload: await hireStudioStep(ctx) };
+    if (action === "to_studio") return { kind: "payload", payload: await hireStudioStep(ctx) };
+    if (action === "to_project") {
+      const slug = rest.join(":");
+      return { kind: "payload", payload: await hireProjectStep(ctx, slug) };
+    }
+    if (action === "next_studio") {
+      const slug = interactionFirstValue(interaction);
+      if (!slug) return { kind: "payload", payload: await hireStudioStep(ctx) };
+      return { kind: "payload", payload: await hireProjectStep(ctx, slug) };
+    }
+    if (action === "next_project") {
+      const projectId = interactionFirstValue(interaction);
+      if (!projectId) {
+        const slug = rest.join(":");
+        return { kind: "payload", payload: await hireProjectStep(ctx, slug) };
+      }
+      return { kind: "payload", payload: await hireCurrencyStep(ctx, projectId) };
+    }
+    if (action === "next_currency") {
+      const projectId = rest.join(":");
+      const value = interactionFirstValue(interaction);
+      if (!isHireCurrency(value)) {
+        return { kind: "payload", payload: await hireCurrencyStep(ctx, projectId) };
+      }
+      return { kind: "modal", modal: hireFinalModal(projectId, value) };
+    }
+  }
+
+  if (ns === "pay") {
+    if (action === "cancel") return { kind: "payload", payload: wizardCanceledPayload(ctx, "pay") };
+    if (action === "restart") return { kind: "payload", payload: await payStudioStep(ctx) };
+    if (action === "to_studio") return { kind: "payload", payload: await payStudioStep(ctx) };
+    if (action === "to_project") {
+      const slug = rest.join(":");
+      return { kind: "payload", payload: await payProjectStep(ctx, slug) };
+    }
+    if (action === "to_commitment") {
+      const projectId = rest.join(":");
+      return { kind: "payload", payload: await payCommitmentStep(ctx, projectId) };
+    }
+    if (action === "next_studio") {
+      const slug = interactionFirstValue(interaction);
+      if (!slug) return { kind: "payload", payload: await payStudioStep(ctx) };
+      return { kind: "payload", payload: await payProjectStep(ctx, slug) };
+    }
+    if (action === "next_project") {
+      const projectId = interactionFirstValue(interaction);
+      if (!projectId) {
+        const slug = rest.join(":");
+        return { kind: "payload", payload: await payProjectStep(ctx, slug) };
+      }
+      return { kind: "payload", payload: await payCommitmentStep(ctx, projectId) };
+    }
+    if (action === "next_commitment") {
+      const code = interactionFirstValue(interaction);
+      if (!code) {
+        const projectId = rest.join(":");
+        return { kind: "payload", payload: await payCommitmentStep(ctx, projectId) };
+      }
+      return { kind: "payload", payload: await payMethodStep(ctx, code) };
+    }
+    if (action === "next_method") {
+      const code = rest.join(":");
+      const method = interactionFirstValue(interaction);
+      if (!method) {
+        return { kind: "payload", payload: await payMethodStep(ctx, code) };
+      }
+      const db = getDb();
+      const [c] = await db
+        .select({ currency: commitments.currency })
+        .from(commitments)
+        .where(or(eq(commitments.publicCode, code.toUpperCase()), eq(commitments.id, code)))
+        .limit(1);
+      const currency = c?.currency ?? "USD";
+      return { kind: "modal", modal: payFinalModal(code.toUpperCase(), method, currency) };
+    }
+  }
+
+  return {
+    kind: "payload",
+    payload: wizardErrorPayload(ctx, ns === "pay" ? "pay" : "hire", "Unknown wizard step", "That wizard step isn't recognized. Start over to continue."),
+  };
+}
+
+/* ---------- nav rows ---------- */
+
+function viewNavRow(active: string): DiscordActionRow {
+  return row(
+    button({ id: "v:panel", label: "Home", style: active === "panel" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🌲" }),
+    button({ id: "v:studios", label: "Studios", style: active === "studios" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🏛️" }),
+    button({ id: "v:gmg", label: "GMG Budget", style: active === "gmg" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "📊" }),
+    button({ id: "v:due:7", label: "Due 7d", style: active === "due:7" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏰" }),
+    button({ id: "v:pressure", label: "Budget Risk", style: active === "pressure" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🔥" }),
+  );
+}
+
+function viewAuxRow(active: string): DiscordActionRow {
+  return row(
+    button({ id: "v:due:14", label: "Due 14d", style: active === "due:14" ? BTN_SUCCESS : BTN_SECONDARY }),
+    button({ id: "v:due:30", label: "Due 30d", style: active === "due:30" ? BTN_SUCCESS : BTN_SECONDARY }),
+    button({ id: "v:review", label: "Reviews", style: active === "review" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🪶" }),
+    button({ id: "v:resources", label: "Money", style: active === "resources" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "💎" }),
+  );
+}
+
+/* ---------- view builders ---------- */
+
+async function panelView(ctx: ViewCtx): Promise<DiscordPayload> {
+  const [studios, due, due14, reviews, resources, accounts] = await Promise.all([
+    getStudioOverviews(),
+    getDueSoon(7),
+    getDueSoon(14),
+    getAgreementNeedsReview(),
+    getResourceLines(),
+    getLedgerAccounts(),
+  ]);
+
+  const availableTotal =
+    resources.reduce((s, r) => s + toNumber(r.usdEquivalent), 0) +
+    accounts.reduce((s, r) => s + toNumber(r.usdEquivalent), 0);
+  const dueTotal = due.reduce((s, r) => s + r.amountRemaining, 0);
+  const dueUrgent = due.filter((r) => {
+    if (!r.dueDate) return false;
+    const d = daysUntil(r.dueDate);
+    return d <= 2;
+  }).length;
+
+  const openedBy = ctx.userId ? `<@${ctx.userId}>` : "Admin";
+
+  const heroFields = [
+    { name: "Opened By", value: openedBy, inline: true },
+    { name: "Panel", value: "Budget tools", inline: true },
+    { name: "Visibility", value: "Only you", inline: true },
+    {
+      name: "Available Money",
+      value: heroNumber(fmtCompactUsd(availableTotal), `${resources.length + accounts.length} entries`, ANSI.BOLD_GREEN),
+      inline: true,
+    },
+    {
+      name: "Due in 7 days",
+      value: heroNumber(
+        fmtCompactUsd(dueTotal),
+        `${due.length} payment${due.length === 1 ? "" : "s"}${dueUrgent > 0 ? ` · ${dueUrgent} soon` : ""}`,
+        dueUrgent > 0 ? ANSI.BOLD_RED : dueTotal > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN,
+      ),
+      inline: true,
+    },
+    {
+      name: "Reviews",
+      value: heroNumber(
+        String(reviews.length),
+        reviews.length === 0 ? "none waiting" : "needs a look",
+        reviews.length === 0 ? ANSI.BOLD_GREEN : ANSI.BOLD_YELLOW,
+      ),
+      inline: true,
+    },
+  ];
+
+  const embeds: DiscordEmbed[] = [
+    makeEmbed(ctx, {
+      ...author(ctx, "ForestlyGames · Budget Command", ASSET_GAMES_ICON),
+      title: "🌲  Budget Panel",
+      description: `Private budget controls · updated ${relTs(new Date())}`,
+      color: COLOR_FOREST,
+      fields: heroFields,
+      ...thumbnail(ctx, ASSET_PANEL_THUMB),
+    }),
+  ];
+
+  if (studios.length > 0) {
+    embeds.push(
+      makeEmbed(ctx, {
+        title: "🏛️  Budget left by studio",
+        color: COLOR_CANOPY,
+        description: studiosPulseBlock(studios),
+      }),
+    );
+  }
+
+  embeds.push(
+    makeEmbed(ctx, {
+      title: "🪶  Next actions",
+      color: COLOR_AZURE,
+      fields: buildNextActionFields(due14, reviews),
+    }),
+  );
+
+  return {
+    embeds,
+    components: [viewNavRow("panel"), viewAuxRow("panel")],
+  };
+}
+
+function studiosPulseBlock(studios: StudioOverview[]): string {
+  const rows = studios.map((s) => {
+    const free = s.budgetPolicy === "hard_cap" ? s.unallocated : 0;
+    const planned = s.budgetPolicy === "hard_cap" ? s.allocated : Math.max(s.allocated, s.paid);
+    return {
+      flag: s.slug === "gmg" ? paint(ANSI.RED, "●") : flag(s.budgetPolicy === "hard_cap" ? "good" : "info"),
+      name: clip(s.name, 13),
+      budget: s.budgetPolicy === "hard_cap" ? fmtCompactUsd(s.cap) : "flex",
+      free: s.budgetPolicy === "hard_cap" ? fmtCompactUsd(free) : "flex",
+      planned: fmtCompactUsd(planned),
+      split: s.budgetPolicy === "hard_cap"
+        ? allocationBar({ total: s.cap, paid: 0, budgeted: s.allocated, width: 10 })
+        : paint(ANSI.WHITE, "flex"),
+    };
+  });
+
+  const tableText = ansiTable(rows, [
+    { key: "flag", header: " ", width: 1 },
+    { key: "name", header: "Studio", width: 13 },
+    { key: "budget", header: "Budget", width: 7, align: "right" },
+    { key: "free", header: "Free", width: 7, align: "right" },
+    { key: "planned", header: "Planned", width: 7, align: "right" },
+    { key: "split", header: "Plan", width: 10 },
+  ]);
+  return ansiBlock(tableText);
+}
+
+function buildNextActionFields(
+  due: DueObligation[],
+  reviews: Awaited<ReturnType<typeof getAgreementNeedsReview>>,
+): DiscordEmbed["fields"] {
+  const fields: DiscordEmbed["fields"] = [];
+
+  const nextDue = due[0];
+  fields.push({
+    name: "Pay Next",
+    value: nextDue
+      ? [
+          `**${clip(nextDue.projectName, 30)}**`,
+          `${commitmentDisplayName(nextDue.personLabel, 24)} · ${fmtCompactUsd(nextDue.amountRemaining)}`,
+          nextDue.dueDate ? `${shortCalendar(nextDue.dueDate)} · ${relTs(nextDue.dueDate)}` : "no date",
+        ].join("\n")
+      : "_Nothing due._",
+    inline: true,
+  });
+
+  const watchedProject = highestDueProject(due);
+  fields.push({
+    name: "Most Due",
+    value: watchedProject
+      ? [
+          `**${clip(watchedProject.projectName, 30)}**`,
+          `${fmtCompactUsd(watchedProject.totalDue)} due in 14 days`,
+          `${watchedProject.itemCount} payment${watchedProject.itemCount === 1 ? "" : "s"} · next ${shortCalendar(watchedProject.nextDueDate)}`,
+        ].join("\n")
+      : "_No due payments._",
+    inline: true,
+  });
+
+  const reviewItem = reviews[0];
+  fields.push({
+    name: "Review",
+    value: reviewItem
+      ? [
+          `**${clip(reviewItem.projectName, 30)}**`,
+          `${commitmentDisplayName(reviewItem.personLabel, 24)}`,
+          "agreement needs review",
+        ].join("\n")
+      : "_Queue clear._",
+    inline: true,
+  });
+
+  return fields;
+}
+
+function commitmentDisplayName(personLabel: string, length: number): string {
+  return clip(parseCommitmentPersonSlot(personLabel).displayPrimary, length);
+}
+
+function highestDueProject(rows: DueObligation[]) {
+  const byProject = new Map<
+    string,
+    { projectName: string; totalDue: number; itemCount: number; nextDueDate: string }
+  >();
+  for (const row of rows) {
+    if (!row.dueDate) continue;
+    const current = byProject.get(row.projectId);
+    if (!current) {
+      byProject.set(row.projectId, {
+        projectName: row.projectName,
+        totalDue: row.amountRemaining,
+        itemCount: 1,
+        nextDueDate: row.dueDate,
+      });
+      continue;
+    }
+    current.totalDue += row.amountRemaining;
+    current.itemCount += 1;
+    if (row.dueDate < current.nextDueDate) current.nextDueDate = row.dueDate;
+  }
+  return [...byProject.values()].sort((a, b) => b.totalDue - a.totalDue)[0] ?? null;
+}
+
+async function studiosView(ctx: ViewCtx): Promise<DiscordPayload> {
+  const studios = await getStudioOverviews();
+  if (studios.length === 0) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "🏛️  Studios",
+          description: "No studios are configured yet.",
+          ...thumbnail(ctx, ASSET_FOREST_MARK),
+        }),
+      ],
+      components: [viewNavRow("studios")],
+    };
+  }
+
+  const totalCap = studios.reduce((s, x) => s + (x.budgetPolicy === "hard_cap" ? x.cap : 0), 0);
+  const totalPlanned = studios.reduce((s, x) => s + (x.budgetPolicy === "hard_cap" ? x.allocated : 0), 0);
+  const totalUnalloc = studios.reduce((s, x) => s + (x.budgetPolicy === "hard_cap" ? x.unallocated : 0), 0);
+
+  const hero = [
+    { name: "Total Budget", value: heroNumber(fmtCompactUsd(totalCap), "fixed budgets", ANSI.BOLD_GREEN), inline: true },
+    { name: "Free Budget", value: heroNumber(fmtCompactUsd(totalUnalloc), "not assigned yet", ANSI.BOLD_YELLOW), inline: true },
+    { name: "Planned", value: heroNumber(fmtCompactUsd(totalPlanned), "assigned to games", ANSI.BOLD_CYAN), inline: true },
+  ];
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        ...author(ctx, "ForestlyGames · Studios", ASSET_GAMES_ICON),
+        title: "🏛️  Studios Overview",
+        description: `Per-studio budgets and money left · ${relTs(new Date())}`,
+        color: COLOR_FOREST,
+        fields: hero,
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      }),
+      makeEmbed(ctx, {
+        title: "Budget left by studio",
+        color: COLOR_CANOPY,
+        description: studiosPulseBlock(studios),
+      }),
+    ],
+    components: [viewNavRow("studios"), studioButtonsRow(studios)],
+  };
+}
+
+function studioButtonsRow(studios: StudioOverview[]): DiscordActionRow {
+  const buttons = studios.slice(0, 5).map((s) =>
+    button({
+      id: `v:studio:${s.slug}`,
+      label: s.name.length > 22 ? `${s.name.slice(0, 21)}…` : s.name,
+      style: BTN_PRIMARY,
+      emoji: s.slug === "gmg" ? "🔥" : s.budgetPolicy === "hard_cap" ? "🌳" : "🌿",
+    }),
+  );
+  return row(...buttons);
+}
+
+async function studioView(slug: string, ctx: ViewCtx): Promise<DiscordPayload> {
+  const [detail, gmg] = await Promise.all([
+    getStudioDetail(slug),
+    slug === "gmg" ? getGmgKpis() : Promise.resolve(null),
+  ]);
+  if (!detail) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Studio not found",
+          description: `No studio with slug \`${slug}\` was found.`,
+          color: COLOR_DANGER,
+        }),
+      ],
+      components: [viewNavRow("studios")],
+    };
+  }
+  const { overview: s } = detail;
+  const isGmg = s.slug === "gmg";
+  const paid = isGmg && gmg ? gmg.coffeePaidSoFar : s.paid;
+  const studioColor = isGmg ? COLOR_GMG : s.budgetPolicy === "hard_cap" ? COLOR_FOREST : COLOR_AZURE;
+  const accentColor = isGmg ? ANSI.BOLD_RED : s.budgetPolicy === "hard_cap" ? ANSI.BOLD_GREEN : ANSI.BOLD_CYAN;
+
+  const heroFields: DiscordEmbed["fields"] = [
+    { name: isGmg ? "Coffee Paid" : "Paid", value: heroNumber(fmtCompactUsd(paid), isGmg ? "from Coffee" : "paid so far", ANSI.BOLD_CYAN), inline: true },
+    { name: "Planned", value: heroNumber(fmtCompactUsd(s.allocated), "assigned to games", accentColor), inline: true },
+  ];
+  if (s.budgetPolicy === "hard_cap") {
+    heroFields.push({
+      name: "Free Budget",
+      value: heroNumber(
+        fmtCompactUsd(s.unallocated),
+        "not assigned yet",
+        s.unallocated < 0 ? ANSI.BOLD_RED : ANSI.BOLD_YELLOW,
+      ),
+      inline: true,
+    });
+  } else {
+    heroFields.push({
+      name: "Reserved",
+      value: heroNumber(fmtCompactUsd(s.detailedReserved), "open obligations", ANSI.BOLD_YELLOW),
+      inline: true,
+    });
+  }
+
+  const policyChip =
+    s.budgetPolicy === "hard_cap"
+      ? `Fixed budget · ${formatUsd(s.cap)} total`
+      : "Flexible policy";
+
+  const headerEmbed = makeEmbed(ctx, {
+    ...author(ctx, s.name, isGmg ? ASSET_DEVS_ICON : ASSET_GAMES_ICON),
+    title: `${isGmg ? "🔥" : "🌳"}  ${s.name}`,
+    description: `${policyChip} · ${s.projectCount} project${s.projectCount === 1 ? "" : "s"} · ${relTs(new Date())}`,
+    color: studioColor,
+    fields: heroFields,
+    ...thumbnail(ctx, isGmg ? ASSET_FOREST_MARK : ASSET_LOGO),
+  });
+
+  const embeds: DiscordEmbed[] = [headerEmbed];
+
+  if (s.budgetPolicy === "hard_cap") {
+    embeds.push(
+      makeEmbed(ctx, {
+        title: isGmg ? "Cap breakdown" : "Budget picture",
+        color: COLOR_CANOPY,
+        description: ansiBlock(
+          isGmg && gmg
+            ? gmgCapStackedBlock(gmg)
+            : [
+                `${paint(ANSI.GRAY, "Planned       ")}${coloredBar(s.allocated, s.cap, 16)}`,
+                `${paint(ANSI.GRAY, isGmg ? "Coffee paid    " : "Paid          ")}${coloredBar(paid, s.cap, 16)}`,
+              ].join("\n"),
+        ),
+      }),
+    );
+  }
+
+  if (isGmg && detail.projects.length > 0) {
+    embeds.push(
+      makeEmbed(ctx, {
+        title: "Projects",
+        color: COLOR_AZURE,
+        description: projectsBlock(detail.projects, { hideBarPercent: true }),
+      }),
+    );
+  } else if (detail.fundingSources.length > 0) {
+    embeds.push(
+      makeEmbed(ctx, {
+        title: "Money sources",
+        color: COLOR_AZURE,
+        description: fundingSourcesBlock(detail.fundingSources),
+      }),
+    );
+  }
+
+  return {
+    embeds,
+    components: [
+      viewNavRow("studios"),
+      row(button({ id: `v:studio:${slug}:detail`, label: "Projects detail", style: BTN_PRIMARY, emoji: "🔍" })),
+    ],
+  };
+}
+
+function fundingSourcesBlock(sources: { name: string; paid: number; budgeted: number }[]): string {
+  const rows = sources.slice(0, 6).map((f) => ({
+    name: clip(f.name, 18),
+    paid: fmtCompactUsd(f.paid),
+    budget: fmtCompactUsd(f.budgeted),
+  }));
+  return ansiBlock(
+    ansiTable(rows, [
+      { key: "name", header: "Source", width: 18 },
+      { key: "paid", header: "Paid", width: 7, align: "right" },
+      { key: "budget", header: "Budget", width: 7, align: "right" },
+    ]),
+  );
+}
+
+async function studioDetailView(slug: string, ctx: ViewCtx): Promise<DiscordPayload> {
+  const [detail, gmg] = await Promise.all([
+    getStudioDetail(slug),
+    slug === "gmg" ? getGmgKpis() : Promise.resolve(null),
+  ]);
+  if (!detail) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Studio not found",
+          description: `No studio with slug \`${slug}\` was found.`,
+          color: COLOR_DANGER,
+        }),
+      ],
+      components: [viewNavRow("studios")],
+    };
+  }
+  const { overview: s, projects } = detail;
+  const isGmg = s.slug === "gmg";
+  const paid = isGmg && gmg ? gmg.coffeePaidSoFar : s.paid;
+  const detailColor = isGmg ? COLOR_GMG_DEEP : s.budgetPolicy === "hard_cap" ? COLOR_CANOPY : COLOR_AZURE;
+  const accentColor = isGmg ? ANSI.BOLD_RED : s.budgetPolicy === "hard_cap" ? ANSI.BOLD_GREEN : ANSI.BOLD_CYAN;
+
+  const heroFields: DiscordEmbed["fields"] = [
+    { name: isGmg ? "Coffee Paid" : "Paid", value: heroNumber(fmtCompactUsd(paid), isGmg ? "from Coffee" : "paid so far", ANSI.BOLD_CYAN), inline: true },
+    { name: "Planned", value: heroNumber(fmtCompactUsd(s.allocated), "assigned to games", accentColor), inline: true },
+    s.budgetPolicy === "hard_cap"
+      ? {
+          name: "Free Budget",
+          value: heroNumber(
+            fmtCompactUsd(s.unallocated),
+            "not assigned yet",
+            s.unallocated < 0 ? ANSI.BOLD_RED : ANSI.BOLD_YELLOW,
+          ),
+          inline: true,
+        }
+      : {
+          name: "Reserved",
+          value: heroNumber(fmtCompactUsd(s.detailedReserved), "open obligations", ANSI.BOLD_YELLOW),
+          inline: true,
+        },
+  ];
+
+  const headerEmbed = makeEmbed(ctx, {
+    ...author(ctx, `${s.name} · Projects`, isGmg ? ASSET_DEVS_ICON : ASSET_GAMES_ICON),
+    title: `${isGmg ? "🔥" : "🔍"}  Projects in ${s.name}`,
+    description: `${projects.length} project${projects.length === 1 ? "" : "s"} · sorted by budget left · ${relTs(new Date())}`,
+    color: detailColor,
+    fields: heroFields,
+    ...thumbnail(ctx, isGmg ? ASSET_FOREST_MARK : ASSET_LOGO),
+  });
+
+  const embeds: DiscordEmbed[] = [headerEmbed];
+
+  if (projects.length > 0) {
+    embeds.push(
+      makeEmbed(ctx, {
+        title: "Breakdown",
+        color: detailColor,
+        description: projectsBlock(projects, { hideBarPercent: isGmg }),
+      }),
+    );
+  }
+
+  return {
+    embeds,
+    components: [
+      viewNavRow("studios"),
+      row(button({ id: `v:studio:${slug}`, label: "Back to summary", style: BTN_SECONDARY, emoji: "⬅️" })),
+    ],
+  };
+}
+
+function projectsBlock(
+  projects: { name: string; status: string; budget: number; paid: number; detailed: number }[],
+  opts?: { hideBarPercent?: boolean },
+): string {
+  const sorted = [...projects]
+    .map((p) => ({ ...p, remaining: p.budget - p.paid - p.detailed }))
+    .sort((a, b) => a.remaining - b.remaining);
+  const top = sorted.slice(0, 12);
+  const bar = opts?.hideBarPercent ? coloredBarNoPercent : coloredBar;
+  const rows = top.map((p) => {
+    const ratio = p.budget > 0 ? (p.paid + p.detailed) / p.budget : 0;
+    const state: "good" | "warn" | "danger" =
+      ratio > 1 ? "danger" : ratio >= 0.9 ? "warn" : "good";
+    return {
+      flag: flag(state),
+      name: clip(p.name, 18),
+      status: clip(p.status, 7),
+      budget: fmtCompactUsd(p.budget),
+      paid: fmtCompactUsd(p.paid),
+      used: bar(p.paid + p.detailed, Math.max(p.budget, 1), 10),
+    };
+  });
+  const tableStr = ansiTable(rows, [
+    { key: "flag", header: " ", width: 1 },
+    { key: "name", header: "Project", width: 18 },
+    { key: "status", header: "Status", width: 7 },
+    { key: "budget", header: "Budget", width: 7, align: "right" },
+    { key: "paid", header: "Paid", width: 7, align: "right" },
+    { key: "used", header: "Used", width: 18 },
+  ]);
+  const more = sorted.length > top.length ? `\n${paint(ANSI.GRAY, `…and ${sorted.length - top.length} more`)}` : "";
+  return ansiBlock(`${tableStr}${more}`);
+}
+
+/** GMG-only: one stacked bar + legend (amounts, no %). Not a strict partition of cap — shows relative scale. */
+function gmgCapStackedBlock(k: GmgKpis): string {
+  const committedUsd = Math.max(0, k.cap - k.leftAfterDetailedCommitments);
+  const segments = [
+    { label: "Coffee paid", value: k.coffeePaidSoFar, color: ANSI.BOLD_CYAN },
+    { label: "Open commitments", value: committedUsd, color: ANSI.BOLD_YELLOW },
+    { label: "Budgeted on games", value: k.budgetedGamesUsd, color: ANSI.BOLD_RED },
+    { label: "Unallocated", value: k.unallocatedToGames, color: ANSI.BOLD_GREEN },
+  ];
+  return stackedBarWithLegend(segments, 28);
+}
+
+async function gmgView(ctx: ViewCtx): Promise<DiscordPayload> {
+  const [k, detail] = await Promise.all([getGmgKpis(), getStudioDetail("gmg")]);
+  if (!k) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          ...author(ctx, "Get Mad Games", ASSET_DEVS_ICON),
+          title: "🔥  GMG budget unavailable",
+          description: "GMG does not have a fixed budget set yet. Set the policy and budget in `/admin` or run `npx tsx scripts/ensure-gmg.ts`.",
+          color: COLOR_GMG,
+          ...thumbnail(ctx, ASSET_FOREST_MARK),
+        }),
+      ],
+      components: [viewNavRow("gmg"), viewAuxRow("gmg")],
+    };
+  }
+
+  const headerFields: DiscordEmbed["fields"] = [
+    {
+      name: "Coffee spent",
+      value: heroNumber(
+        fmtCompactUsd(k.coffeePaidSoFar),
+        k.coffeePaidSourceConfigured ? "via Coffee account" : "account not set",
+        k.coffeePaidSourceConfigured ? ANSI.BOLD_CYAN : ANSI.GRAY,
+      ),
+      inline: true,
+    },
+    {
+      name: "Budgeted on games",
+      value: heroNumber(fmtCompactUsd(k.budgetedGamesUsd), "sheet totals", ANSI.BOLD_RED),
+      inline: true,
+    },
+    {
+      name: "Unallocated",
+      value: heroNumber(
+        fmtCompactUsd(k.unallocatedToGames),
+        "not on a game yet",
+        k.unallocatedToGames < 0 ? ANSI.BOLD_RED : ANSI.BOLD_YELLOW,
+      ),
+      inline: true,
+    },
+  ];
+
+  const embeds: DiscordEmbed[] = [
+    makeEmbed(ctx, {
+      ...author(ctx, "Get Mad Games", ASSET_DEVS_ICON),
+      title: "🔥  GMG studio budget",
+      description: `Fixed cap **${formatUsd(k.cap)}** · Coffee, game budgets, and what is still free · ${relTs(new Date())}`,
+      color: COLOR_GMG,
+      fields: headerFields,
+      ...thumbnail(ctx, ASSET_FOREST_MARK),
+    }),
+    makeEmbed(ctx, {
+      title: "Cap breakdown",
+      color: COLOR_GMG_DEEP,
+      description: ansiBlock(gmgCapStackedBlock(k)),
+    }),
+  ];
+
+  if (detail && detail.projects.length > 0) {
+    embeds.push(
+      makeEmbed(ctx, {
+        title: "Projects",
+        color: COLOR_GMG_DEEP,
+        description: projectsBlock(detail.projects, { hideBarPercent: true }),
+      }),
+    );
+  }
+
+  if (!k.coffeePaidSourceConfigured) {
+    embeds.push(
+      makeEmbed(ctx, {
+        title: "Setup note",
+        color: COLOR_GMG_DEEP,
+        description:
+          "Set the **Coffee** payout account in admin budget settings so “Coffee spent” matches real Coffee payouts.",
+      }),
+    );
+  }
+
+  return {
+    embeds,
+    components: [
+      viewNavRow("gmg"),
+      viewAuxRow("gmg"),
+      row(button({ id: "v:studio:gmg", label: "GMG studio detail", style: BTN_PRIMARY, emoji: "🔥" })),
+    ],
+  };
+}
+
+async function dueView(days: number, ctx: ViewCtx): Promise<DiscordPayload> {
+  const safeDays = Math.min(Math.max(Math.trunc(days), 1), 60);
+  const rows = await getDueSoon(safeDays);
+  const total = rows.reduce((sum, r) => sum + r.amountRemaining, 0);
+  const active = `due:${safeDays}`;
+  const urgent = rows.filter((r) => r.dueDate && daysUntil(r.dueDate) <= 2).length;
+  const reviewCount = rows.filter((r) => r.agreementNeedsReview).length;
+
+  if (rows.length === 0) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: `⏰  Due Soon · ${safeDays} Days`,
+          description: "No open obligations in this window.",
+          color: COLOR_FOREST,
+          fields: [
+            {
+              name: "Status",
+              value: heroNumber("0", "all clear", ANSI.BOLD_GREEN),
+              inline: true,
+            },
+            {
+              name: "Window",
+              value: heroNumber(`${safeDays}d`, "days ahead", ANSI.BOLD_CYAN),
+              inline: true,
+            },
+            {
+              name: "Refreshed",
+              value: heroNumber("now", "just synced", ANSI.BOLD_BLUE),
+              inline: true,
+            },
+          ],
+          ...thumbnail(ctx, ASSET_FOREST_MARK),
+        }),
+      ],
+      components: [viewNavRow(active), viewAuxRow(active)],
+    };
+  }
+
+  const headerFields: DiscordEmbed["fields"] = [
+    {
+      name: "Total Remaining",
+      value: heroNumber(fmtCompactUsd(total), `over ${rows.length} item${rows.length === 1 ? "" : "s"}`, ANSI.BOLD_YELLOW),
+      inline: true,
+    },
+    {
+      name: "Urgent",
+      value: heroNumber(
+        String(urgent),
+        urgent === 0 ? "in next 48h" : "≤ 2 days",
+        urgent > 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN,
+      ),
+      inline: true,
+    },
+    {
+      name: "Need Review",
+      value: heroNumber(
+        String(reviewCount),
+        reviewCount === 0 ? "agreements ok" : "agreements flagged",
+        reviewCount > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN,
+      ),
+      inline: true,
+    },
+  ];
+
+  const grouped = groupByDate(rows);
+  const groupEmbeds: DiscordEmbed[] = [];
+  const today = new Date();
+  let shownItems = 0;
+  for (const [dateKey, items] of grouped) {
+    if (shownItems >= 20) break;
+    const dateValue = dateKey === "no-date" ? null : new Date(dateKey);
+    const slice = items.slice(0, Math.max(0, 20 - shownItems));
+    shownItems += slice.length;
+    const headerLine =
+      dateValue !== null
+        ? `${shortCalendar(dateValue)} · ${relTs(dateValue)}`
+        : "Undated";
+    const d = dateValue !== null ? daysUntil(dateValue, today) : Number.POSITIVE_INFINITY;
+    const state: "danger" | "warn" | "good" | "muted" =
+      dateValue === null ? "muted" : d <= 2 ? "danger" : d <= 7 ? "warn" : "good";
+    const tableRows = slice.map((r) => ({
+      flag: flag(state),
+      project: clip(r.projectName, 16),
+      person: commitmentDisplayName(r.personLabel, 18),
+      amount: fmtCompactUsd(r.amountRemaining),
+    }));
+    const block = ansiBlock(
+      ansiTable(tableRows, [
+        { key: "flag", header: " ", width: 1 },
+        { key: "project", header: "Project", width: 16 },
+        { key: "person", header: "Person", width: 18 },
+        { key: "amount", header: "$", width: 7, align: "right" },
+      ]),
+    );
+    groupEmbeds.push(
+      makeEmbed(ctx, {
+        title: headerLine,
+        color: state === "danger" ? COLOR_DANGER : state === "warn" ? COLOR_GOLD : COLOR_CANOPY,
+        description: block,
+      }),
+    );
+  }
+
+  const more = rows.length - shownItems;
+  if (more > 0) {
+    groupEmbeds.push(
+      makeEmbed(ctx, {
+        title: `…and ${more} more`,
+        color: COLOR_AZURE,
+        description: "Use `/fg_budget_due days:N` to widen the window.",
+      }),
+    );
+  }
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: `⏰  Due Soon · ${safeDays} Days`,
+        description: `Sorted by due date · ${relTs(new Date())}`,
+        color: urgent > 0 ? COLOR_DANGER : COLOR_GOLD,
+        fields: headerFields,
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      }),
+      ...groupEmbeds.slice(0, 9),
+    ],
+    components: [viewNavRow(active), viewAuxRow(active)],
+  };
+}
+
+function groupByDate(rows: DueObligation[]): Array<[string, DueObligation[]]> {
+  const map = new Map<string, DueObligation[]>();
+  for (const r of rows) {
+    const key = r.dueDate ?? "no-date";
+    const arr = map.get(key) ?? [];
+    arr.push(r);
+    map.set(key, arr);
+  }
+  return [...map.entries()].sort(([a], [b]) => {
+    if (a === "no-date") return 1;
+    if (b === "no-date") return -1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
+async function pressureView(ctx: ViewCtx): Promise<DiscordPayload> {
+  const all = await getProjectBudgetPressure();
+  if (all.length === 0) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "🔥  Project Budget Risk",
+          description: "No projects found.",
+          color: COLOR_FOREST,
+          ...thumbnail(ctx, ASSET_FOREST_MARK),
+        }),
+      ],
+      components: [viewNavRow("pressure"), viewAuxRow("pressure")],
+    };
+  }
+
+  const actionable = all.filter((r) => r.remaining < 0 || !isReleasedStatus(r.status));
+  const sorted = [...actionable].sort((a, b) => a.remaining - b.remaining);
+  const over = all.filter((r) => r.remaining < 0).sort((a, b) => a.remaining - b.remaining);
+  const tight = actionable.filter((r) => r.remaining >= 0 && r.budget > 0 && r.remaining / r.budget < 0.15);
+  const top = sorted.slice(0, 10);
+  const topPressure = over[0] ?? tight[0] ?? sorted[0];
+
+  const headerFields: DiscordEmbed["fields"] = [
+    {
+      name: "Needs Attention",
+      value: heroNumber(
+        clip(topPressure?.name ?? "—", 14),
+        topPressure
+          ? `${topPressure.remaining < 0 ? "over " : "left "}${fmtCompactUsd(Math.abs(topPressure.remaining))}`
+          : "n/a",
+        topPressure?.remaining && topPressure.remaining < 0 ? ANSI.BOLD_RED : ANSI.BOLD_YELLOW,
+      ),
+      inline: true,
+    },
+    {
+      name: "Over Budget",
+      value: heroNumber(
+        String(over.length),
+        over.length === 0 ? "all under" : "project" + (over.length === 1 ? "" : "s"),
+        over.length > 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN,
+      ),
+      inline: true,
+    },
+    {
+      name: "Almost Full",
+      value: heroNumber(
+        String(tight.length),
+        tight.length === 0 ? "headroom ok" : "≤15% left",
+        tight.length > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN,
+      ),
+      inline: true,
+    },
+  ];
+
+  const tableRows = top.map((p) => ({
+    flag: flag(p.remaining < 0 ? "danger" : p.budget > 0 && p.remaining / p.budget < 0.15 ? "warn" : "good"),
+    name: clip(p.name, 16),
+    studio: clip(p.studioSlug, 6),
+    budget: fmtCompactUsd(p.budget),
+    used: coloredBar(p.paid + p.detailedUsedReserved, Math.max(p.budget, 1), 10),
+  }));
+
+  const tableBlock = ansiBlock(
+    ansiTable(tableRows, [
+      { key: "flag", header: " ", width: 1 },
+      { key: "name", header: "Project", width: 16 },
+      { key: "studio", header: "Studio", width: 6 },
+      { key: "budget", header: "Budget", width: 7, align: "right" },
+      { key: "used", header: "Used", width: 18 },
+    ]),
+  );
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: "🔥  Project Budget Risk",
+        description: `Active games sorted by remaining budget · ${relTs(new Date())}`,
+        color: over.length > 0 ? COLOR_DANGER : tight.length > 0 ? COLOR_GOLD : COLOR_CANOPY,
+        fields: headerFields,
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      }),
+      makeEmbed(ctx, {
+        title: "Closest to budget",
+        color: over.length > 0 ? COLOR_DANGER : COLOR_GOLD,
+        description: top.length > 0 ? tableBlock : "No active budget risk right now.",
+      }),
+    ],
+    components: [viewNavRow("pressure"), viewAuxRow("pressure")],
+  };
+}
+
+function isReleasedStatus(status: string): boolean {
+  return status.trim().toLowerCase() === "released";
+}
+
+async function reviewView(ctx: ViewCtx): Promise<DiscordPayload> {
+  const rows = await getAgreementNeedsReview();
+  if (rows.length === 0) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "🪶  Agreement Review Queue",
+          description: `Nothing to review · ${relTs(new Date())}`,
+          color: COLOR_CANOPY,
+          fields: [
+            { name: "Status", value: "All clear", inline: true },
+            { name: "Pending", value: "0", inline: true },
+            { name: "Refreshed", value: relTs(new Date()), inline: true },
+          ],
+          ...thumbnail(ctx, ASSET_FOREST_MARK),
+        }),
+      ],
+      components: [viewNavRow("review"), viewAuxRow("review")],
+    };
+  }
+
+  const byProject = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const list = byProject.get(r.projectName) ?? [];
+    list.push(r);
+    byProject.set(r.projectName, list);
+  }
+  const projectCount = byProject.size;
+
+  const headerFields: DiscordEmbed["fields"] = [
+    {
+      name: "Pending",
+      value: heroNumber(String(rows.length), `commitment${rows.length === 1 ? "" : "s"}`, ANSI.BOLD_YELLOW),
+      inline: true,
+    },
+    {
+      name: "Projects",
+      value: heroNumber(String(projectCount), "affected", ANSI.BOLD_CYAN),
+      inline: true,
+    },
+    {
+      name: "Status",
+      value: heroNumber("Open", "awaiting review", ANSI.BOLD_YELLOW),
+      inline: true,
+    },
+  ];
+
+  const tableRows = rows.slice(0, 18).map((r) => ({
+    flag: flag("warn"),
+    project: clip(r.projectName, 18),
+    person: commitmentDisplayName(r.personLabel, 18),
+  }));
+  const queueBlock = ansiBlock(
+    ansiTable(tableRows, [
+      { key: "flag", header: " ", width: 1 },
+      { key: "project", header: "Project", width: 18 },
+      { key: "person", header: "Person", width: 18 },
+    ]),
+  );
+  const more = rows.length - tableRows.length;
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: "🪶  Agreement Review Queue",
+        description: `Commitments flagged for agreement review · ${relTs(new Date())}`,
+        color: COLOR_GOLD,
+        fields: headerFields,
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      }),
+      makeEmbed(ctx, {
+        title: "Queue",
+        color: COLOR_GOLD,
+        description: more > 0 ? `${queueBlock}\n…and ${more} more` : queueBlock,
+      }),
+    ],
+    components: [viewNavRow("review"), viewAuxRow("review")],
+  };
+}
+
+async function resourcesView(ctx: ViewCtx): Promise<DiscordPayload> {
+  const [resourceRows, accountRows, accountUsage] = await Promise.all([
+    getResourceLines(),
+    getLedgerAccounts(),
+    getLedgerAccountUtilization(),
+  ]);
+  const resourceTotal = resourceRows.reduce((sum, r) => sum + toNumber(r.usdEquivalent), 0);
+  const accountTotal = accountRows.reduce((sum, r) => sum + toNumber(r.usdEquivalent), 0);
+  const combined = resourceTotal + accountTotal;
+
+  const headerFields: DiscordEmbed["fields"] = [
+    {
+      name: "Other Money",
+      value: heroNumber(
+        fmtCompactUsd(resourceTotal),
+        `${resourceRows.length} line${resourceRows.length === 1 ? "" : "s"}`,
+        ANSI.BOLD_GREEN,
+      ),
+      inline: true,
+    },
+    {
+      name: "Accounts",
+      value: heroNumber(
+        fmtCompactUsd(accountTotal),
+        `${accountRows.length} account${accountRows.length === 1 ? "" : "s"}`,
+        ANSI.BOLD_CYAN,
+      ),
+      inline: true,
+    },
+    {
+      name: "Total",
+      value: heroNumber(fmtCompactUsd(combined), "available money", ANSI.BOLD_YELLOW),
+      inline: true,
+    },
+  ];
+
+  const embeds: DiscordEmbed[] = [
+    makeEmbed(ctx, {
+      title: "💎  Money & accounts",
+      description: `Available money and payment accounts · ${relTs(new Date())}`,
+      color: COLOR_FOREST,
+      fields: headerFields,
+      ...thumbnail(ctx, ASSET_FOREST_MARK),
+    }),
+  ];
+
+  if (resourceRows.length > 0) {
+    const rows = resourceRows.slice(0, 8).map((r) => ({
+      name: clip(r.ownerLabel ? `${r.resourceType} · ${r.ownerLabel}` : r.resourceType, 22),
+      value: fmtCompactUsd(toNumber(r.usdEquivalent)),
+    }));
+    embeds.push(
+      makeEmbed(ctx, {
+        title: "Other Money",
+        color: COLOR_CANOPY,
+        description: ansiBlock(
+          ansiTable(rows, [
+            { key: "name", header: "Name", width: 22 },
+            { key: "value", header: "USD", width: 7, align: "right" },
+          ]),
+        ),
+      }),
+    );
+  }
+
+  if (accountRows.length > 0) {
+    const rows = accountRows.slice(0, 8).map((r) => ({
+      name: clip(r.accountName, 18),
+      value: fmtCompactUsd(toNumber(r.usdEquivalent)),
+      paid: fmtCompactUsd(accountUsage[r.accountName]?.paid ?? 0),
+      budgeted: fmtCompactUsd(accountUsage[r.accountName]?.budgeted ?? 0),
+      free: fmtCompactUsd(accountFreeUsd(toNumber(r.usdEquivalent), accountUsage[r.accountName])),
+      plan: allocationBar({
+        total: toNumber(r.usdEquivalent),
+        paid: accountUsage[r.accountName]?.paid ?? 0,
+        budgeted: accountUsage[r.accountName]?.budgeted ?? 0,
+        width: 10,
+      }),
+    }));
+    embeds.push(
+      makeEmbed(ctx, {
+        title: "Accounts",
+        color: COLOR_AZURE,
+        description: ansiBlock(
+          [
+            `${paint(ANSI.GREEN, "green")} paid · ${paint(ANSI.YELLOW, "yellow")} planned · ${paint(ANSI.GRAY, "light")} free`,
+            ansiTable(rows, [
+              { key: "name", header: "Account", width: 18 },
+              { key: "value", header: "USD", width: 7, align: "right" },
+              { key: "paid", header: "Paid", width: 6, align: "right" },
+              { key: "budgeted", header: "Planned", width: 7, align: "right" },
+              { key: "free", header: "Free", width: 7, align: "right" },
+              { key: "plan", header: "Plan", width: 10 },
+            ]),
+          ].join("\n"),
+        ),
+      }),
+    );
+  }
+
+  return {
+    embeds,
+    components: [viewNavRow("resources"), viewAuxRow("resources")],
+  };
+}
+
+function accountFreeUsd(total: number, usage: { paid: number; budgeted: number } | undefined): number {
+  if (!usage) return total;
+  return Math.max(total - Math.max(usage.budgeted, usage.paid), 0);
+}
+
+function allocationBar(opts: { total: number; paid: number; budgeted: number; width: number }): string {
+  const cap = Math.max(opts.total, opts.paid, opts.budgeted, 1);
+  const paid = Math.min(Math.max(opts.paid, 0), cap);
+  const budgetedAfterPaid = Math.max(opts.budgeted - opts.paid, 0);
+  const budgetedOnly = Math.min(budgetedAfterPaid, Math.max(opts.total - paid, 0));
+  const free = Math.max(opts.total - paid - budgetedOnly, 0);
+  const over = Math.max(opts.budgeted - opts.total, opts.paid - opts.total, 0);
+  const [paidW, budgetedW, freeW, overW] = segmentWidths([paid, budgetedOnly, free, over], opts.width);
+  return [
+    paint(ANSI.GREEN, "█".repeat(paidW)),
+    paint(ANSI.YELLOW, "█".repeat(budgetedW)),
+    paint(ANSI.GRAY, "░".repeat(freeW)),
+    paint(ANSI.RED, "█".repeat(overW)),
+  ].join("");
+}
+
+function segmentWidths(values: number[], width: number): number[] {
+  const total = values.reduce((sum, value) => sum + Math.max(value, 0), 0);
+  if (total <= 0) return [0, 0, width, 0];
+  const raw = values.map((value) => (Math.max(value, 0) / total) * width);
+  const base = raw.map(Math.floor);
+  let remaining = width - base.reduce((sum, value) => sum + value, 0);
+  const order = raw
+    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+    .sort((a, b) => b.fraction - a.fraction);
+  for (const item of order) {
+    if (remaining <= 0) break;
+    base[item.index] += 1;
+    remaining -= 1;
+  }
+  return base;
+}
+
+async function renderView(viewId: string, ctx: ViewCtx): Promise<DiscordPayload> {
+  if (viewId === "panel") return await panelView(ctx);
+  if (viewId === "studios") return studiosView(ctx);
+  if (viewId === "gmg") return gmgView(ctx);
+  if (viewId === "pressure") return pressureView(ctx);
+  if (viewId === "review") return reviewView(ctx);
+  if (viewId === "resources") return resourcesView(ctx);
+  if (viewId.startsWith("due:")) return dueView(Number(viewId.split(":")[1] ?? "7"), ctx);
+  if (viewId.startsWith("studio:")) {
+    const parts = viewId.split(":");
+    const slug = parts[1] ?? "";
+    if (parts[2] === "detail") return studioDetailView(slug, ctx);
+    return studioView(slug, ctx);
+  }
+  return panelView(ctx);
+}
+
+/* ---------- slash command dispatcher (runs after deferred ack) ---------- */
+
+async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+  const name = interaction.data?.name ?? "";
+
+  if (name === "fg_admin") return await panelView(ctx);
+  if (name === "fg_studio") {
+    const slug = optionString(interaction, "slug").trim().toLowerCase();
+    if (!slug) return studiosView(ctx);
+    return studioView(slug, ctx);
+  }
+  if (name === "fg_budget_gmg") return gmgView(ctx);
+  if (name === "fg_budget_due") return dueView(optionNumber(interaction, "days", 7), ctx);
+  if (name === "fg_budget_pressure") return pressureView(ctx);
+  if (name === "fg_agreements_review") return reviewView(ctx);
+  if (name === "fg_resources") return resourcesView(ctx);
+
+  if (name === "fg_commitment_add") {
+    const opts = optionMap(interaction);
+    const projectId = String(opts.project_id ?? "");
+    const person = String(opts.person ?? "").trim();
+    const amount = String(opts.amount ?? "");
+    const due = String(opts.due_date ?? "").trim();
+    if (!projectId || !person || !amount) {
+      return errorPayload(ctx, "Missing details", "Please provide a project, person, and amount.", COLOR_GOLD);
+    }
+    const amountStr = parseUsdInput(amount);
+    if (!amountStr) {
+      return errorPayload(ctx, "Invalid amount", "Use a positive USD amount, like `1250` or `1,250.00`.", COLOR_GOLD);
+    }
+    const project = await getProjectById(projectId);
+    const db = getDb();
+    const publicCode = await nextCommitmentPublicCode();
+    await db.insert(commitments).values({
+      projectId,
+      personLabel: person,
+      amount: amountStr,
+      dueDate: due.length > 0 ? due : null,
+      status: "APPROVED",
+      publicCode,
+      agreementNeedsReview: false,
+    });
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          ...author(ctx, "Commitment added", ASSET_GAMES_ICON),
+          title: "✅  Commitment created",
+          color: COLOR_CANOPY,
+          description: `Saved to the budget · ${relTs(new Date())}`,
+          fields: [
+            {
+              name: "Amount",
+              value: heroNumber(fmtCompactUsd(Number(amountStr)), "committed", ANSI.BOLD_GREEN),
+              inline: true,
+            },
+            { name: "Person / Slot", value: commitmentDisplayName(person, 24), inline: true },
+            { name: "Project", value: project?.project.name ? clip(project.project.name, 30) : "_Unknown project_", inline: true },
+            {
+              name: "Due",
+              value: due.length > 0 ? `${shortCalendar(due)}\n${relTs(due)}` : "_Not set_",
+              inline: true,
+            },
+            { name: "Status", value: "APPROVED", inline: true },
+          ],
+          ...thumbnail(ctx, ASSET_LOGO),
+        }),
+      ],
+      components: [
+        row(
+          button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "🌲" }),
+          button({ id: "v:studios", label: "Studios", style: BTN_SECONDARY, emoji: "🏛️" }),
+        ),
+      ],
+    };
+  }
+
+  if (name === "fg_payment_add") {
+    const opts = optionMap(interaction);
+    const code = String(opts.code ?? "").trim().toUpperCase();
+    const amount = String(opts.amount ?? "");
+    if (!code || !amount) {
+      return errorPayload(ctx, "Missing details", "Please provide a payment line and amount.", COLOR_GOLD);
+    }
+    const amountStr = parseUsdInput(amount);
+    if (!amountStr) {
+      return errorPayload(ctx, "Invalid amount", "Use a positive USD amount, like `1250` or `1,250.00`.", COLOR_GOLD);
+    }
+    const db = getDb();
+    const [c] = await db.select().from(commitments).where(eq(commitments.publicCode, code)).limit(1);
+    if (!c) {
+      return errorPayload(ctx, "Commitment not found", "That payment line could not be found.", COLOR_GOLD);
+    }
+    await db.insert(payments).values({
+      commitmentId: c.id,
+      amount: amountStr,
+      paidAt: new Date(),
+    });
+    await syncCommitmentPaidStatusFromLedger(db, c.id);
+    revalidatePath("/admin");
+    revalidatePath("/admin/payments");
+    revalidatePath("/admin/commitments");
+    revalidatePath(`/admin/projects/${c.projectId}`);
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          ...author(ctx, "Payment recorded", ASSET_GAMES_ICON),
+          title: "💰  Payment recorded",
+          color: COLOR_CANOPY,
+          description: `Payment saved · ${relTs(new Date())}`,
+          fields: [
+            {
+              name: "Amount",
+              value: heroNumber(fmtCompactUsd(Number(amountStr)), "paid", ANSI.BOLD_GREEN),
+              inline: true,
+            },
+            { name: "Payee / Slot", value: commitmentDisplayName(c.personLabel, 24), inline: true },
+          ],
+          ...thumbnail(ctx, ASSET_LOGO),
+        }),
+      ],
+      components: [
+        row(
+          button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "🌲" }),
+          button({ id: "v:gmg", label: "GMG Budget", style: BTN_SECONDARY, emoji: "🔥" }),
+        ),
+      ],
+    };
+  }
+
+  return errorPayload(ctx, "Unknown command", "That command is not registered in the budget bot.", COLOR_GOLD);
+}
+
+function parseDueDateInput(value: string): { value: string | null; error?: string } {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return { value: null };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return { value: null, error: "Use `YYYY-MM-DD` for the due date, or leave it blank." };
+  }
+  const date = new Date(`${trimmed}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== trimmed) {
+    return { value: null, error: "That due date is not a valid calendar date." };
+  }
+  return { value: trimmed };
+}
+
+async function handleModalSubmit(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+  const id = interaction.data?.custom_id ?? "";
+  if (id.startsWith(MODAL_PAY_PREFIX)) return handlePayModal(interaction, ctx);
+  if (id.startsWith(MODAL_HIRE_PREFIX)) return handleHireModal(interaction, ctx);
+  return errorPayload(ctx, "Unknown form", "That modal is not recognized by the budget bot.", COLOR_GOLD);
+}
+
+async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+  const customId = interaction.data?.custom_id ?? "";
+  const rest = customId.slice(MODAL_PAY_PREFIX.length).split(":");
+  const rawCode = (rest[0] ?? "").trim();
+  const code = rawCode.toUpperCase();
+  const method = rest.slice(1).join(":");
+
+  if (!code) {
+    return wizardErrorPayload(ctx, "pay", "Missing commitment", "We couldn't find the commitment in this wizard. Start over to retry.");
+  }
+
+  const values = modalValues(interaction);
+  const reference = (values.reference ?? "").trim();
+  const notes = (values.notes ?? "").trim();
+  const isManualMethod = method === PAY_METHOD_MANUAL;
+  const manualMethodInput = (values.method ?? "").trim();
+  const finalMethod = isManualMethod ? manualMethodInput : method;
+
+  const db = getDb();
+  const [commitment] = await db
+    .select()
+    .from(commitments)
+    .where(or(eq(commitments.publicCode, code), eq(commitments.id, rawCode)))
+    .limit(1);
+  if (!commitment) {
+    return wizardErrorPayload(ctx, "pay", "Commitment not found", "That payment line could not be found.");
+  }
+
+  const currency = commitment.currency ?? "USD";
+  const isRobux = currency === "ROBUX";
+  let storedAmountUsd: number | null = null;
+  let nativeRobuxAmount: number | null = null;
+  if (isRobux) {
+    const robux = parseRobuxAmount(values.amount ?? "");
+    if (robux == null) {
+      return wizardErrorPayload(ctx, "pay", "Invalid amount", "Enter a positive Robux amount like `25000`.");
+    }
+    const rate = await getRobuxToUsdRate();
+    storedAmountUsd = robux * rate;
+    nativeRobuxAmount = robux;
+  } else {
+    const usd = parseUsdAmount(values.amount ?? "");
+    if (usd == null) {
+      return wizardErrorPayload(ctx, "pay", "Invalid amount", "Enter a positive USD amount like `1250` or `1,250.00`.");
+    }
+    storedAmountUsd = usd;
+  }
+
+  await db.insert(payments).values({
+    commitmentId: commitment.id,
+    amount: storedAmountUsd.toFixed(2),
+    paidAt: new Date(),
+    method: finalMethod.length > 0 ? finalMethod : null,
+    reference: reference.length > 0 ? reference : null,
+    notes: notes.length > 0 ? notes : null,
+  });
+  await syncCommitmentPaidStatusFromLedger(db, commitment.id);
+  revalidatePath("/admin");
+  revalidatePath("/admin/payments");
+  revalidatePath("/admin/commitments");
+  revalidatePath(`/admin/projects/${commitment.projectId}`);
+
+  const proj = await getProjectById(commitment.projectId);
+  const studioName = proj?.studio?.name ?? "_Unknown studio_";
+  const projectName = proj?.project?.name ?? "_Unknown project_";
+
+  // Fire-and-forget public announcement.
+  const applicationId = process.env.DISCORD_APPLICATION_ID;
+  if (applicationId) {
+    const identity = announcementIdentity(commitment.personLabel);
+    const announcementAmountText =
+      isRobux && nativeRobuxAmount != null
+        ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
+        : formatAnnouncementAmount(storedAmountUsd, "USD");
+    void sendPublicAnnouncement(
+      applicationId,
+      interaction.token,
+      buildPayAnnouncementEmbed({
+        ctx,
+        name: identity.name,
+        role: identity.role,
+        amountText: announcementAmountText,
+        projectName: proj?.project?.name ?? "an unknown project",
+      }),
+    );
+  }
+
+  const amountField =
+    isRobux && nativeRobuxAmount != null
+      ? heroNumber(fmtRobux(nativeRobuxAmount), `≈ ${fmtCompactUsd(storedAmountUsd)} USD`, ANSI.BOLD_GREEN)
+      : heroNumber(fmtCompactUsd(storedAmountUsd), "paid", ANSI.BOLD_GREEN);
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        ...author(ctx, "Payment recorded", ASSET_GAMES_ICON),
+        title: "💰  Payment recorded",
+        color: COLOR_CANOPY,
+        description: `Payment saved from /pay · ${relTs(new Date())}`,
+        fields: [
+          { name: "Amount", value: amountField, inline: true },
+          { name: "Payee / Slot", value: commitmentDisplayName(commitment.personLabel, 24), inline: true },
+          {
+            name: "Method",
+            value: finalMethod.length > 0 ? clip(finalMethod, 40) : "_Not set_",
+            inline: true,
+          },
+          { name: "Studio", value: clip(studioName, 30), inline: true },
+          { name: "Project", value: clip(projectName, 30), inline: true },
+          {
+            name: "Reference",
+            value: reference.length > 0 ? clip(reference, 40) : "_Not set_",
+            inline: true,
+          },
+          { name: "Currency", value: isRobux ? "ROBUX" : "USD", inline: true },
+          { name: "Status", value: "Recorded", inline: true },
+        ],
+        ...thumbnail(ctx, ASSET_LOGO),
+      }),
+    ],
+    components: [
+      row(
+        button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "🌲" }),
+        button({ id: "pay:restart", label: "Record another", style: BTN_SECONDARY, emoji: "💰" }),
+      ),
+    ],
+  };
+}
+
+async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+  const customId = interaction.data?.custom_id ?? "";
+  const rest = customId.slice(MODAL_HIRE_PREFIX.length).split(":");
+  const projectId = (rest[0] ?? "").trim();
+  const currencyRaw = (rest[1] ?? "USD").toUpperCase();
+
+  if (!projectId) {
+    return wizardErrorPayload(ctx, "hire", "Missing project", "We lost track of the project. Start over to retry.");
+  }
+  if (!isHireCurrency(currencyRaw)) {
+    return wizardErrorPayload(ctx, "hire", "Invalid currency", "Currency must be USD or Robux.");
+  }
+  const currency = currencyRaw;
+
+  const values = modalValues(interaction);
+  const person = (values.person ?? "").trim();
+  const due = parseDueDateInput(values.due_date ?? "");
+  const notes = (values.notes ?? "").trim();
+
+  if (!person) {
+    return wizardErrorPayload(ctx, "hire", "Missing person", "Provide a person or slot label.");
+  }
+  if (due.error) {
+    return wizardErrorPayload(ctx, "hire", "Invalid due date", "Use `YYYY-MM-DD` for the required due date.");
+  }
+  if (!due.value) {
+    return wizardErrorPayload(ctx, "hire", "Due date required", "Enter a due date as `YYYY-MM-DD`.");
+  }
+
+  const project = await getProjectById(projectId);
+  if (!project) {
+    return wizardErrorPayload(ctx, "hire", "Project not found", "That project could not be found.");
+  }
+
+  const isRobux = currency === "ROBUX";
+  let storedAmountUsd: number;
+  let nativeRobuxAmount: number | null = null;
+  if (isRobux) {
+    const robux = parseRobuxAmount(values.amount ?? "");
+    if (robux == null) {
+      return wizardErrorPayload(ctx, "hire", "Invalid amount", "Enter a positive Robux amount like `25000`.");
+    }
+    const rate = await getRobuxToUsdRate();
+    storedAmountUsd = robux * rate;
+    nativeRobuxAmount = robux;
+  } else {
+    const usd = parseUsdAmount(values.amount ?? "");
+    if (usd == null) {
+      return wizardErrorPayload(ctx, "hire", "Invalid amount", "Enter a positive USD amount like `1250` or `1,250.00`.");
+    }
+    storedAmountUsd = usd;
+  }
+
+  const db = getDb();
+  const publicCode = await nextCommitmentPublicCode();
+  await db.insert(commitments).values({
+    projectId,
+    personLabel: person,
+    amount: storedAmountUsd.toFixed(2),
+    currency,
+    dueDate: due.value,
+    status: "APPROVED",
+    publicCode,
+    agreementNeedsReview: false,
+    notes: notes.length > 0 ? notes : null,
+  });
+  revalidatePath("/admin");
+  revalidatePath("/admin/commitments");
+  revalidatePath(`/admin/projects/${projectId}`);
+
+  const studioName = project.studio?.name ?? "_Unknown studio_";
+
+  // Fire-and-forget public announcement.
+  const applicationId = process.env.DISCORD_APPLICATION_ID;
+  if (applicationId) {
+    const identity = announcementIdentity(person);
+    const announcementAmountText =
+      isRobux && nativeRobuxAmount != null
+        ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
+        : formatAnnouncementAmount(storedAmountUsd, "USD");
+    void sendPublicAnnouncement(
+      applicationId,
+      interaction.token,
+      buildHireAnnouncementEmbed({
+        ctx,
+        name: identity.name,
+        role: identity.role,
+        amountText: announcementAmountText,
+        projectName: project.project.name,
+      }),
+    );
+  }
+
+  const amountField =
+    isRobux && nativeRobuxAmount != null
+      ? heroNumber(fmtRobux(nativeRobuxAmount), `≈ ${fmtCompactUsd(storedAmountUsd)} USD`, ANSI.BOLD_GREEN)
+      : heroNumber(fmtCompactUsd(storedAmountUsd), "committed", ANSI.BOLD_GREEN);
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        ...author(ctx, "Commitment added", ASSET_GAMES_ICON),
+        title: "✅  Commitment created",
+        color: COLOR_CANOPY,
+        description: `Created from /hire · ${relTs(new Date())}`,
+        fields: [
+          { name: "Amount", value: amountField, inline: true },
+          { name: "Person / Slot", value: commitmentDisplayName(person, 24), inline: true },
+          { name: "Studio", value: clip(studioName, 30), inline: true },
+          { name: "Project", value: clip(project.project.name, 30), inline: true },
+          { name: "Currency", value: currency, inline: true },
+          {
+            name: "Due",
+            value: due.value ? `${shortCalendar(due.value)}\n${relTs(due.value)}` : "_Not set_",
+            inline: true,
+          },
+          { name: "Status", value: "APPROVED", inline: true },
+          {
+            name: "Notes",
+            value: notes.length > 0 ? clip(notes, 200) : "_None_",
+            inline: false,
+          },
+        ],
+        ...thumbnail(ctx, ASSET_LOGO),
+      }),
+    ],
+    components: [
+      row(
+        button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "🌲" }),
+        button({ id: "hire:restart", label: "Create another", style: BTN_SECONDARY, emoji: "🪶" }),
+      ),
+    ],
+  };
+}
+
+function errorPayload(ctx: ViewCtx, title: string, description: string, color = COLOR_DANGER): DiscordPayload {
+  return { embeds: [makeEmbed(ctx, { title, description, color })] };
+}
+
+function sanitizePayload(payload: DiscordPayload): DiscordPayload {
+  if (!payload.components) return payload;
+  const seen = new Set<string>();
+  const cleaned = payload.components
+    .map((row) => ({
+      ...row,
+      components: row.components.filter((b) => {
+        if (!b.custom_id) return true;
+        if (seen.has(b.custom_id)) {
+          console.warn("[discord] dropping duplicate custom_id", b.custom_id);
+          return false;
+        }
+        seen.add(b.custom_id);
+        return true;
+      }),
+    }))
+    .filter((row) => row.components.length > 0);
+  return { ...payload, components: cleaned };
+}
+
+/* ---------- public announcements ---------- */
+
+/** Post a new (non-ephemeral) follow-up message to the channel the interaction came from. */
+async function sendPublicAnnouncement(
+  applicationId: string,
+  token: string,
+  embed: DiscordEmbed,
+): Promise<void> {
+  try {
+    const res = await fetch(`https://discord.com/api/v10/webhooks/${applicationId}/${token}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        embeds: [embed],
+        allowed_mentions: { parse: [] },
+      }),
+    });
+    if (!res.ok) {
+      console.error("[discord announcement]", res.status, await res.text().catch(() => ""));
+    }
+  } catch (e) {
+    console.error("[discord announcement]", e);
+  }
+}
+
+function formatAnnouncementAmount(amount: number, currency: string): string {
+  if (currency === "ROBUX") return fmtRobux(amount);
+  return formatUsd(amount);
+}
+
+/**
+ * Resolve `{ name, role }` from a commitment's `person_label`.
+ *
+ * Possible label shapes (from `composeCommitmentPersonLabel`):
+ *   "Coffee · Builder"  → { name: "Coffee", role: "Builder" }
+ *   "??? · Scripter"    → { name: null,     role: "Scripter" }  (open hire)
+ *   "Ads"               → { name: null,     role: "Ads" }       (budget line)
+ */
+function announcementIdentity(personLabel: string): { name: string | null; role: string } {
+  const parsed = parseCommitmentPersonSlot(personLabel);
+  if (parsed.kind === "person_slot") {
+    return { name: parsed.person, role: parsed.slot ?? "Team" };
+  }
+  return { name: null, role: parsed.slot ?? parsed.displayPrimary };
+}
+
+function announcementSubject(identity: { name: string | null; role: string }): string {
+  if (identity.name) return `**${identity.name}** (${identity.role})`;
+  return `**${identity.role}**`;
+}
+
+function buildPayAnnouncementEmbed(opts: {
+  ctx: ViewCtx;
+  name: string | null;
+  role: string;
+  amountText: string;
+  projectName: string;
+}): DiscordEmbed {
+  const unix = Math.floor(Date.now() / 1000);
+  const subject = announcementSubject({ name: opts.name, role: opts.role });
+  return makeEmbed(opts.ctx, {
+    color: COLOR_CANOPY,
+    description: `💰  ${subject} was paid **${opts.amountText}** for **${opts.projectName}** on <t:${unix}:D>!`,
+  });
+}
+
+function buildHireAnnouncementEmbed(opts: {
+  ctx: ViewCtx;
+  name: string | null;
+  role: string;
+  amountText: string;
+  projectName: string;
+}): DiscordEmbed {
+  const unix = Math.floor(Date.now() / 1000);
+  const subject = announcementSubject({ name: opts.name, role: opts.role });
+  return makeEmbed(opts.ctx, {
+    color: COLOR_GOLD,
+    description: `🪶  ${subject} was hired for **${opts.amountText}** on **${opts.projectName}** on <t:${unix}:D>!`,
+  });
+}
+
+async function sendFollowup(applicationId: string, token: string, payload: DiscordPayload): Promise<void> {
+  const url = `https://discord.com/api/v10/webhooks/${applicationId}/${token}/messages/@original`;
+  const safe = sanitizePayload(payload);
+  try {
+    const res = await fetch(url, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(safe),
+    });
+    if (res.ok) return;
+    const text = await res.text();
+    console.error("[discord followup]", res.status, text);
+    // Best-effort fallback so the user doesn't see infinite "thinking…"
+    const fallback = {
+      embeds: [
+        {
+          title: "⚠️  Discord rejected the response",
+          description:
+            "Your action ran, but the response payload was rejected by Discord. Check the server logs for `[discord followup]` to see why.",
+          color: COLOR_DANGER,
+          footer: { text: `Status ${res.status}` },
+        },
+      ],
+    };
+    try {
+      await fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(fallback),
+      });
+    } catch (inner) {
+      console.error("[discord followup fallback]", inner);
+    }
+  } catch (e) {
+    console.error("[discord followup]", e);
+  }
+}
+
+async function safeRender<T>(builder: () => Promise<T> | T, fallback: () => T): Promise<T> {
+  try {
+    return await builder();
+  } catch (e) {
+    console.error("[discord render]", e);
+    return fallback();
+  }
+}
+
+/* ---------- main handler ---------- */
+
+export async function POST(request: Request) {
+  const publicKey = process.env.DISCORD_PUBLIC_KEY;
+  const applicationId = process.env.DISCORD_APPLICATION_ID;
+  if (!publicKey) {
+    return new Response("Missing DISCORD_PUBLIC_KEY", { status: 500 });
+  }
+  if (!applicationId) {
+    return new Response("Missing DISCORD_APPLICATION_ID", { status: 500 });
+  }
+
+  const signature = request.headers.get("x-signature-ed25519");
+  const timestamp = request.headers.get("x-signature-timestamp");
+  if (!signature || !timestamp) {
+    return new Response("Missing signature", { status: 401 });
+  }
+
+  const body = await request.text();
+  if (!verifyRequest(publicKey, signature, timestamp, body)) {
+    return new Response("Invalid signature", { status: 401 });
+  }
+
+  const interaction = JSON.parse(body) as DiscordInteraction;
+
+  if (interaction.type === 1) {
+    return Response.json({ type: 1 });
+  }
+
+  const uid = discordUserId(interaction);
+  const ctx: ViewCtx = { assetBase: getAssetBase(request), userId: uid };
+  const token = interaction.token;
+
+  if (!uid || !isDiscordAdminUser(uid)) {
+    return Response.json({
+      type: RESPONSE_CHANNEL_MESSAGE,
+      data: {
+        flags: EPHEMERAL,
+        embeds: [
+          makeEmbed(ctx, {
+            title: "🔒  Not authorized",
+            description: "Your Discord user is not on the admin allowlist.",
+            color: COLOR_GOLD,
+            fields: [
+              { name: "Status", value: "Denied", inline: true },
+              { name: "Next step", value: "Ask an admin to add your Discord account.", inline: true },
+            ],
+          }),
+        ],
+      },
+    });
+  }
+
+  if (interaction.type === 3) {
+    const raw = interaction.data?.custom_id ?? "";
+    if (raw.startsWith("hire:") || raw.startsWith("pay:")) {
+      // Modal-bound wizard steps need a synchronous type-9 response.
+      if (raw.startsWith("hire:next_currency:") || raw.startsWith("pay:next_method:")) {
+        try {
+          const result = await routeWizardComponent(raw, interaction, ctx);
+          if (result.kind === "modal") return modalResponse(result.modal);
+          return updateMessageResponse(result.payload);
+        } catch (e) {
+          console.error("[discord wizard sync]", e);
+          return updateMessageResponse(
+            wizardErrorPayload(ctx, raw.startsWith("pay:") ? "pay" : "hire", "Wizard error", "Something went wrong. Start over to retry."),
+          );
+        }
+      }
+      const result = await safeRender(
+        () => routeWizardComponent(raw, interaction, ctx),
+        () => ({ kind: "payload", payload: wizardErrorPayload(ctx, raw.startsWith("pay:") ? "pay" : "hire", "Wizard error", "Something went wrong rendering the next step.") }) as WizardRouteResult,
+      );
+      const payload =
+        result.kind === "payload"
+          ? result.payload
+          : wizardErrorPayload(ctx, raw.startsWith("pay:") ? "pay" : "hire", "Wizard error", "Unexpected modal step.");
+      return updateMessageResponse(payload);
+    }
+
+    const viewId = raw.startsWith("v:") ? raw.slice(2) : "panel";
+    const view = await safeRender(
+      () => renderView(viewId, ctx),
+      () => errorPayload(ctx, "Render failed", "Something went wrong rendering that view."),
+    );
+    return updateMessageResponse(view);
+  }
+
+  if (interaction.type === 5) {
+    after(async () => {
+      const payload = await safeRender(
+        () => handleModalSubmit(interaction, ctx),
+        () => errorPayload(ctx, "Form failed", "An unexpected error processed the form. Try again or check the server logs."),
+      );
+      await sendFollowup(applicationId, token, payload);
+    });
+    return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+  }
+
+  if (interaction.type !== 2) {
+    return Response.json({
+      type: RESPONSE_CHANNEL_MESSAGE,
+      data: {
+        flags: EPHEMERAL,
+        embeds: [makeEmbed(ctx, { title: "Unsupported interaction", description: "This endpoint only handles slash commands and buttons.", color: COLOR_DANGER })],
+      },
+    });
+  }
+
+  const commandName = interaction.data?.name ?? "";
+  if (commandName === "pay") {
+    after(async () => {
+      const payload = await safeRender(
+        () => payStudioStep(ctx),
+        () => wizardErrorPayload(ctx, "pay", "Wizard error", "Could not start the payment wizard."),
+      );
+      await sendFollowup(applicationId, token, payload);
+    });
+    return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+  }
+  if (commandName === "hire") {
+    after(async () => {
+      const payload = await safeRender(
+        () => hireStudioStep(ctx),
+        () => wizardErrorPayload(ctx, "hire", "Wizard error", "Could not start the hire wizard."),
+      );
+      await sendFollowup(applicationId, token, payload);
+    });
+    return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+  }
+
+  after(async () => {
+    const payload = await safeRender(
+      () => handleSlashCommand(interaction, ctx),
+      () => errorPayload(ctx, "Command failed", "An unexpected error ran the command. Try again or check the server logs."),
+    );
+    await sendFollowup(applicationId, token, payload);
+  });
+  return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+}
