@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Manrope, Oxanium } from "next/font/google";
 
-import { PageShell } from "@/components/layout/PageShell";
 import { siteConfig } from "@/data/site";
 
 import "./globals.css";
@@ -32,7 +31,7 @@ export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="en" suppressHydrationWarning>
       <body suppressHydrationWarning className={`${bodyFont.variable} ${headingFont.variable} font-sans antialiased`}>
-        <PageShell>{children}</PageShell>
+        {children}
       </body>
     </html>
   );
