@@ -57,6 +57,11 @@ In the Vercel project → **Settings** → **Environment Variables**, add at lea
 | `DISCORD_BOT_TOKEN` | For `discord:register` + some flows | Bot token from the Portal. |
 | `DISCORD_APPLICATION_ID` | For `discord:register` | Same as Application ID in Portal (often same as OAuth client id). |
 | `DISCORD_GUILD_ID` | For `discord:register` | Your Discord server id (Developer Mode → Copy Server ID). |
+| `DISCORD_DEV_LOG_CHANNEL_ID` | Yes for public bot output during development | All non-ephemeral bot messages are routed here and suppressed if missing. Development logs channel: `1306597648144531506`. |
+| `DISCORD_CATCHUP_DAYS` | No | Local worker startup catch-up window; default `14`. |
+| `DISCORD_CATCHUP_MESSAGE_LIMIT` | No | Local worker per-channel catch-up message limit; default `500`. |
+| `DISCORD_WORKER_ENABLE_MEMBER_INTENT` | No | Set `true` only after enabling **Server Members Intent** in Discord Developer Portal. Needed for full member/role catch-up. Default `false`. |
+| `DISCORD_WORKER_ENABLE_MESSAGE_CONTENT_INTENT` | No | Set `true` only after enabling **Message Content Intent** in Discord Developer Portal. Default `false`; message counts still work without reading content. |
 | `CRON_SECRET` | Yes (secured cron) | Random string; Vercel Cron will send `Authorization: Bearer <CRON_SECRET>` to your digest route. |
 | `DISCORD_WEBHOOK_URL` | Yes (digest) | Channel webhook URL for the daily digest. |
 | `BUDGET_DIGEST_DAYS` | No | Default `7` if unset. |
@@ -103,6 +108,32 @@ npm run discord:register
 Requires **`DISCORD_BOT_TOKEN`**, **`DISCORD_APPLICATION_ID`**, **`DISCORD_GUILD_ID`** in `.env` / `.env.local` (see `scripts/load-env-for-cli` behavior in `AGENTS.md`).
 
 Re-run whenever you change command definitions in `scripts/register-discord-commands.ts`.
+
+---
+
+## Local Discord worker
+
+Studio ops ingestion is local-first. Run the worker when you want Discord Gateway listening and startup catch-up:
+
+```bash
+npm run discord:worker
+```
+
+It requires `DATABASE_URL`, `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, and `DISCORD_DEV_LOG_CHANNEL_ID`. If `DISCORD_DEV_LOG_CHANNEL_ID` is missing, public worker summaries and announcements are suppressed instead of posting elsewhere.
+
+By default, the worker avoids privileged Gateway intents so it can boot while the Discord application is still being configured. For full reconciliation:
+
+1. Open Discord Developer Portal → your app → Bot → Privileged Gateway Intents.
+2. Enable **Server Members Intent**.
+3. Optionally enable **Message Content Intent** if future detectors need to inspect message text, not just count activity.
+4. Set:
+
+```env
+DISCORD_WORKER_ENABLE_MEMBER_INTENT=true
+DISCORD_WORKER_ENABLE_MESSAGE_CONTENT_INTENT=true
+```
+
+Without member intent, member/role catch-up is skipped. Without message content intent, message counting still works but text-based detectors should not rely on content.
 
 ---
 

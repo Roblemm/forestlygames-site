@@ -45,10 +45,45 @@
       "breakpoints": true
     },
     {
+      "idx": 6,
+      "version": "7",
+      "when": 1778640000000,
+      "tag": "0006_project_is_overhead",
+      "breakpoints": true
+    },
+    {
       "idx": 7,
       "version": "7",
       "when": 1778650000000,
       "tag": "0007_coffee_gmg_fund_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1778890000000,
+      "tag": "0008_discord_studio_ops_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1778900000000,
+      "tag": "0009_project_ops_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1778910000000,
+      "tag": "0010_ops_project_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1778920000000,
+      "tag": "0011_admin_activity_log",
       "breakpoints": true
     }
   ]

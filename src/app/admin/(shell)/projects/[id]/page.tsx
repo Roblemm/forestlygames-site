@@ -1,9 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 
 import { AdminHelpModal } from "@/components/admin/AdminHelpModal";
-import { ProjectWorkspace, type WorkspaceCommitmentRow } from "@/components/admin/ProjectWorkspace";
-import { getBudgetSettingsMap, getCommitmentsWithPaymentsForProject, getLedgerAccounts, getProjectById } from "@/lib/budget/queries";
+import { AdminSectionSkeleton } from "@/components/admin/AdminSectionSkeleton";
+import { ProjectWorkspace } from "@/components/admin/LazyAdminPanels";
+import type { WorkspaceCommitmentRow } from "@/components/admin/ProjectWorkspace";
+import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
+import { getCachedProjectsForFilter } from "@/lib/admin/cached/reference";
+import { getCachedStudios } from "@/lib/admin/cached/projects";
+import { toIsoTimestamp } from "@/lib/format-admin";
+import { describeAdminActivityEntry } from "@/lib/ops/activity-display";
 
 export const dynamic = "force-dynamic";
 
@@ -11,31 +18,36 @@ type PageProps = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: PageProps) {
   const { id } = await params;
-  const data = await getProjectById(id);
-  return { title: data?.project.name ?? "Project" };
+  const { projectData } = await getCachedProjectDetailBundle(id);
+  return { title: projectData?.project.name ?? "Project" };
 }
 
 const PROJECT_HELP =
-  "Person and role are two fields in the form; they combine into one label on the line. Leave person empty for an open role. “Budget line only” is for expenses like ads, not a hire. Pay appears when status is APPROVED and money is still owed. PAID updates automatically when recorded payments cover the full amount.";
+  "Use tabs to switch between overview, commitments, payments, notes, and settings. Activity on the Notes tab records edits, commitments, and payments automatically.";
 
-export default async function AdminProjectDetailPage({ params }: PageProps) {
-  const { id } = await params;
-  const data = await getProjectById(id);
-  if (!data) notFound();
-  const { project, studio } = data;
-  const [settings, commitmentRows, accounts] = await Promise.all([
-    getBudgetSettingsMap(),
-    getCommitmentsWithPaymentsForProject(id),
-    getLedgerAccounts(),
-  ]);
+async function ProjectDetailContent({ id }: { id: string }) {
+  const [{ projectData, commitmentRows, accounts, activity, fundingSources, settings }, projectOptions, studios] =
+    await Promise.all([
+      getCachedProjectDetailBundle(id),
+      getCachedProjectsForFilter(),
+      getCachedStudios(),
+    ]);
+  if (!projectData) notFound();
+  const { project, studio } = projectData;
   const robuxToUsd = Number(settings["robux_to_usd"] ?? "0.0035") || 0.0035;
-  const isOverhead = project.isOverhead;
+
+  const fundingSourceName =
+    project.fundingSourceId != null
+      ? fundingSources.find((f) => f.id === project.fundingSourceId)?.name ?? null
+      : null;
 
   const workspaceProject = {
     id: project.id,
     name: project.name,
+    owningStudioId: project.owningStudioId,
     status: project.status,
     fundingSourceId: project.fundingSourceId,
+    fundingSourceName,
     projectBudgetAmount: project.projectBudgetAmount,
     studioCapReserve: project.studioCapReserve,
     robuxBudgetAlloc: project.robuxBudgetAlloc,
@@ -44,6 +56,15 @@ export default async function AdminProjectDetailPage({ params }: PageProps) {
     budgetSourceSheet: project.budgetSourceSheet,
     countsAgainstStudioCap: project.countsAgainstStudioCap,
     budgetRule: project.budgetRule,
+    startDate: project.startDate,
+    targetDeadline: project.targetDeadline,
+    actualReleaseDate: project.actualReleaseDate,
+    projectLead: project.projectLead,
+    priority: project.priority,
+    notes: project.notes,
+    internalNotes: project.internalNotes,
+    lastUpdate: project.lastUpdate,
+    archivedAt: project.archivedAt ? toIsoTimestamp(project.archivedAt) : null,
   };
 
   const serializedRows: WorkspaceCommitmentRow[] = commitmentRows.map(({ commitment: c, payments: pays, paid }) => ({
@@ -55,19 +76,52 @@ export default async function AdminProjectDetailPage({ params }: PageProps) {
       dueDate: c.dueDate,
       status: c.status,
       agreementNeedsReview: c.agreementNeedsReview,
+      notes: c.notes,
     },
     paid,
     payments: pays.map((p) => ({
       id: p.id,
       amount: p.amount,
-      paidAtIso: p.paidAt.toISOString(),
+      paidAtIso: toIsoTimestamp(p.paidAt),
       method: p.method,
       reference: p.reference,
       notes: p.notes,
     })),
   }));
 
-  const accountNames = accounts.map((a) => a.accountName);
+  return (
+    <ProjectWorkspace
+      projectId={id}
+      studioSlug={studio?.slug ?? ""}
+      studioName={studio?.name ?? ""}
+      isOverhead={project.isOverhead}
+      robuxToUsd={robuxToUsd}
+      accountNames={accounts.map((a) => a.accountName)}
+      project={workspaceProject}
+      commitmentRows={serializedRows}
+      activity={activity.map((a) => ({
+        id: a.id,
+        eventType: a.eventType,
+        summary: describeAdminActivityEntry({
+          eventType: a.eventType,
+          summary: a.summary,
+          projectName: project.name,
+          before: a.before,
+          after: a.after,
+          metadata: a.metadata,
+        }),
+        actorLabel: a.actorLabel,
+        createdAtIso: toIsoTimestamp(a.createdAt),
+      }))}
+      fundingSources={fundingSources.map((f) => ({ id: f.id, name: f.name }))}
+      projectOptions={projectOptions.map((p) => ({ id: p.id, name: p.name }))}
+      studios={studios.map((s) => ({ id: s.id, name: s.name, slug: s.slug }))}
+    />
+  );
+}
+
+export default async function AdminProjectDetailPage({ params }: PageProps) {
+  const { id } = await params;
 
   return (
     <div className="space-y-8">
@@ -79,17 +133,9 @@ export default async function AdminProjectDetailPage({ params }: PageProps) {
         </p>
         <AdminHelpModal title="Project" body={PROJECT_HELP} />
       </div>
-
-      <ProjectWorkspace
-        projectId={id}
-        studioSlug={studio?.slug ?? ""}
-        studioName={studio?.name ?? ""}
-        isOverhead={isOverhead}
-        robuxToUsd={robuxToUsd}
-        accountNames={accountNames}
-        project={workspaceProject}
-        commitmentRows={serializedRows}
-      />
+      <Suspense fallback={<AdminSectionSkeleton rows={10} />}>
+        <ProjectDetailContent id={id} />
+      </Suspense>
     </div>
   );
 }

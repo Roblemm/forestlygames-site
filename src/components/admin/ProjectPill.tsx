@@ -1,5 +1,8 @@
 import Link from "next/link";
 
+import { projectStatusSortKey as opsProjectStatusSortKey } from "@/lib/ops/project-status";
+import { projectStatusLabel } from "@/lib/ops/ui-display";
+
 function hslFromProjectId(id: string): { h: number; s: number; lBorder: number; lBg: number; lText: number } {
   let x = 0;
   for (let i = 0; i < id.length; i++) x = (x * 31 + id.charCodeAt(i)) >>> 0;
@@ -27,7 +30,6 @@ export function ProjectPill({ projectId, name, href, title, className = "" }: Pr
   return (
     <Link
       href={href}
-      prefetch={false}
       title={title}
       className={`inline-flex max-w-full rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${className}`}
     >
@@ -43,8 +45,11 @@ export function ProjectPill({ projectId, name, href, title, className = "" }: Pr
 }
 
 const STATUS_STYLES: Record<string, string> = {
+  planning: "border-violet-500/50 bg-violet-950/45 text-violet-100",
   active: "border-emerald-500/60 bg-emerald-950/55 text-emerald-100",
+  testing: "border-amber-500/50 bg-amber-950/45 text-amber-100",
   released: "border-sky-500/50 bg-sky-950/50 text-sky-100",
+  paused: "border-orange-600/45 bg-orange-950/35 text-orange-100",
   cancelled: "border-zinc-600 bg-zinc-900/90 text-zinc-400",
 };
 
@@ -52,24 +57,24 @@ export function GameProjectStatusPill({ status }: { status: string }) {
   const key = status.trim().toLowerCase();
   const cls = STATUS_STYLES[key] ?? "border-zinc-600 bg-zinc-900 text-zinc-300";
   return (
-    <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${cls}`}>
-      {status.trim()}
+    <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide ${cls}`}>
+      {projectStatusLabel(status)}
     </span>
   );
 }
 
 export function projectStatusSortKey(status: string): number {
-  const u = status.trim().toLowerCase();
-  if (u === "active") return 0;
-  if (u === "released") return 1;
-  if (u === "cancelled") return 2;
-  return 3;
+  return opsProjectStatusSortKey(status);
 }
 
-export function projectRowToneClass(status: string): string {
+export function projectRowToneClass(status: string, archived?: boolean): string {
+  if (archived) return "border-l-[3px] border-l-zinc-700 bg-zinc-950/60 opacity-60";
   const u = status.trim().toLowerCase();
   if (u === "active") return "border-l-[3px] border-l-emerald-500 bg-emerald-950/20";
+  if (u === "planning") return "border-l-[3px] border-l-violet-600 bg-violet-950/15";
+  if (u === "testing") return "border-l-[3px] border-l-amber-600 bg-amber-950/15";
   if (u === "released") return "border-l-[3px] border-l-sky-600 bg-sky-950/15";
+  if (u === "paused") return "border-l-[3px] border-l-orange-600 bg-orange-950/10";
   if (u === "cancelled") return "border-l-[3px] border-l-zinc-600 bg-zinc-950/50 opacity-[0.82]";
   return "border-l-[3px] border-l-transparent";
 }
