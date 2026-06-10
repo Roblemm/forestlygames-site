@@ -1,13 +1,15 @@
-import { AdminHelpModal } from "@/components/admin/AdminHelpModal";
-import { PaymentsPanel, type PaymentHistorySerializable } from "@/components/admin/PaymentsPanel";
-import { getLedgerAccounts, getPaymentsHistory, getProjectById } from "@/lib/budget/queries";
+import { PaymentsPanel } from "@/components/admin/LazyAdminPanels";
+import { OpsPageHeader } from "@/components/admin/ops-ui/OpsPageHeader";
+import type { PaymentHistorySerializable } from "@/components/admin/PaymentsPanel";
+import { getCachedPaymentsHistory } from "@/lib/admin/cached/payments";
+import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
+import { getCachedLedgerAccounts } from "@/lib/admin/cached/reference";
+import { toIsoTimestamp } from "@/lib/format-admin";
+import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Payments" };
-
-const PAYMENTS_HELP =
-  "Each row is cash (or equivalent) applied to a commitment. Amounts are stored in USD. Newest first. Edit or delete a row to fix mistakes; commitment status updates automatically when totals no longer cover the line. Open from a commitment’s “Payments” link to filter by project.";
 
 type PageProps = { searchParams?: Promise<{ project?: string }> };
 
@@ -16,15 +18,15 @@ export default async function AdminPaymentsPage({ searchParams }: PageProps) {
   const projectFilter = sp.project?.trim() || null;
 
   const [rows, accounts, projectMeta] = await Promise.all([
-    getPaymentsHistory(500, projectFilter),
-    getLedgerAccounts(),
-    projectFilter ? getProjectById(projectFilter) : Promise.resolve(null),
+    getCachedPaymentsHistory(500, projectFilter),
+    getCachedLedgerAccounts(),
+    projectFilter ? getCachedProjectDetailBundle(projectFilter).then((b) => b.projectData) : Promise.resolve(null),
   ]);
   const accountNames = accounts.map((a) => a.accountName);
   const serialized: PaymentHistorySerializable[] = rows.map((r) => ({
     id: r.id,
     amount: r.amount,
-    paidAtIso: r.paidAt.toISOString(),
+    paidAtIso: toIsoTimestamp(r.paidAt),
     method: r.method,
     reference: r.reference,
     notes: r.notes,
@@ -38,10 +40,12 @@ export default async function AdminPaymentsPage({ searchParams }: PageProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-white">Payments</h2>
-        <AdminHelpModal title="About this page" body={PAYMENTS_HELP} />
-      </div>
+      <OpsPageHeader
+        emoji={PAGE_TITLES.payments.emoji}
+        title={PAGE_TITLES.payments.title}
+        helpTitle={PAGE_TITLES.payments.title}
+        helpBody={HELP.payments}
+      />
       <PaymentsPanel
         rows={serialized}
         accountNames={accountNames}

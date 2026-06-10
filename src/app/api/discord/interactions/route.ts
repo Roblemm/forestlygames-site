@@ -4,7 +4,15 @@ import nacl from "tweetnacl";
 
 import { isDiscordAdminUser } from "@/auth";
 import { getDb } from "@/db";
-import { commitments, payments } from "@/db/schema";
+import {
+  commitments,
+  discordBotSettings,
+  discordChannels,
+  discordRoles,
+  discordUsers,
+  payments,
+  projectDiscordLinks,
+} from "@/db/schema";
 import {
   getAgreementNeedsReview,
   getDueSoon,
@@ -45,6 +53,7 @@ import {
   relTs,
   shortCalendar,
 } from "@/lib/discord/visuals";
+import { sendPublicBotMessage } from "@/lib/discord/public-bot-log";
 import { formatUsd } from "@/lib/format-money";
 import { eq, or } from "drizzle-orm";
 
@@ -185,6 +194,13 @@ type DiscordInteraction = {
       components?: Array<{ type: number; custom_id?: string; value?: string }>;
     }>;
   };
+};
+
+type DiscordCommandOption = {
+  name: string;
+  type: number;
+  value?: string | number;
+  options?: DiscordCommandOption[];
 };
 
 function verifyRequest(publicKey: string, signature: string, timestamp: string, body: string): boolean {
@@ -2200,6 +2216,7 @@ async function renderView(viewId: string, ctx: ViewCtx): Promise<DiscordPayload>
 async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
   const name = interaction.data?.name ?? "";
 
+  if (name === "ops") return handleOpsCommand(interaction, ctx);
   if (name === "fg_admin") return await panelView(ctx);
   if (name === "fg_studio") {
     const slug = optionString(interaction, "slug").trim().toLowerCase();
@@ -2327,6 +2344,197 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
   return errorPayload(ctx, "Unknown command", "That command is not registered in the budget bot.", COLOR_GOLD);
 }
 
+function optionSubcommand(interaction: DiscordInteraction): { name: string; options: Record<string, string | number | undefined> } {
+  const sub = interaction.data?.options?.[0] as DiscordCommandOption | undefined;
+  const options = Array.isArray(sub?.options)
+    ? Object.fromEntries(sub.options.map((option) => [option.name, option.value]))
+    : {};
+  return { name: sub?.name ?? "", options };
+}
+
+async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+  const sub = optionSubcommand(interaction);
+  const guildId = process.env.DISCORD_GUILD_ID;
+  if (!guildId) {
+    return errorPayload(ctx, "Ops setup missing", "`DISCORD_GUILD_ID` is required for ops commands.", COLOR_GOLD);
+  }
+
+  if (sub.name === "resync") {
+    await sendPublicBotMessage({
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Ops resync requested",
+          description:
+            "An admin requested a local worker resync. Run `npm run discord:worker` locally; startup catch-up will reconcile guild state.",
+          color: COLOR_AZURE,
+        }),
+      ],
+      audit: {
+        eventType: "ops_resync",
+        action: "request_resync",
+        actorDiscordUserId: ctx.userId,
+        guildId,
+        metadata: { scope: sub.options.scope ?? "all" },
+      },
+    });
+
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Resync queued for local worker",
+          description:
+            "The worker is local-first, so start or restart `npm run discord:worker` to perform catch-up. I also logged this request to the development logs channel.",
+          color: COLOR_AZURE,
+        }),
+      ],
+    };
+  }
+
+  if (sub.name === "link_project") {
+    const projectId = String(sub.options.project_id ?? "").trim();
+    const channelId = String(sub.options.channel_id ?? "").replace(/[<#>]/g, "").trim() || null;
+    const categoryId = String(sub.options.category_id ?? "").replace(/[<#>]/g, "").trim() || null;
+    const accessRoleId = String(sub.options.access_role_id ?? "").replace(/[<@&>]/g, "").trim() || null;
+    if (!projectId || (!channelId && !categoryId && !accessRoleId)) {
+      return errorPayload(
+        ctx,
+        "Missing mapping details",
+        "Provide a project id and at least one channel, category, or access role id.",
+        COLOR_GOLD,
+      );
+    }
+
+    const project = await getProjectById(projectId);
+    if (!project) {
+      return errorPayload(ctx, "Project not found", "That project id is not in the database.", COLOR_GOLD);
+    }
+
+    const db = getDb();
+    if (ctx.userId) {
+      await db
+        .insert(discordUsers)
+        .values({ id: ctx.userId, developerState: "unknown", lastSeenAt: new Date(), updatedAt: new Date() })
+        .onConflictDoNothing();
+    }
+    if (channelId) {
+      await db
+        .insert(discordChannels)
+        .values({
+          id: channelId,
+          guildId,
+          name: channelId,
+          channelType: "unknown",
+          purpose: "project",
+        })
+        .onConflictDoNothing();
+    }
+    if (categoryId) {
+      await db
+        .insert(discordChannels)
+        .values({
+          id: categoryId,
+          guildId,
+          name: categoryId,
+          channelType: "GuildCategory",
+          purpose: "category",
+        })
+        .onConflictDoNothing();
+    }
+    if (accessRoleId) {
+      await db
+        .insert(discordRoles)
+        .values({
+          id: accessRoleId,
+          guildId,
+          name: accessRoleId,
+          roleType: "project_access",
+        })
+        .onConflictDoNothing();
+    }
+
+    await db.insert(projectDiscordLinks).values({
+      projectId,
+      guildId,
+      channelId,
+      categoryId,
+      accessRoleId,
+      source: "slash_command",
+      createdByDiscordUserId: ctx.userId,
+      notes: "Created from /ops link_project",
+    });
+
+    await sendPublicBotMessage({
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Project Discord mapping created",
+          description: `Mapped **${project.project.name}** for local worker reconciliation.`,
+          color: COLOR_CANOPY,
+          fields: [
+            { name: "Project", value: project.project.name, inline: true },
+            { name: "Channel", value: channelId ? `<#${channelId}>` : "_Not set_", inline: true },
+            { name: "Category", value: categoryId ?? "_Not set_", inline: true },
+            { name: "Access Role", value: accessRoleId ? `<@&${accessRoleId}>` : "_Not set_", inline: true },
+          ],
+        }),
+      ],
+      audit: {
+        eventType: "ops_mapping",
+        action: "create_project_discord_link",
+        actorDiscordUserId: ctx.userId,
+        targetType: "project",
+        targetId: projectId,
+        guildId,
+        channelId,
+        metadata: { categoryId, accessRoleId, source: "ops_command" },
+      },
+    });
+
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Project mapping saved",
+          description: `Saved the Discord mapping for **${project.project.name}**. The next worker startup/live sync will use it for activity and risk detection.`,
+          color: COLOR_CANOPY,
+        }),
+      ],
+    };
+  }
+
+  if (sub.name === "settings") {
+    const db = getDb();
+    const [setting] = await db
+      .select()
+      .from(discordBotSettings)
+      .where(eq(discordBotSettings.key, "dev_log_channel_id"))
+      .limit(1);
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Ops settings",
+          description: "Public bot output is fail-closed to `DISCORD_DEV_LOG_CHANNEL_ID` during development.",
+          color: COLOR_AZURE,
+          fields: [
+            {
+              name: "Development Logs Channel",
+              value: process.env.DISCORD_DEV_LOG_CHANNEL_ID
+                ? `<#${process.env.DISCORD_DEV_LOG_CHANNEL_ID}>`
+                : "_Missing; public output suppressed_",
+              inline: true,
+            },
+            {
+              name: "Persisted Setting",
+              value: setting?.value ? `<#${setting.value}>` : "_Not set_",
+              inline: true,
+            },
+          ],
+        }),
+      ],
+    };
+  }
+
+  return errorPayload(ctx, "Unknown ops command", "Use `/ops link_project`, `/ops resync`, or `/ops settings`.", COLOR_GOLD);
+}
+
 function parseDueDateInput(value: string): { value: string | null; error?: string } {
   const trimmed = value.trim();
   if (trimmed.length === 0) return { value: null };
@@ -2413,17 +2621,13 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
   const studioName = proj?.studio?.name ?? "_Unknown studio_";
   const projectName = proj?.project?.name ?? "_Unknown project_";
 
-  // Fire-and-forget public announcement.
-  const applicationId = process.env.DISCORD_APPLICATION_ID;
-  if (applicationId) {
-    const identity = announcementIdentity(commitment.personLabel);
-    const announcementAmountText =
-      isRobux && nativeRobuxAmount != null
-        ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
-        : formatAnnouncementAmount(storedAmountUsd, "USD");
-    void sendPublicAnnouncement(
-      applicationId,
-      interaction.token,
+  const identity = announcementIdentity(commitment.personLabel);
+  const announcementAmountText =
+    isRobux && nativeRobuxAmount != null
+      ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
+      : formatAnnouncementAmount(storedAmountUsd, "USD");
+  void sendPublicBotMessage({
+    embeds: [
       buildPayAnnouncementEmbed({
         ctx,
         name: identity.name,
@@ -2431,8 +2635,21 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
         amountText: announcementAmountText,
         projectName: proj?.project?.name ?? "an unknown project",
       }),
-    );
-  }
+    ],
+    audit: {
+      eventType: "budget_payment",
+      action: "announce_payment",
+      actorDiscordUserId: ctx.userId,
+      targetType: "commitment",
+      targetId: commitment.id,
+      metadata: {
+        projectId: commitment.projectId,
+        amountText: announcementAmountText,
+        currency,
+        source: "discord_pay_wizard",
+      },
+    },
+  });
 
   const amountField =
     isRobux && nativeRobuxAmount != null
@@ -2548,17 +2765,13 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
 
   const studioName = project.studio?.name ?? "_Unknown studio_";
 
-  // Fire-and-forget public announcement.
-  const applicationId = process.env.DISCORD_APPLICATION_ID;
-  if (applicationId) {
-    const identity = announcementIdentity(person);
-    const announcementAmountText =
-      isRobux && nativeRobuxAmount != null
-        ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
-        : formatAnnouncementAmount(storedAmountUsd, "USD");
-    void sendPublicAnnouncement(
-      applicationId,
-      interaction.token,
+  const identity = announcementIdentity(person);
+  const announcementAmountText =
+    isRobux && nativeRobuxAmount != null
+      ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
+      : formatAnnouncementAmount(storedAmountUsd, "USD");
+  void sendPublicBotMessage({
+    embeds: [
       buildHireAnnouncementEmbed({
         ctx,
         name: identity.name,
@@ -2566,8 +2779,20 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
         amountText: announcementAmountText,
         projectName: project.project.name,
       }),
-    );
-  }
+    ],
+    audit: {
+      eventType: "budget_commitment",
+      action: "announce_hire",
+      actorDiscordUserId: ctx.userId,
+      targetType: "project",
+      targetId: projectId,
+      metadata: {
+        amountText: announcementAmountText,
+        currency,
+        source: "discord_hire_wizard",
+      },
+    },
+  });
 
   const amountField =
     isRobux && nativeRobuxAmount != null
@@ -2636,29 +2861,6 @@ function sanitizePayload(payload: DiscordPayload): DiscordPayload {
 }
 
 /* ---------- public announcements ---------- */
-
-/** Post a new (non-ephemeral) follow-up message to the channel the interaction came from. */
-async function sendPublicAnnouncement(
-  applicationId: string,
-  token: string,
-  embed: DiscordEmbed,
-): Promise<void> {
-  try {
-    const res = await fetch(`https://discord.com/api/v10/webhooks/${applicationId}/${token}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        embeds: [embed],
-        allowed_mentions: { parse: [] },
-      }),
-    });
-    if (!res.ok) {
-      console.error("[discord announcement]", res.status, await res.text().catch(() => ""));
-    }
-  } catch (e) {
-    console.error("[discord announcement]", e);
-  }
-}
 
 function formatAnnouncementAmount(amount: number, currency: string): string {
   if (currency === "ROBUX") return fmtRobux(amount);

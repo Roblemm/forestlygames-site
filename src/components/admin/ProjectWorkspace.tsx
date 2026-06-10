@@ -1,20 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
-import { createCommitmentAction, deletePaymentAction, updateCommitmentStatusAction, updateProjectAction } from "@/app/admin/actions";
+import { createCommitmentAction } from "@/app/admin/actions/commitments";
+import { deletePaymentAction } from "@/app/admin/actions/payments";
+import {
+  archiveProjectAction,
+  deleteProjectAction,
+  unarchiveProjectAction,
+  updateProjectAction,
+  updateProjectNotesAction,
+} from "@/app/admin/actions/projects";
 import { ColumnHint } from "@/components/admin/ColumnHint";
 import { CommitmentAmountDisplay } from "@/components/admin/CommitmentAmountDisplay";
 import { CommitmentBudgetLineBadge, CommitmentOpenRoleBadge } from "@/components/admin/CommitmentPersonSlotCell";
+import { CommitmentEditModal, type CommitmentEditTarget, type CommitmentProjectOption } from "@/components/admin/CommitmentEditModal";
 import { CommitmentOverdueNotice } from "@/components/admin/CommitmentOverdueNotice";
 import { CommitmentStatusPill } from "@/components/admin/CommitmentStatusPill";
 import { EditPaymentModal, type EditablePaymentRow } from "@/components/admin/EditPaymentModal";
+import { ProjectOpsFields } from "@/components/admin/ProjectOpsFields";
 import { RecordPaymentModal } from "@/components/admin/RecordPaymentModal";
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import {
-  COMMITMENT_STATUSES_WITHOUT_PAID,
   commitmentStatusAllowsPay,
   compareWorkspaceCommitmentRows,
   isCommitmentOverdue,
@@ -22,15 +31,33 @@ import {
 } from "@/lib/budget/commitment-status";
 import { COFFEE_GMG_FUND_LEDGER_NAME } from "@/lib/budget/coffee-gmg-fund";
 import { composeCommitmentPersonLabel, parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
+import { useCommitmentBudgetLineAuto } from "@/components/admin/useCommitmentBudgetLineAuto";
 import { formSignature } from "@/lib/admin-form-serialize";
 import { formatAdminDate } from "@/lib/format-admin";
 import { formatRobux, formatUsd, moneyToNumber } from "@/lib/format-money";
+import { OpsNextActionPanel } from "@/components/admin/ops-ui/OpsNextActionPanel";
+import { OpsShowDetails } from "@/components/admin/ops-ui/OpsShowDetails";
+import { PROJECT_TABS, parseProjectTab, type ProjectTab } from "@/lib/ops/project-status";
+import { buildProjectNextActions } from "@/lib/ops/ui-display";
+import {
+  COLUMN_LABELS,
+  EMPTY_STATES,
+  FORM_LABELS,
+  PROJECT_TAB_LABELS,
+  QUICK_ACTIONS,
+  SECTION_TITLES,
+} from "@/lib/ops/ui-copy";
+import { commitmentStatusOptionsForSelect, projectStatusLabel } from "@/lib/ops/ui-display";
+
+export type ProjectStudioOption = { id: string; name: string; slug: string };
 
 export type ProjectWorkspaceProject = {
   id: string;
   name: string;
+  owningStudioId: string;
   status: string;
   fundingSourceId: string | null;
+  fundingSourceName: string | null;
   projectBudgetAmount: string | null;
   studioCapReserve: string | null;
   robuxBudgetAlloc: string | null;
@@ -39,6 +66,23 @@ export type ProjectWorkspaceProject = {
   budgetSourceSheet: string | null;
   countsAgainstStudioCap: boolean;
   budgetRule: "normal" | "paid_only";
+  startDate: string | null;
+  targetDeadline: string | null;
+  actualReleaseDate: string | null;
+  projectLead: string | null;
+  priority: string;
+  notes: string | null;
+  internalNotes: string | null;
+  lastUpdate: string | null;
+  archivedAt: string | null;
+};
+
+export type ProjectActivityEntry = {
+  id: string;
+  eventType: string;
+  summary: string;
+  actorLabel: string | null;
+  createdAtIso: string;
 };
 
 /** Live project summary calculated from current commitments and payment rows. */
@@ -62,17 +106,30 @@ export type WorkspaceCommitmentRow = {
     dueDate: string | null;
     status: string;
     agreementNeedsReview: boolean;
+    notes: string | null;
   };
   paid: number;
   payments: EditablePaymentRow[];
 };
 
+function workspaceRowToEditTarget(row: WorkspaceCommitmentRow, projectId: string): CommitmentEditTarget {
+  const c = row.commitment;
+  return {
+    id: c.id,
+    projectId,
+    personLabel: c.personLabel,
+    amount: c.amount,
+    currency: c.currency,
+    dueDate: c.dueDate,
+    status: c.status,
+    agreementNeedsReview: c.agreementNeedsReview,
+    notes: c.notes,
+    totalPaid: row.paid,
+  };
+}
+
 function projectBudgetEnvelope(project: ProjectWorkspaceProject): number {
-  return Math.max(
-    moneyToNumber(project.projectBudgetAmount),
-    moneyToNumber(project.budgetsTotalUsdSheet),
-    1e-9,
-  );
+  return Math.max(moneyToNumber(project.projectBudgetAmount), 1e-9);
 }
 
 function pctOf(value: number, total: number): string {
@@ -149,75 +206,83 @@ function BudgetOverviewPanel({
   );
 
   return (
-    <div className="mb-6 rounded-xl border border-zinc-700/70 bg-zinc-950/45 p-5">
+    <div className="rounded-xl border border-zinc-700/70 bg-zinc-950/45 p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-emerald-300/80">Project overview</p>
-          <h2 className="mt-1 text-xl font-semibold text-white">Budget and obligations</h2>
-          <p className="mt-1 max-w-2xl text-sm text-zinc-500">
-            Live from current commitments and payment rows. Cancelled commitments are excluded from open and due totals.
-          </p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-emerald-300/80">Money</p>
+          <h2 className="mt-1 text-xl font-semibold text-white">Budget and payments</h2>
         </div>
         <div className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-right">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">Next due</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">{FORM_LABELS.nextDueDate}</p>
           <p className="mt-1 text-sm font-medium text-zinc-200">{overview.nextDueDate ? formatAdminDate(overview.nextDueDate) : "None open"}</p>
         </div>
       </div>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,24rem)]">
-        <div className="space-y-4">
-          <div className="grid gap-4 border-b border-zinc-800 pb-4 sm:grid-cols-3">
-            {stat("USD budget", project.projectBudgetAmount != null ? formatUsd(moneyToNumber(project.projectBudgetAmount)) : "-")}
-            {stat("Robux budget", project.robuxBudgetAlloc != null && robuxN > 0 ? formatRobux(robuxN) : "-")}
-            {stat("Planned total", project.budgetsTotalUsdSheet != null ? formatUsd(moneyToNumber(project.budgetsTotalUsdSheet)) : "-")}
-          </div>
-
-          <div>
-            <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="font-medium text-zinc-300">Budget allocation</span>
-              <span className="tabular-nums text-zinc-500">
-                {formatUsd(overview.trackedTotalUsd)} / {formatUsd(budget)}
-              </span>
-            </div>
-            <div
-              className="mt-2 flex h-5 overflow-hidden rounded-full bg-zinc-800 ring-1 ring-zinc-700/80"
-              title={`Paid ${formatUsd(overview.paidUsd)} | Open ${formatUsd(overview.openObligationsUsd)} | Unallocated ${formatUsd(unallocated)}`}
-            >
-              <div className="h-full bg-emerald-500" style={{ width: pctOf(overview.paidUsd, barTotal) }} />
-              <div className="h-full bg-violet-500" style={{ width: pctOf(overview.openObligationsUsd, barTotal) }} />
-              <div className="h-full bg-slate-600" style={{ width: pctOf(unallocated, barTotal) }} />
-              {overBudget > 0 ? <div className="h-full bg-amber-500" style={{ width: pctOf(overBudget, barTotal) }} /> : null}
-            </div>
-            <div className="mt-3 grid gap-2 text-xs sm:grid-cols-4">
-              <span className="flex items-center gap-2 text-zinc-400">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" /> Paid {formatUsd(overview.paidUsd)}
-              </span>
-              <span className="flex items-center gap-2 text-zinc-400">
-                <span className="h-2 w-2 rounded-full bg-violet-500" /> Committed {formatUsd(overview.openObligationsUsd)}
-              </span>
-              <span className="flex items-center gap-2 text-zinc-400">
-                <span className="h-2 w-2 rounded-full bg-slate-500" /> Unallocated {formatUsd(unallocated)}
-              </span>
-              {overBudget > 0 ? (
-                <span className="flex items-center gap-2 text-amber-200">
-                  <span className="h-2 w-2 rounded-full bg-amber-500" /> Over {formatUsd(overBudget)}
-                </span>
-              ) : null}
-            </div>
-            {overBudget > 0 ? (
-              <p className="mt-2 rounded-md border border-amber-700/50 bg-amber-950/30 px-2 py-1 text-xs text-amber-100">
-                Paid plus open commitments exceed the budget by {formatUsd(overBudget)}.
-              </p>
-            ) : null}
-          </div>
+      <div className="mt-5 space-y-4">
+        <div className="grid gap-4 border-b border-zinc-800 pb-4 sm:grid-cols-2">
+          {stat("Game budget", project.projectBudgetAmount != null ? formatUsd(moneyToNumber(project.projectBudgetAmount)) : "—")}
+          {stat("Robux budget", project.robuxBudgetAlloc != null && robuxN > 0 ? formatRobux(robuxN) : "—")}
         </div>
-
-        <div className="grid content-start gap-3 sm:grid-cols-3 lg:grid-cols-1">
-          {stat("Due next 7 days", formatUsd(overview.dueNext7Usd), overview.dueNext7Usd > 0 ? "text-amber-200" : "text-white")}
-          {stat("Due next 30 days", formatUsd(overview.dueNext30Usd), overview.dueNext30Usd > 0 ? "text-amber-200" : "text-white")}
-          {stat("Overdue open", formatUsd(overview.overdueUsd), overview.overdueUsd > 0 ? "text-rose-300" : "text-white")}
+        <div className="grid gap-4 sm:grid-cols-3">
+          {stat(COLUMN_LABELS.paid, formatUsd(overview.paidUsd), "text-emerald-200")}
+          {stat(COLUMN_LABELS.stillOwe, formatUsd(overview.openObligationsUsd), overview.openObligationsUsd > 0 ? "text-violet-200" : "text-white")}
+          {stat(COLUMN_LABELS.budgetLeft, formatUsd(unallocated), unallocated > 0 ? "text-slate-200" : "text-amber-200")}
         </div>
+        <OpsShowDetails summary={`Show ${SECTION_TITLES.budgetDetails.toLowerCase()}`}>
+          <div className="space-y-4 pt-2">
+            <div>
+              <div className="flex h-5 overflow-hidden rounded-full bg-zinc-800 ring-1 ring-zinc-700/80">
+                <div className="h-full bg-emerald-500" style={{ width: pctOf(overview.paidUsd, barTotal) }} />
+                <div className="h-full bg-violet-500" style={{ width: pctOf(overview.openObligationsUsd, barTotal) }} />
+                <div className="h-full bg-slate-600" style={{ width: pctOf(unallocated, barTotal) }} />
+                {overBudget > 0 ? <div className="h-full bg-amber-500" style={{ width: pctOf(overBudget, barTotal) }} /> : null}
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {stat("Due next 7 days", formatUsd(overview.dueNext7Usd), overview.dueNext7Usd > 0 ? "text-amber-200" : "text-white")}
+              {stat("Due next 30 days", formatUsd(overview.dueNext30Usd), overview.dueNext30Usd > 0 ? "text-amber-200" : "text-white")}
+              {stat("Overdue", formatUsd(overview.overdueUsd), overview.overdueUsd > 0 ? "text-rose-300" : "text-white")}
+            </div>
+          </div>
+        </OpsShowDetails>
       </div>
+    </div>
+  );
+}
+
+function OpsSummaryPanel({ project, overview }: { project: ProjectWorkspaceProject; overview: ProjectOverviewUsd }) {
+  const field = (label: string, value: string) => (
+    <div>
+      <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">{label}</p>
+      <p className="mt-1 text-sm text-zinc-200">{value}</p>
+    </div>
+  );
+
+  return (
+    <div className="rounded-xl border border-zinc-700/50 bg-zinc-900/35 p-5">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-emerald-300/80">Operations</p>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {field("Status", projectStatusLabel(project.status))}
+        {field("Priority", project.priority.charAt(0).toUpperCase() + project.priority.slice(1))}
+        {field("Project lead", project.projectLead?.trim() || "—")}
+        {field("Start date", project.startDate ? formatAdminDate(project.startDate) : "—")}
+        {field("Target deadline", project.targetDeadline ? formatAdminDate(project.targetDeadline) : "—")}
+        {field("Release date", project.actualReleaseDate ? formatAdminDate(project.actualReleaseDate) : "—")}
+        {field("Funding source", project.fundingSourceName?.trim() || "—")}
+        {field("Next due commitment", overview.nextDueDate ? formatAdminDate(overview.nextDueDate) : "None")}
+      </div>
+      {project.lastUpdate?.trim() ? (
+        <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">Last update</p>
+          <p className="mt-1 text-sm text-zinc-300">{project.lastUpdate}</p>
+        </div>
+      ) : null}
+      {project.notes?.trim() ? (
+        <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-2">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">Project notes</p>
+          <p className="mt-1 whitespace-pre-wrap text-sm text-zinc-400">{project.notes}</p>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -229,159 +294,44 @@ function accentFromId(id: string): string {
   return `hsl(${hue} 35% 42%)`;
 }
 
-function EditProjectModal({
-  project,
-  onClose,
-}: {
-  project: ProjectWorkspaceProject;
-  onClose: () => void;
-}) {
-  const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const formRef = useRef<HTMLFormElement>(null);
-  const baselineRef = useRef("");
+function commitmentRowTone(status: string): string {
+  const s = status.toUpperCase();
+  if (s === "CANCELLED") return "opacity-60 saturate-50";
+  if (s === "PAID") return "opacity-[0.88] saturate-75 bg-emerald-950/20 ring-1 ring-inset ring-emerald-900/35";
+  return "";
+}
 
-  useLayoutEffect(() => {
-    const form = formRef.current;
-    if (!form) return;
-    baselineRef.current = formSignature(form, "");
-    setDirty(false);
-  }, []);
-
-  const recomputeDirty = useCallback(() => {
-    const form = formRef.current;
-    if (!form) return;
-    setDirty(formSignature(form, "") !== baselineRef.current);
-  }, []);
-
-  const submit = useCallback(
-    async (formData: FormData) => {
-      setPending(true);
-      try {
-        await updateProjectAction(project.id, formData);
-        setDirty(false);
-        onClose();
-        router.refresh();
-      } finally {
-        setPending(false);
-      }
-    },
-    [project.id, onClose, router],
-  );
-
-  const requestClose = useCallback(() => {
-    if (pending) return;
-    if (dirty && !window.confirm("Discard unsaved changes?")) return;
-    onClose();
-  }, [dirty, pending, onClose]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") requestClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [requestClose]);
-
+function ProjectTabsNav({ projectId, activeTab }: { projectId: string; activeTab: ProjectTab }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]" role="presentation" onClick={requestClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-950 p-6 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold text-white">Edit project</h2>
-            {dirty ? (
-              <span className="rounded-md border border-amber-600/50 bg-amber-950/45 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-100">
-                Unsaved
-              </span>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={requestClose}
-            className="rounded-lg border border-zinc-700 px-2 py-1 text-sm text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
+    <nav className="flex flex-wrap gap-1 border-b border-zinc-800 pb-px">
+      {PROJECT_TABS.map((tab) => {
+        const active = tab === activeTab;
+        return (
+          <Link
+            key={tab}
+            href={`/admin/projects/${projectId}?tab=${tab}`}
+            className={`rounded-t-md px-3 py-2 text-sm font-medium transition-colors ${
+              active
+                ? "border border-b-0 border-zinc-700 bg-zinc-900/80 text-white"
+                : "text-zinc-500 hover:bg-zinc-900/40 hover:text-zinc-300"
+            }`}
           >
-            Close
-          </button>
-        </div>
-        <form ref={formRef} action={submit} onInput={recomputeDirty} onChange={recomputeDirty} className="grid gap-4 sm:grid-cols-2">
-          <input type="hidden" name="fundingSourceId" value={project.fundingSourceId ?? ""} />
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="projectName">Name</ColumnHint>
-            <input required name="name" defaultValue={project.name} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="status">Status</ColumnHint>
-            <select name="status" defaultValue={project.status} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100">
-              <option value="Active">Active</option>
-              <option value="Released">Released</option>
-              <option value="Cancelled">Cancelled</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="projectBudgetUsd">USD budget</ColumnHint>
-            <input name="projectBudgetAmount" defaultValue={project.projectBudgetAmount ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="studioCapReserve">Studio cap reserve</ColumnHint>
-            <input name="studioCapReserve" defaultValue={project.studioCapReserve ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="robuxBudget">Robux budget</ColumnHint>
-            <input name="robuxBudgetAlloc" defaultValue={project.robuxBudgetAlloc ?? ""} placeholder="e.g. 179000" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="usdBudgetSheet">Game plan (USD)</ColumnHint>
-            <input name="usdBudgetSheet" defaultValue={project.usdBudgetSheet ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="budgetsTotalUsdSheet">Planned total (USD)</ColumnHint>
-            <input name="budgetsTotalUsdSheet" defaultValue={project.budgetsTotalUsdSheet ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <details className="sm:col-span-2 rounded-lg border border-zinc-800 bg-zinc-900/40">
-            <summary className="cursor-pointer select-none px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-800/60">Advanced</summary>
-            <div className="border-t border-zinc-800 p-3">
-              <label className="flex flex-col gap-1 text-sm text-zinc-400">
-                <ColumnHint helpKey="budgetSourceSheet">Internal label (optional)</ColumnHint>
-                <input name="budgetSourceSheet" defaultValue={project.budgetSourceSheet ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-              </label>
-            </div>
-          </details>
-          <label className="flex items-center gap-2 text-sm text-zinc-300 sm:col-span-2">
-            <input type="checkbox" name="countsAgainstStudioCap" defaultChecked={project.countsAgainstStudioCap} className="rounded border-zinc-600" />
-            Counts against studio cap
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
-            <ColumnHint helpKey="budgetRule">Budget rule</ColumnHint>
-            <select name="budgetRule" defaultValue={project.budgetRule} className="max-w-xs rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100">
-              <option value="normal">Normal</option>
-              <option value="paid_only">Paid only</option>
-            </select>
-          </label>
-          <div className="sm:col-span-2 flex flex-wrap gap-2">
-            <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
-              {pending ? "Saving…" : "Save project"}
-            </button>
-            <button type="button" disabled={pending} onClick={requestClose} className="rounded border border-zinc-600 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-900 disabled:opacity-50">
-              Cancel
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            {PROJECT_TAB_LABELS[tab] ?? tab}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }
 
 function AddCommitmentModal({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [budgetLineOnly, setBudgetLineOnly] = useState(false);
+  const { budgetLineOnly, syncFromForm, setBudgetLineOnlyManual } = useCommitmentBudgetLineAuto({
+    person: "",
+    role: "",
+    isBudgetLine: false,
+  });
   const [dirty, setDirty] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const baselineRef = useRef("");
@@ -399,9 +349,18 @@ function AddCommitmentModal({ projectId, onClose }: { projectId: string; onClose
     setDirty(formSignature(form, `b:${budgetLineOnly ? "1" : "0"}`) !== baselineRef.current);
   }, [budgetLineOnly]);
 
+  const handleFormChange = useCallback(() => {
+    const form = formRef.current;
+    if (!form) return;
+    const budgetFlag = syncFromForm(form);
+    requestAnimationFrame(() => {
+      setDirty(formSignature(form, `b:${budgetFlag ? "1" : "0"}`) !== baselineRef.current);
+    });
+  }, [syncFromForm]);
+
   const requestClose = useCallback(() => {
     if (pending) return;
-    if (dirty && !window.confirm("Discard unsaved changes?")) return;
+    if (dirty && !window.confirm(FORM_LABELS.discardChanges)) return;
     onClose();
   }, [dirty, pending, onClose]);
 
@@ -443,105 +402,49 @@ function AddCommitmentModal({ projectId, onClose }: { projectId: string; onClose
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]" role="presentation" onClick={requestClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-950 p-6 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-950 p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold text-white">New commitment</h2>
-            {dirty ? (
-              <span className="rounded-md border border-amber-600/50 bg-amber-950/45 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-100">
-                Unsaved
-              </span>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={requestClose}
-            className="rounded-lg border border-zinc-700 px-2 py-1 text-sm text-zinc-400 hover:bg-zinc-900 disabled:opacity-50"
-          >
-            Close
-          </button>
+          <h2 className="text-lg font-semibold text-white">{FORM_LABELS.newCommitmentTitle}</h2>
+          <button type="button" disabled={pending} onClick={requestClose} className="rounded-lg border border-zinc-700 px-2 py-1 text-sm text-zinc-400 hover:bg-zinc-900 disabled:opacity-50">Close</button>
         </div>
-        <form ref={formRef} onSubmit={handleSubmit} onInput={recomputeDirty} onChange={recomputeDirty} className="grid gap-4 sm:grid-cols-2">
+        <form ref={formRef} onSubmit={handleSubmit} onInput={handleFormChange} onChange={handleFormChange} className="grid gap-4 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="commitmentPerson">Person (optional)</ColumnHint>
-            <input
-              name="personName"
-              disabled={budgetLineOnly}
-              placeholder="e.g. yMoon — leave empty for open role"
-              className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
-            />
+            <ColumnHint helpKey="commitmentPerson">{FORM_LABELS.personOptional}</ColumnHint>
+            <input name="personName" disabled={budgetLineOnly} placeholder="e.g. yMoon" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50" />
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <span>Role · slot · budget line (required)</span>
+            <span>{FORM_LABELS.whatIsThisFor}</span>
             <input required name="roleSlot" placeholder="e.g. Builder, Ads" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
           </label>
           <label className="flex items-center gap-2 text-sm text-zinc-300 sm:col-span-2">
-            <input
-              type="checkbox"
-              checked={budgetLineOnly}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setBudgetLineOnly(next);
-                requestAnimationFrame(() => {
-                  const form = formRef.current;
-                  if (!form) return;
-                  setDirty(formSignature(form, `b:${next ? "1" : "0"}`) !== baselineRef.current);
-                });
-              }}
-              className="shrink-0 rounded border-zinc-600"
-            />
-            <span>Budget line only</span>
+            <input type="checkbox" checked={budgetLineOnly} onChange={(e) => { setBudgetLineOnlyManual(e.target.checked); requestAnimationFrame(recomputeDirty); }} className="shrink-0 rounded border-zinc-600" />
+            <span>{FORM_LABELS.budgetLineOnly}</span>
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="commitmentAmount">Amount (USD equivalent)</ColumnHint>
+            <ColumnHint helpKey="commitmentAmount">{FORM_LABELS.amount}</ColumnHint>
             <input required name="amount" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="commitmentCurrency">Currency</ColumnHint>
+            <ColumnHint helpKey="commitmentCurrency">{FORM_LABELS.currency}</ColumnHint>
             <select name="currency" defaultValue="USD" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100">
               <option value="USD">USD</option>
               <option value="ROBUX">ROBUX</option>
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="commitmentDue">Due date</ColumnHint>
+            <ColumnHint helpKey="commitmentDue">{COLUMN_LABELS.due}</ColumnHint>
             <input name="dueDate" type="date" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
             <ColumnHint helpKey="commitmentStatus">Status</ColumnHint>
             <select name="status" defaultValue="APPROVED" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100">
-              {COMMITMENT_STATUSES_WITHOUT_PAID.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
+              {commitmentStatusOptionsForSelect().map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            <ColumnHint helpKey="commitmentCode">Internal ref (optional)</ColumnHint>
-            <input name="publicCode" placeholder="auto if empty" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <label className="flex items-center gap-2 text-sm text-zinc-300 sm:col-span-2">
-            <input type="checkbox" name="agreementNeedsReview" className="rounded border-zinc-600" />
-            <ColumnHint helpKey="agreementReview">Agreement needs review</ColumnHint>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
-            <ColumnHint helpKey="commitmentNotes">Notes</ColumnHint>
-            <textarea name="notes" rows={2} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
           <div className="sm:col-span-2 flex flex-wrap gap-2">
-            <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">
-              {pending ? "Adding…" : "Add commitment"}
-            </button>
-            <button type="button" disabled={pending} onClick={requestClose} className="rounded border border-zinc-600 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-900 disabled:opacity-50">
-              Cancel
-            </button>
+            <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">{pending ? "Adding…" : FORM_LABELS.addCommitment}</button>
           </div>
         </form>
       </div>
@@ -549,11 +452,340 @@ function AddCommitmentModal({ projectId, onClose }: { projectId: string; onClose
   );
 }
 
-function commitmentRowTone(status: string): string {
-  const s = status.toUpperCase();
-  if (s === "CANCELLED") return "opacity-60 saturate-50";
-  if (s === "PAID") return "opacity-[0.88] saturate-75 bg-emerald-950/20 ring-1 ring-inset ring-emerald-900/35";
-  return "";
+function CommitmentsTabContent({
+  commitmentRows,
+  robuxToUsd,
+  onPay,
+  onEdit,
+  onEditPayment,
+  onDeletePayment,
+  onAddCost,
+}: {
+  commitmentRows: WorkspaceCommitmentRow[];
+  robuxToUsd: number;
+  onPay: (row: WorkspaceCommitmentRow) => void;
+  onEdit: (row: WorkspaceCommitmentRow) => void;
+  onEditPayment: (p: EditablePaymentRow) => void;
+  onDeletePayment: (p: EditablePaymentRow) => void;
+  onAddCost: () => void;
+}) {
+  const sorted = useMemo(() => [...commitmentRows].sort(compareWorkspaceCommitmentRows), [commitmentRows]);
+
+  return (
+    <div className="space-y-4">
+      {sorted.length === 0 ? (
+        <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 px-4 py-8 text-center">
+          <p className="text-sm text-zinc-500">{EMPTY_STATES.noMoneyOwed}</p>
+          <button type="button" onClick={onAddCost} className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500">
+            {QUICK_ACTIONS.addCost}
+          </button>
+        </div>
+      ) : (
+        sorted.map(({ commitment: c, payments: pays, paid }) => {
+          const remaining = moneyToNumber(c.amount) - paid;
+          const parsed = parseCommitmentPersonSlot(c.personLabel);
+          const st = parseCommitmentStatus(c.status);
+          const fullyCovered = remaining <= 0.005;
+          const payDisabled = st === "CANCELLED" || fullyCovered || !commitmentStatusAllowsPay(st);
+          const overdue = isCommitmentOverdue(c.dueDate, c.status);
+          return (
+            <div key={c.id} className={`rounded-xl border border-zinc-800 bg-zinc-950/40 p-4 pl-5 ${commitmentRowTone(c.status)}`} style={{ borderLeftWidth: 4, borderLeftColor: accentFromId(c.id) }}>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-medium text-white">{parsed.displayPrimary}</p>
+                    {parsed.kind === "open_role" ? <CommitmentOpenRoleBadge /> : null}
+                    {parsed.kind === "budget_line" ? <CommitmentBudgetLineBadge /> : null}
+                    <CommitmentStatusPill status={c.status} />
+                  </div>
+                  <p className="mt-1 text-sm text-zinc-400">
+                    <CommitmentAmountDisplay amountUsdEquivalent={moneyToNumber(c.amount)} currency={c.currency} robuxToUsd={robuxToUsd} />
+                    <span className="text-zinc-500"> · </span>
+                    paid {formatUsd(paid)} · remaining <span className="tabular-nums text-emerald-300/90">{formatUsd(remaining)}</span>
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                    <span>Due {formatAdminDate(c.dueDate)}{c.agreementNeedsReview ? " · agreement flagged" : ""}</span>
+                    {overdue ? <CommitmentOverdueNotice /> : null}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onEdit({ commitment: c, payments: pays, paid })}
+                    className="rounded-lg border border-emerald-700/50 bg-emerald-950/40 px-3 py-1 text-sm font-medium text-emerald-300 hover:bg-emerald-900/50"
+                  >
+                    Edit
+                  </button>
+                  {st === "PLANNED" && !fullyCovered ? (
+                    <span className="rounded-lg border border-zinc-700 px-3 py-1 text-xs text-zinc-500">Not ready to pay yet</span>
+                  ) : (
+                    <button type="button" disabled={payDisabled} onClick={() => onPay({ commitment: c, payments: pays, paid })} className="rounded-lg bg-emerald-700/80 px-3 py-1 text-sm font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40">{QUICK_ACTIONS.recordPayment}</button>
+                  )}
+                </div>
+              </div>
+              {pays.length > 0 ? (
+                <div className="mt-3 border-t border-zinc-800 pt-3">
+                  <div className="overflow-x-auto rounded-lg border border-zinc-800/80">
+                    <table className="w-full min-w-[480px] text-left text-sm">
+                      <thead className="bg-zinc-900/80 text-[10px] uppercase tracking-wider text-zinc-500">
+                        <tr>
+                          <th className="px-2 py-2">Date</th>
+                          <th className="px-2 py-2 text-right">Amount</th>
+                          <th className="px-2 py-2">Method</th>
+                          <th className="px-2 py-2 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-800/80">
+                        {pays.map((p) => (
+                          <tr key={p.id} className="text-zinc-300">
+                            <td className="px-2 py-2">{formatAdminDate(p.paidAtIso.slice(0, 10))}</td>
+                            <td className="px-2 py-2 text-right tabular-nums text-emerald-200/90">{formatUsd(moneyToNumber(p.amount))}</td>
+                            <td className="px-2 py-2 text-zinc-400">{p.method ?? "—"}</td>
+                            <td className="px-2 py-2 text-right">
+                              <button type="button" onClick={() => onEditPayment(p)} className="rounded border border-emerald-800/50 px-2 py-0.5 text-xs text-emerald-300 hover:bg-emerald-900/40">Edit</button>
+                              <button type="button" onClick={() => onDeletePayment(p)} className="ml-2 rounded border border-zinc-600 px-2 py-0.5 text-xs text-zinc-400 hover:text-rose-300">Delete</button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+function PaymentsTabContent({
+  commitmentRows,
+  onEditPayment,
+  onDeletePayment,
+  onRecordPayment,
+}: {
+  commitmentRows: WorkspaceCommitmentRow[];
+  onEditPayment: (p: EditablePaymentRow) => void;
+  onDeletePayment: (p: EditablePaymentRow) => void;
+  onRecordPayment: () => void;
+}) {
+  const flat = useMemo(() => {
+    const rows: Array<EditablePaymentRow & { personLabel: string }> = [];
+    for (const { commitment: c, payments: pays } of commitmentRows) {
+      for (const p of pays) {
+        rows.push({ ...p, personLabel: c.personLabel });
+      }
+    }
+    return rows.sort((a, b) => b.paidAtIso.localeCompare(a.paidAtIso));
+  }, [commitmentRows]);
+
+  if (flat.length === 0) {
+    return (
+      <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 px-4 py-8 text-center">
+        <p className="text-sm text-zinc-500">{EMPTY_STATES.noPayments}</p>
+        <button type="button" onClick={onRecordPayment} className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500">
+          {QUICK_ACTIONS.recordPayment}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto rounded-xl border border-zinc-700/50 bg-zinc-900/30">
+      <table className="min-w-[640px] text-left text-sm">
+        <thead className="border-b border-zinc-700/50 bg-zinc-900/80 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          <tr>
+            <th className="px-3 py-3">Date</th>
+            <th className="px-3 py-3">Person / slot</th>
+            <th className="px-3 py-3 text-right">Amount</th>
+            <th className="px-3 py-3">Paid from</th>
+            <th className="px-3 py-3 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-800/80">
+          {flat.map((p) => (
+            <tr key={p.id} className="text-zinc-300">
+              <td className="px-3 py-3">{formatAdminDate(p.paidAtIso.slice(0, 10))}</td>
+              <td className="px-3 py-3">{parseCommitmentPersonSlot(p.personLabel).displayPrimary}</td>
+              <td className="px-3 py-3 text-right tabular-nums text-emerald-200/90">{formatUsd(moneyToNumber(p.amount))}</td>
+              <td className="px-3 py-3 text-zinc-400">{p.method ?? "—"}</td>
+              <td className="px-3 py-3 text-right">
+                <button type="button" onClick={() => onEditPayment(p)} className="rounded border border-emerald-800/50 px-2 py-0.5 text-xs text-emerald-300">Edit</button>
+                <button type="button" onClick={() => onDeletePayment(p)} className="ml-2 rounded border border-zinc-600 px-2 py-0.5 text-xs text-zinc-400 hover:text-rose-300">Delete</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function NotesTabContent({ projectId, project, activity }: { projectId: string; project: ProjectWorkspaceProject; activity: ProjectActivityEntry[] }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+
+  const submit = async (formData: FormData) => {
+    setPending(true);
+    try {
+      await updateProjectNotesAction(projectId, formData);
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      <form action={submit} className="grid gap-4 rounded-xl border border-zinc-800 bg-zinc-950/40 p-5 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
+          <ColumnHint helpKey="projectNotes">Project notes</ColumnHint>
+          <textarea name="notes" rows={4} defaultValue={project.notes ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
+          <ColumnHint helpKey="internalNotes">Internal notes</ColumnHint>
+          <textarea name="internalNotes" rows={3} defaultValue={project.internalNotes ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
+          <ColumnHint helpKey="lastUpdate">Last update</ColumnHint>
+          <input name="lastUpdate" defaultValue={project.lastUpdate ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
+        </label>
+        <div className="sm:col-span-2">
+          <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">{pending ? "Saving…" : "Save notes"}</button>
+        </div>
+      </form>
+
+      <section>
+        <h3 className="mb-3 text-base font-semibold text-white">Activity</h3>
+        {activity.length === 0 ? (
+          <p className="text-sm text-zinc-500">No activity recorded yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {activity.map((entry) => (
+              <li key={entry.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-lg border border-zinc-800/80 bg-zinc-950/40 px-3 py-2 text-sm">
+                <span className="font-medium text-zinc-400">{formatAdminDate(entry.createdAtIso.slice(0, 10))}</span>
+                <span className="text-zinc-500">·</span>
+                <span className="text-zinc-200">{entry.summary}</span>
+                {entry.actorLabel ? <span className="text-xs text-zinc-600">({entry.actorLabel})</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function SettingsTabContent({
+  project,
+  fundingSources,
+  studios,
+}: {
+  project: ProjectWorkspaceProject;
+  fundingSources: Array<{ id: string; name: string }>;
+  studios: ProjectStudioOption[];
+}) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const archived = project.archivedAt != null;
+
+  const submit = async (formData: FormData) => {
+    setPending(true);
+    try {
+      await updateProjectAction(project.id, formData);
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const handleArchive = async () => {
+    if (!window.confirm(archived ? "Restore this project from archive?" : "Archive this project? It will be hidden from dashboards.")) return;
+    if (archived) await unarchiveProjectAction(project.id);
+    else await archiveProjectAction(project.id);
+    router.refresh();
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm("Permanently delete this project? This cannot be undone.")) return;
+    setDeletePending(true);
+    setDeleteError(null);
+    try {
+      await deleteProjectAction(project.id);
+      router.push("/admin/projects");
+      router.refresh();
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Delete failed");
+    } finally {
+      setDeletePending(false);
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      <form action={submit} className="grid gap-4 rounded-xl border border-zinc-800 bg-zinc-950/40 p-5 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-sm text-zinc-400">
+          <ColumnHint helpKey="projectName">Name</ColumnHint>
+          <input required name="name" defaultValue={project.name} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm text-zinc-400">
+          <ColumnHint helpKey="studio">Owning studio</ColumnHint>
+          <select
+            required
+            name="owningStudioId"
+            defaultValue={project.owningStudioId}
+            className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100"
+          >
+            {studios.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-sm text-zinc-400">
+          <ColumnHint helpKey="fundingSource">Funding source</ColumnHint>
+          <select name="fundingSourceId" defaultValue={project.fundingSourceId ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100">
+            <option value="">—</option>
+            {fundingSources.map((f) => (
+              <option key={f.id} value={f.id}>{f.name}</option>
+            ))}
+          </select>
+        </label>
+        <ProjectOpsFields project={project} showNotes />
+        <p className="sm:col-span-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-zinc-500">Budget</p>
+        <label className="flex flex-col gap-1 text-sm text-zinc-400">
+          <ColumnHint helpKey="projectBudgetUsd">Project USD budget</ColumnHint>
+          <input name="projectBudgetAmount" defaultValue={project.projectBudgetAmount ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm text-zinc-400">
+          <ColumnHint helpKey="robuxBudget">Robux budget</ColumnHint>
+          <input name="robuxBudgetAlloc" defaultValue={project.robuxBudgetAlloc ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
+        </label>
+        <div className="sm:col-span-2">
+          <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">{pending ? "Saving…" : "Save project"}</button>
+        </div>
+      </form>
+
+      <section className="rounded-xl border border-rose-900/40 bg-rose-950/20 p-5">
+        <h3 className="text-base font-semibold text-rose-100">Danger zone</h3>
+        <p className="mt-1 text-sm text-zinc-500">Archive hides the project from dashboards. Delete only works when there are no commitments or payments.</p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button type="button" onClick={handleArchive} className="rounded border border-zinc-600 px-4 py-2 text-sm text-zinc-200 hover:bg-zinc-900">
+            {archived ? "Unarchive project" : "Archive project"}
+          </button>
+          <button type="button" disabled={deletePending} onClick={handleDelete} className="rounded border border-rose-700/60 bg-rose-950/40 px-4 py-2 text-sm text-rose-200 hover:bg-rose-900/40 disabled:opacity-50">
+            {deletePending ? "Deleting…" : "Delete project"}
+          </button>
+        </div>
+        {deleteError ? <p className="mt-3 text-sm text-rose-300">{deleteError}</p> : null}
+      </section>
+    </div>
+  );
 }
 
 export function ProjectWorkspace({
@@ -565,6 +797,10 @@ export function ProjectWorkspace({
   accountNames,
   project,
   commitmentRows,
+  activity,
+  fundingSources,
+  projectOptions,
+  studios,
 }: {
   projectId: string;
   studioSlug: string;
@@ -574,14 +810,26 @@ export function ProjectWorkspace({
   accountNames: string[];
   project: ProjectWorkspaceProject;
   commitmentRows: WorkspaceCommitmentRow[];
+  activity: ProjectActivityEntry[];
+  fundingSources: Array<{ id: string; name: string }>;
+  projectOptions: CommitmentProjectOption[];
+  studios: ProjectStudioOption[];
 }) {
-  const [editProject, setEditProject] = useState(false);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const activeTab = parseProjectTab(searchParams.get("tab"));
   const [addCommitment, setAddCommitment] = useState(false);
+  const [editingCommitment, setEditingCommitment] = useState<WorkspaceCommitmentRow | null>(null);
   const [payTarget, setPayTarget] = useState<WorkspaceCommitmentRow | null>(null);
   const [editingPayment, setEditingPayment] = useState<EditablePaymentRow | null>(null);
   const [deletingPayment, setDeletingPayment] = useState<EditablePaymentRow | null>(null);
   const [pendingDelPay, setPendingDelPay] = useState(false);
-  const router = useRouter();
+
+  useEffect(() => {
+    if (searchParams.get("action") === "add" && activeTab === "commitments") {
+      setAddCommitment(true);
+    }
+  }, [searchParams, activeTab]);
 
   const defaultPayMethod = useMemo(() => {
     if (studioSlug === "gmg" && accountNames.includes(COFFEE_GMG_FUND_LEDGER_NAME)) {
@@ -590,11 +838,43 @@ export function ProjectWorkspace({
     return undefined;
   }, [studioSlug, accountNames]);
 
-  const sortedCommitmentRows = useMemo(
-    () => [...commitmentRows].sort(compareWorkspaceCommitmentRows),
-    [commitmentRows],
-  );
   const overview = useMemo(() => currentProjectOverview(commitmentRows), [commitmentRows]);
+  const archived = project.archivedAt != null;
+
+  const navigateTab = useCallback(
+    (tab: ProjectTab, action?: string) => {
+      const params = new URLSearchParams();
+      params.set("tab", tab);
+      if (action) params.set("action", action);
+      router.push(`/admin/projects/${projectId}?${params.toString()}`);
+    },
+    [projectId, router],
+  );
+
+  const nextActions = useMemo(
+    () =>
+      buildProjectNextActions(commitmentRows, {
+        onPay: (row) => {
+          const full = commitmentRows.find((r) => r.commitment.id === row.commitment.id);
+          if (full) setPayTarget(full);
+        },
+        onOpenMoneyOwed: () => navigateTab("commitments"),
+      }),
+    [commitmentRows, navigateTab],
+  );
+
+  const singlePayableRow = useMemo(() => {
+    const payable = commitmentRows.filter((row) => {
+      const st = parseCommitmentStatus(row.commitment.status);
+      if (!commitmentStatusAllowsPay(st)) return false;
+      return moneyToNumber(row.commitment.amount) - row.paid > 0.005;
+    });
+    return payable.length === 1 ? payable[0]! : null;
+  }, [commitmentRows]);
+
+  const deadlineLine = project.targetDeadline
+    ? `Deadline: ${formatAdminDate(project.targetDeadline)}`
+    : null;
 
   const confirmDeletePayment = useCallback(async () => {
     if (!deletingPayment) return;
@@ -612,254 +892,110 @@ export function ProjectWorkspace({
     <div className="space-y-6">
       {isOverhead ? (
         <div className="rounded-lg border border-amber-700/40 bg-amber-950/25 px-4 py-3 text-sm text-amber-100/90">
-          Internal overhead bucket. Commitments still live here; this line is kept out of the main game budget table on the dashboard.
+          Internal overhead bucket. Commitments still live here; this line is kept out of the main game budget table on the overview.
+        </div>
+      ) : null}
+      {archived ? (
+        <div className="rounded-lg border border-zinc-600 bg-zinc-950/60 px-4 py-3 text-sm text-zinc-400">
+          This project is archived and hidden from active dashboards. Unarchive from Settings to restore.
         </div>
       ) : null}
 
+      <OpsNextActionPanel items={nextActions} deadlineLine={deadlineLine} />
+
       <section className="rounded-xl border border-zinc-700/50 bg-zinc-900/35 p-5 shadow-inner shadow-black/20">
-        {!isOverhead ? <BudgetOverviewPanel project={project} overview={overview} /> : null}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <StudioBadge slug={studioSlug} name={studioName} href={`/admin/projects?studio=${encodeURIComponent(studioSlug)}`} />
-              <span className="rounded-md border border-zinc-600 px-2 py-0.5 text-xs text-zinc-400">{project.status}</span>
+              <span className="rounded-md border border-zinc-600 px-2 py-0.5 text-xs text-zinc-400">{projectStatusLabel(project.status)}</span>
+              {archived ? <span className="rounded-md border border-zinc-600 px-2 py-0.5 text-xs text-zinc-500">🔒 Archived</span> : null}
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-white">{project.name}</h1>
-            <div className="flex flex-wrap gap-3 text-sm">
-              <Link href={`/admin/commitments?project=${encodeURIComponent(projectId)}`} className="text-emerald-400 hover:text-emerald-300">
-                Commitments (filtered)
-              </Link>
-              <Link href="/admin/payments" className="text-emerald-400 hover:text-emerald-300">
-                All payments
-              </Link>
-              <Link href="/admin/commitments" className="text-zinc-500 hover:text-zinc-300">
-                Full commitments grid
-              </Link>
-            </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => navigateTab("settings")} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">{QUICK_ACTIONS.edit}</button>
+            <button type="button" onClick={() => { navigateTab("commitments", "add"); setAddCommitment(true); }} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">{QUICK_ACTIONS.addCost}</button>
             <button
               type="button"
-              onClick={() => setEditProject(true)}
+              onClick={() => {
+                if (singlePayableRow) setPayTarget(singlePayableRow);
+                else navigateTab("payments");
+              }}
               className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800"
             >
-              Edit project
+              {QUICK_ACTIONS.recordPayment}
             </button>
-            <button
-              type="button"
-              onClick={() => setAddCommitment(true)}
-              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500"
-            >
-              Add commitment
-            </button>
+            <button type="button" onClick={() => navigateTab("notes")} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">{QUICK_ACTIONS.addNote}</button>
+            <button type="button" onClick={() => navigateTab("settings")} className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-medium text-zinc-400 hover:bg-zinc-900">{QUICK_ACTIONS.archive}</button>
           </div>
         </div>
-      </section>
-
-      <section>
-        <h2 className="mb-1 text-lg font-semibold text-white">Commitments &amp; payments</h2>
-        <p className="mb-4 max-w-3xl text-sm text-zinc-500">Edit payments in the table below. Unpaid lines sort first; overdue shows a warning. PAID updates when payments cover the full amount.</p>
-        <div className="space-y-4">
-          {sortedCommitmentRows.map(({ commitment: c, payments: pays, paid }) => {
-            const remaining = moneyToNumber(c.amount) - paid;
-            const parsed = parseCommitmentPersonSlot(c.personLabel);
-            const borderColor = accentFromId(c.id);
-            const st = parseCommitmentStatus(c.status);
-            const tol = 0.005;
-            const fullyCovered = remaining <= tol;
-            const payDisabled =
-              st === "CANCELLED" || fullyCovered || !commitmentStatusAllowsPay(st);
-            const overdue = isCommitmentOverdue(c.dueDate, c.status);
-            return (
-              <div
-                key={c.id}
-                className={`rounded-xl border border-zinc-800 bg-zinc-950/40 p-4 pl-5 ${commitmentRowTone(c.status)}`}
-                style={{ borderLeftWidth: 4, borderLeftColor: borderColor }}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium text-white">{parsed.displayPrimary}</p>
-                      {parsed.kind === "open_role" ? <CommitmentOpenRoleBadge /> : null}
-                      {parsed.kind === "budget_line" ? <CommitmentBudgetLineBadge /> : null}
-                      <CommitmentStatusPill status={c.status} />
-                    </div>
-                    <p className="mt-1 text-sm text-zinc-400">
-                      <CommitmentAmountDisplay
-                        amountUsdEquivalent={moneyToNumber(c.amount)}
-                        currency={c.currency}
-                        robuxToUsd={robuxToUsd}
-                      />
-                      <span className="text-zinc-500"> · </span>
-                      paid {formatUsd(paid)}
-                      <span className="text-zinc-500"> · </span>
-                      remaining <span className="tabular-nums text-emerald-300/90">{formatUsd(remaining)}</span>
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                      <span>
-                        Due {formatAdminDate(c.dueDate)}
-                        {c.agreementNeedsReview ? " · agreement flagged" : ""}
-                      </span>
-                      {overdue ? <CommitmentOverdueNotice /> : null}
-                    </div>
-                  </div>
-                  <div className="flex w-full min-w-[12rem] shrink-0 flex-col items-stretch gap-2 sm:w-auto sm:max-w-md sm:flex-row sm:flex-wrap sm:items-start sm:justify-end">
-                    {st === "PAID" ? (
-                      <div className="flex min-w-0 max-w-full flex-col gap-1 sm:max-w-[14rem] sm:text-right">
-                        <select
-                          disabled
-                          defaultValue="PAID"
-                          aria-label="Commitment status (locked while PAID)"
-                          className="cursor-not-allowed rounded border border-emerald-800/50 bg-emerald-950/40 px-2 py-1 text-sm text-emerald-100/90"
-                        >
-                          <option value="PAID">PAID</option>
-                        </select>
-                        <p className="text-[11px] leading-snug text-zinc-500">
-                          Set by payments covering this line. Use{" "}
-                          <Link href={`/admin/commitments?project=${encodeURIComponent(projectId)}`} className="text-emerald-500 hover:underline">
-                            commitments
-                          </Link>{" "}
-                          to change status, or adjust payments here.
-                        </p>
-                      </div>
-                    ) : (
-                      <form action={updateCommitmentStatusAction.bind(null, c.id, projectId)} className="flex flex-wrap items-center gap-2 text-sm">
-                        <select name="status" defaultValue={st} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-100">
-                          {COMMITMENT_STATUSES_WITHOUT_PAID.map((s) => (
-                            <option key={s} value={s}>
-                              {s}
-                            </option>
-                          ))}
-                        </select>
-                        <button type="submit" className="rounded border border-zinc-600 px-2 py-1 text-zinc-300 hover:bg-zinc-800">
-                          Update status
-                        </button>
-                      </form>
-                    )}
-                    <button
-                      type="button"
-                      disabled={payDisabled}
-                      title={
-                        st === "CANCELLED"
-                          ? "Cancelled commitments cannot be paid."
-                          : fullyCovered
-                            ? "This line is already fully covered by recorded payments."
-                            : !commitmentStatusAllowsPay(st)
-                              ? "Change status to APPROVED before recording a payment."
-                              : "Record a payout"
-                      }
-                      onClick={() => setPayTarget({ commitment: c, payments: pays, paid })}
-                      className="shrink-0 self-start rounded-lg bg-emerald-700/80 px-3 py-1 text-sm font-medium text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-emerald-700/80 sm:self-center"
-                    >
-                      Pay
-                    </button>
-                  </div>
-                </div>
-                {pays.length > 0 ? (
-                  <div className="mt-3 border-t border-zinc-800 pt-3">
-                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Payments on this commitment</p>
-                    <div className="overflow-x-auto rounded-lg border border-zinc-800/80">
-                      <table className="w-full min-w-[520px] text-left text-sm">
-                        <thead className="bg-zinc-900/80 text-[10px] uppercase tracking-wider text-zinc-500">
-                          <tr>
-                            <th className="px-2 py-2">Date</th>
-                            <th className="px-2 py-2 text-right">Amount</th>
-                            <th className="px-2 py-2">Paid from</th>
-                            <th className="px-2 py-2">Ref.</th>
-                            <th className="px-2 py-2 text-right">Actions</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-800/80">
-                          {pays.map((p) => (
-                            <tr key={p.id} className="text-zinc-300">
-                              <td className="whitespace-nowrap px-2 py-2">{formatAdminDate(p.paidAtIso.slice(0, 10))}</td>
-                              <td className="px-2 py-2 text-right font-medium tabular-nums text-emerald-200/90">{formatUsd(moneyToNumber(p.amount))}</td>
-                              <td className="max-w-[10rem] truncate px-2 py-2 text-zinc-400" title={p.method ?? ""}>
-                                {p.method ?? "—"}
-                              </td>
-                              <td className="max-w-[8rem] truncate px-2 py-2 text-xs text-zinc-500" title={p.reference ?? ""}>
-                                {p.reference?.trim() ? p.reference : "—"}
-                              </td>
-                              <td className="whitespace-nowrap px-2 py-2 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingPayment(p)}
-                                  className="cursor-pointer rounded border border-emerald-800/50 bg-emerald-950/30 px-2 py-0.5 text-xs font-medium text-emerald-300 hover:bg-emerald-900/40"
-                                >
-                                  Edit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDeletingPayment(p)}
-                                  className="ml-2 cursor-pointer rounded border border-zinc-600 bg-zinc-900/80 px-2 py-0.5 text-xs text-zinc-400 hover:border-rose-700/50 hover:text-rose-300"
-                                >
-                                  Delete
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="mt-3 border-t border-zinc-800 pt-3 text-xs text-zinc-600">No payments recorded yet — use Pay to add one.</p>
-                )}
-              </div>
-            );
-          })}
+        <div className="mt-5">
+          <ProjectTabsNav projectId={projectId} activeTab={activeTab} />
+        </div>
+        <div className="mt-6">
+          {activeTab === "overview" ? (
+            <div className="space-y-6">
+              <OpsSummaryPanel project={project} overview={overview} />
+              {!isOverhead ? <BudgetOverviewPanel project={project} overview={overview} /> : null}
+            </div>
+          ) : null}
+          {activeTab === "commitments" ? (
+            <CommitmentsTabContent
+              commitmentRows={commitmentRows}
+              robuxToUsd={robuxToUsd}
+              onPay={setPayTarget}
+              onEdit={setEditingCommitment}
+              onEditPayment={setEditingPayment}
+              onDeletePayment={setDeletingPayment}
+              onAddCost={() => {
+                setAddCommitment(true);
+              }}
+            />
+          ) : null}
+          {activeTab === "payments" ? (
+            <PaymentsTabContent
+              commitmentRows={commitmentRows}
+              onEditPayment={setEditingPayment}
+              onDeletePayment={setDeletingPayment}
+              onRecordPayment={() => {
+                if (singlePayableRow) setPayTarget(singlePayableRow);
+                else navigateTab("commitments");
+              }}
+            />
+          ) : null}
+          {activeTab === "notes" ? <NotesTabContent projectId={projectId} project={project} activity={activity} /> : null}
+          {activeTab === "settings" ? (
+            <SettingsTabContent project={project} fundingSources={fundingSources} studios={studios} />
+          ) : null}
         </div>
       </section>
 
-      {editProject ? <EditProjectModal key={project.id} project={project} onClose={() => setEditProject(false)} /> : null}
-      {addCommitment ? <AddCommitmentModal key={projectId} projectId={projectId} onClose={() => setAddCommitment(false)} /> : null}
-      {payTarget ? (
-        <RecordPaymentModal
-          open
-          onClose={() => setPayTarget(null)}
-          commitmentId={payTarget.commitment.id}
-          projectId={projectId}
-          defaultAmount={Math.max(0, moneyToNumber(payTarget.commitment.amount) - payTarget.paid)}
-          accountNames={accountNames}
-          defaultMethod={defaultPayMethod}
+      {addCommitment ? <AddCommitmentModal projectId={projectId} onClose={() => setAddCommitment(false)} /> : null}
+      {editingCommitment ? (
+        <CommitmentEditModal
+          key={editingCommitment.commitment.id}
+          row={workspaceRowToEditTarget(editingCommitment, projectId)}
+          projectOptions={projectOptions}
+          onClose={() => setEditingCommitment(null)}
+          onOpenPay={() => {
+            const target = editingCommitment;
+            setEditingCommitment(null);
+            setPayTarget(target);
+          }}
         />
       ) : null}
-      {editingPayment ? (
-        <EditPaymentModal row={editingPayment} accountNames={accountNames} onClose={() => setEditingPayment(null)} />
+      {payTarget ? (
+        <RecordPaymentModal open onClose={() => setPayTarget(null)} commitmentId={payTarget.commitment.id} projectId={projectId} defaultAmount={Math.max(0, moneyToNumber(payTarget.commitment.amount) - payTarget.paid)} accountNames={accountNames} defaultMethod={defaultPayMethod} />
       ) : null}
+      {editingPayment ? <EditPaymentModal row={editingPayment} accountNames={accountNames} onClose={() => setEditingPayment(null)} /> : null}
       {deletingPayment ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          role="presentation"
-          onClick={() => setDeletingPayment(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="max-w-sm rounded-xl border border-zinc-700 bg-zinc-950 p-6 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="text-sm text-zinc-300">
-              Delete this payment ({formatUsd(moneyToNumber(deletingPayment.amount))} on{" "}
-              {formatAdminDate(deletingPayment.paidAtIso.slice(0, 10))})?
-            </p>
-            <p className="mt-2 text-xs text-zinc-500">Commitment status may reopen if this payment was keeping the line closed.</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation" onClick={() => setDeletingPayment(null)}>
+          <div role="dialog" aria-modal="true" className="max-w-sm rounded-xl border border-zinc-700 bg-zinc-950 p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <p className="text-sm text-zinc-300">Delete this payment ({formatUsd(moneyToNumber(deletingPayment.amount))})?</p>
             <div className="mt-4 flex gap-2">
-              <button
-                type="button"
-                disabled={pendingDelPay}
-                onClick={confirmDeletePayment}
-                className="cursor-pointer rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-50"
-              >
-                {pendingDelPay ? "Deleting…" : "Delete"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeletingPayment(null)}
-                className="cursor-pointer rounded-lg border border-zinc-600 px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-900"
-              >
-                Cancel
-              </button>
+              <button type="button" disabled={pendingDelPay} onClick={confirmDeletePayment} className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-50">{pendingDelPay ? "Deleting…" : "Delete"}</button>
+              <button type="button" onClick={() => setDeletingPayment(null)} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm text-zinc-300">Cancel</button>
             </div>
           </div>
         </div>

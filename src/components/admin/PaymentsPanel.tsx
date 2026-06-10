@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { deletePaymentAction } from "@/app/admin/actions";
+import { deletePaymentAction } from "@/app/admin/actions/payments";
 import { ColumnHint } from "@/components/admin/ColumnHint";
 import { EditPaymentModal } from "@/components/admin/EditPaymentModal";
 import { ProjectPill } from "@/components/admin/ProjectPill";
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import { formatAdminDate, formatCommitmentPersonLabel, studioShorthandFromSlug } from "@/lib/format-admin";
 import { formatUsd, moneyToNumber } from "@/lib/format-money";
+import { COLUMN_LABELS, EMPTY_STATES, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export type PaymentHistorySerializable = {
   id: string;
@@ -77,10 +78,10 @@ export function PaymentsPanel({
                 <ColumnHint helpKey="paymentAmount">Amount</ColumnHint>
               </th>
               <th className="px-3 py-3">Studio</th>
-              <th className="px-3 py-3">Project</th>
-              <th className="px-3 py-3">Commitment</th>
+              <th className="px-3 py-3">{COLUMN_LABELS.game}</th>
+              <th className="px-3 py-3">{COLUMN_LABELS.personCost}</th>
               <th className="px-3 py-3">
-                <ColumnHint helpKey="paymentMethod">Paid from</ColumnHint>
+                <ColumnHint helpKey="paymentMethod">{COLUMN_LABELS.paidFrom}</ColumnHint>
               </th>
               <th className="px-3 py-3 text-right">Actions</th>
             </tr>
@@ -89,7 +90,7 @@ export function PaymentsPanel({
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-3 py-10 text-center text-zinc-500">
-                  No payments yet.
+                  {EMPTY_STATES.noPayments}
                 </td>
               </tr>
             ) : (
@@ -133,7 +134,7 @@ export function PaymentsPanel({
                       href={`/admin/commitments?project=${encodeURIComponent(r.projectId)}`}
                       className="inline-flex cursor-pointer rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-white/80 hover:bg-white/10"
                     >
-                      Commitments
+                      {PAGE_TITLES.moneyOwed.title}
                     </Link>
                   </td>
                 </tr>
@@ -158,9 +159,9 @@ export function PaymentsPanel({
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-sm text-zinc-300">
-              Delete this payment ({formatUsd(moneyToNumber(deleting.amount))} on {formatAdminDate(deleting.paidAtIso.slice(0, 10))})?
+              Remove this payment ({formatUsd(moneyToNumber(deleting.amount))} on {formatAdminDate(deleting.paidAtIso.slice(0, 10))})?
             </p>
-            <p className="mt-2 text-xs text-zinc-500">Commitment status may reopen if this was the payment that closed the line.</p>
+            <p className="mt-2 text-xs text-zinc-500">The money owed line may reopen if this payment closed it.</p>
             <div className="mt-4 flex gap-2">
               <button
                 type="button"

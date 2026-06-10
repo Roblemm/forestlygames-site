@@ -3,8 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { updatePaymentAction } from "@/app/admin/actions";
+import { updatePaymentAction } from "@/app/admin/actions/payments";
 import { toMoneyInputString } from "@/lib/format-money";
+import { FORM_LABELS } from "@/lib/ops/ui-copy";
 
 export type EditablePaymentRow = {
   id: string;
@@ -71,7 +72,7 @@ export function EditPaymentModal({
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 id="edit-pay-title" className="text-lg font-semibold text-white">
-            Edit payment
+            {FORM_LABELS.editPaymentTitle}
           </h2>
           <button
             type="button"
@@ -83,7 +84,7 @@ export function EditPaymentModal({
         </div>
         <form action={submit} className="grid gap-3">
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            Amount (USD)
+            {FORM_LABELS.amount}
             <input
               name="amount"
               required
@@ -93,7 +94,7 @@ export function EditPaymentModal({
             />
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            Paid at
+            {FORM_LABELS.paidAt}
             <input
               name="paidAt"
               type="datetime-local"
@@ -102,7 +103,7 @@ export function EditPaymentModal({
             />
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            Paid from
+            {FORM_LABELS.paidFrom}
             <select name="method" defaultValue={row.method ?? ""} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100">
               <option value="">—</option>
               {accountNames.map((n) => (
@@ -113,11 +114,11 @@ export function EditPaymentModal({
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            Reference (optional)
+            {FORM_LABELS.reference}
             <input name="reference" defaultValue={row.reference ?? ""} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100" />
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            Notes (optional)
+            {FORM_LABELS.notesOptional}
             <input name="notes" defaultValue={row.notes ?? ""} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100" />
           </label>
           <div className="flex flex-wrap gap-2 pt-2">
@@ -126,7 +127,7 @@ export function EditPaymentModal({
               disabled={pending}
               className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
             >
-              {pending ? "Saving…" : "Save changes"}
+              {pending ? "Saving…" : FORM_LABELS.saveChanges}
             </button>
             <button type="button" onClick={onClose} className="rounded-lg border border-zinc-600 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-900">
               Cancel

@@ -121,6 +121,48 @@ const commands = [
       { name: "amount", description: "Payment amount USD", type: 3, required: true },
     ],
   },
+  {
+    name: "ops",
+    description: "Local-first Discord studio operations tools",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
+      {
+        name: "link_project",
+        description: "Link a database project to Discord channels or access roles",
+        type: 1,
+        options: [
+          { name: "project_id", description: "Project UUID from the admin database", type: 3, required: true },
+          { name: "channel_id", description: "Project channel id or #mention", type: 3, required: false },
+          { name: "category_id", description: "Category id or #mention", type: 3, required: false },
+          { name: "access_role_id", description: "Project access role id or @role mention", type: 3, required: false },
+        ],
+      },
+      {
+        name: "resync",
+        description: "Log a request for the local worker to resync on startup",
+        type: 1,
+        options: [
+          {
+            name: "scope",
+            description: "What to resync",
+            type: 3,
+            required: false,
+            choices: [
+              { name: "All", value: "all" },
+              { name: "Projects", value: "projects" },
+              { name: "Members", value: "members" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "settings",
+        description: "Show ops bot routing and worker settings",
+        type: 1,
+      },
+    ],
+  },
 ];
 
 const url = `https://discord.com/api/v10/applications/${appId}/guilds/${guildId}/commands`;

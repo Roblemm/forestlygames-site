@@ -2,7 +2,9 @@ import {
   boolean,
   date,
   integer,
+  jsonb,
   numeric,
+  primaryKey,
   pgEnum,
   pgTable,
   text,
@@ -65,8 +67,47 @@ export const projects = pgTable("projects", {
   studioCapReserve: numeric("studio_cap_reserve", { precision: 14, scale: 2 }),
   /** Internal / studio overhead — excluded from game budget grids; commitments still attach here. */
   isOverhead: boolean("is_overhead").notNull().default(false),
+  startDate: date("start_date"),
+  targetDeadline: date("target_deadline"),
+  actualReleaseDate: date("actual_release_date"),
+  projectLead: text("project_lead"),
+  priority: text("priority").notNull().default("normal"),
+  notes: text("notes"),
+  internalNotes: text("internal_notes"),
+  lastUpdate: text("last_update"),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const adminActivityLog = pgTable("admin_activity_log", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  projectName: text("project_name"),
+  actorLabel: text("actor_label").notNull(),
+  actorUserId: text("actor_user_id"),
+  eventType: text("event_type").notNull(),
+  summary: text("summary").notNull(),
+  targetType: text("target_type"),
+  targetId: text("target_id"),
+  before: jsonb("before").$type<Record<string, unknown>>(),
+  after: jsonb("after").$type<Record<string, unknown>>(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const projectActivityLog = pgTable("project_activity_log", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  eventType: text("event_type").notNull(),
+  summary: text("summary").notNull(),
+  actorLabel: text("actor_label"),
+  before: jsonb("before").$type<Record<string, unknown>>(),
+  after: jsonb("after").$type<Record<string, unknown>>(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const commitments = pgTable("commitments", {
@@ -145,6 +186,209 @@ export const openRoles = pgTable("open_roles", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const discordUsers = pgTable("discord_users", {
+  id: text("id").primaryKey(),
+  username: text("username"),
+  globalName: text("global_name"),
+  displayName: text("display_name"),
+  avatar: text("avatar"),
+  isBot: boolean("is_bot").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  developerState: text("developer_state").notNull().default("unknown"),
+  joinedAt: timestamp("joined_at", { withTimezone: true }),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const discordRoles = pgTable("discord_roles", {
+  id: text("id").primaryKey(),
+  guildId: text("guild_id").notNull(),
+  name: text("name").notNull(),
+  roleType: text("role_type").notNull().default("unknown"),
+  color: integer("color"),
+  position: integer("position"),
+  isManaged: boolean("is_managed").notNull().default(false),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const discordChannels = pgTable("discord_channels", {
+  id: text("id").primaryKey(),
+  guildId: text("guild_id").notNull(),
+  parentId: text("parent_id"),
+  parentName: text("parent_name"),
+  name: text("name").notNull(),
+  channelType: text("channel_type").notNull(),
+  purpose: text("purpose").notNull().default("unknown"),
+  mappedProjectId: uuid("mapped_project_id").references(() => projects.id, { onDelete: "set null" }),
+  isArchived: boolean("is_archived").notNull().default(false),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const projectDiscordLinks = pgTable("project_discord_links", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  guildId: text("guild_id").notNull(),
+  channelId: text("channel_id").references(() => discordChannels.id, { onDelete: "set null" }),
+  categoryId: text("category_id").references(() => discordChannels.id, { onDelete: "set null" }),
+  accessRoleId: text("access_role_id").references(() => discordRoles.id, { onDelete: "set null" }),
+  agreementThreadId: text("agreement_thread_id"),
+  linkType: text("link_type").notNull().default("project"),
+  source: text("source").notNull().default("manual"),
+  createdByDiscordUserId: text("created_by_discord_user_id").references(() => discordUsers.id, {
+    onDelete: "set null",
+  }),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const developerProjectMemberships = pgTable(
+  "developer_project_memberships",
+  {
+    discordUserId: text("discord_user_id")
+      .notNull()
+      .references(() => discordUsers.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    roleId: text("role_id").references(() => discordRoles.id, { onDelete: "set null" }),
+    detectedSource: text("detected_source").notNull().default("unknown"),
+    linkedCommitmentId: uuid("linked_commitment_id").references(() => commitments.id, {
+      onDelete: "set null",
+    }),
+    isActive: boolean("is_active").notNull().default(true),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.discordUserId, table.projectId] }),
+  }),
+);
+
+export const agreementThreads = pgTable("agreement_threads", {
+  threadId: text("thread_id").primaryKey(),
+  guildId: text("guild_id").notNull(),
+  parentChannelId: text("parent_channel_id").references(() => discordChannels.id, {
+    onDelete: "set null",
+  }),
+  discordUserId: text("discord_user_id").references(() => discordUsers.id, { onDelete: "set null" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  status: text("status").notNull().default("needs_review"),
+  lastAgreementPostAt: timestamp("last_agreement_post_at", { withTimezone: true }),
+  linkedCommitmentId: uuid("linked_commitment_id").references(() => commitments.id, {
+    onDelete: "set null",
+  }),
+  evidence: jsonb("evidence").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const discordMessageActivityDaily = pgTable(
+  "discord_message_activity_daily",
+  {
+    day: date("day").notNull(),
+    discordUserId: text("discord_user_id")
+      .notNull()
+      .references(() => discordUsers.id, { onDelete: "cascade" }),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => discordChannels.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    messageCount: integer("message_count").notNull().default(0),
+    firstMessageAt: timestamp("first_message_at", { withTimezone: true }),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.day, table.discordUserId, table.channelId] }),
+  }),
+);
+
+export const opsRiskEvents = pgTable("ops_risk_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  stableKey: text("stable_key").notNull().unique(),
+  riskType: text("risk_type").notNull(),
+  severity: text("severity").notNull().default("medium"),
+  discordUserId: text("discord_user_id").references(() => discordUsers.id, { onDelete: "set null" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  evidence: jsonb("evidence").$type<Record<string, unknown>>(),
+  status: text("status").notNull().default("open"),
+  assignedReviewerDiscordUserId: text("assigned_reviewer_discord_user_id").references(
+    () => discordUsers.id,
+    { onDelete: "set null" },
+  ),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const developerWarnings = pgTable("developer_warnings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  discordUserId: text("discord_user_id")
+    .notNull()
+    .references(() => discordUsers.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  warningType: text("warning_type").notNull(),
+  severity: text("severity").notNull().default("medium"),
+  note: text("note").notNull(),
+  evidence: jsonb("evidence").$type<Record<string, unknown>>(),
+  issuedByDiscordUserId: text("issued_by_discord_user_id").references(() => discordUsers.id, {
+    onDelete: "set null",
+  }),
+  status: text("status").notNull().default("open"),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const botAuditLog = pgTable("bot_audit_log", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  stableKey: text("stable_key").unique(),
+  eventType: text("event_type").notNull(),
+  action: text("action").notNull(),
+  actorDiscordUserId: text("actor_discord_user_id").references(() => discordUsers.id, {
+    onDelete: "set null",
+  }),
+  targetType: text("target_type"),
+  targetId: text("target_id"),
+  guildId: text("guild_id"),
+  channelId: text("channel_id"),
+  before: jsonb("before").$type<Record<string, unknown>>(),
+  after: jsonb("after").$type<Record<string, unknown>>(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const discordSyncState = pgTable("discord_sync_state", {
+  key: text("key").primaryKey(),
+  guildId: text("guild_id").notNull(),
+  scope: text("scope").notNull(),
+  channelId: text("channel_id"),
+  lastDiscordSnowflake: text("last_discord_snowflake"),
+  lastSuccessfulSyncAt: timestamp("last_successful_sync_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const discordBotSettings = pgTable("discord_bot_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedByDiscordUserId: text("updated_by_discord_user_id").references(() => discordUsers.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const studiosRelations = relations(studios, ({ many }) => ({
   projects: many(projects),
 }));
@@ -160,6 +404,26 @@ export const projectsRelations = relations(projects, ({ one, many }) => ({
   }),
   commitments: many(commitments),
   openRoles: many(openRoles),
+  discordLinks: many(projectDiscordLinks),
+  developerMemberships: many(developerProjectMemberships),
+  agreementThreads: many(agreementThreads),
+  riskEvents: many(opsRiskEvents),
+  developerWarnings: many(developerWarnings),
+  activityLog: many(projectActivityLog),
+}));
+
+export const projectActivityLogRelations = relations(projectActivityLog, ({ one }) => ({
+  project: one(projects, {
+    fields: [projectActivityLog.projectId],
+    references: [projects.id],
+  }),
+}));
+
+export const adminActivityLogRelations = relations(adminActivityLog, ({ one }) => ({
+  project: one(projects, {
+    fields: [adminActivityLog.projectId],
+    references: [projects.id],
+  }),
 }));
 
 export const commitmentsRelations = relations(commitments, ({ one, many }) => ({
@@ -185,5 +449,123 @@ export const openRolesRelations = relations(openRoles, ({ one }) => ({
   project: one(projects, {
     fields: [openRoles.projectId],
     references: [projects.id],
+  }),
+}));
+
+export const discordChannelsRelations = relations(discordChannels, ({ one, many }) => ({
+  mappedProject: one(projects, {
+    fields: [discordChannels.mappedProjectId],
+    references: [projects.id],
+  }),
+  projectLinksByChannel: many(projectDiscordLinks, { relationName: "projectLinkChannel" }),
+  projectLinksByCategory: many(projectDiscordLinks, { relationName: "projectLinkCategory" }),
+  messageActivity: many(discordMessageActivityDaily),
+}));
+
+export const projectDiscordLinksRelations = relations(projectDiscordLinks, ({ one }) => ({
+  project: one(projects, {
+    fields: [projectDiscordLinks.projectId],
+    references: [projects.id],
+  }),
+  channel: one(discordChannels, {
+    fields: [projectDiscordLinks.channelId],
+    references: [discordChannels.id],
+    relationName: "projectLinkChannel",
+  }),
+  category: one(discordChannels, {
+    fields: [projectDiscordLinks.categoryId],
+    references: [discordChannels.id],
+    relationName: "projectLinkCategory",
+  }),
+  accessRole: one(discordRoles, {
+    fields: [projectDiscordLinks.accessRoleId],
+    references: [discordRoles.id],
+  }),
+  createdBy: one(discordUsers, {
+    fields: [projectDiscordLinks.createdByDiscordUserId],
+    references: [discordUsers.id],
+  }),
+}));
+
+export const developerProjectMembershipsRelations = relations(developerProjectMemberships, ({ one }) => ({
+  user: one(discordUsers, {
+    fields: [developerProjectMemberships.discordUserId],
+    references: [discordUsers.id],
+  }),
+  project: one(projects, {
+    fields: [developerProjectMemberships.projectId],
+    references: [projects.id],
+  }),
+  role: one(discordRoles, {
+    fields: [developerProjectMemberships.roleId],
+    references: [discordRoles.id],
+  }),
+  linkedCommitment: one(commitments, {
+    fields: [developerProjectMemberships.linkedCommitmentId],
+    references: [commitments.id],
+  }),
+}));
+
+export const agreementThreadsRelations = relations(agreementThreads, ({ one }) => ({
+  user: one(discordUsers, {
+    fields: [agreementThreads.discordUserId],
+    references: [discordUsers.id],
+  }),
+  project: one(projects, {
+    fields: [agreementThreads.projectId],
+    references: [projects.id],
+  }),
+  parentChannel: one(discordChannels, {
+    fields: [agreementThreads.parentChannelId],
+    references: [discordChannels.id],
+  }),
+  linkedCommitment: one(commitments, {
+    fields: [agreementThreads.linkedCommitmentId],
+    references: [commitments.id],
+  }),
+}));
+
+export const discordMessageActivityDailyRelations = relations(discordMessageActivityDaily, ({ one }) => ({
+  user: one(discordUsers, {
+    fields: [discordMessageActivityDaily.discordUserId],
+    references: [discordUsers.id],
+  }),
+  channel: one(discordChannels, {
+    fields: [discordMessageActivityDaily.channelId],
+    references: [discordChannels.id],
+  }),
+  project: one(projects, {
+    fields: [discordMessageActivityDaily.projectId],
+    references: [projects.id],
+  }),
+}));
+
+export const opsRiskEventsRelations = relations(opsRiskEvents, ({ one }) => ({
+  user: one(discordUsers, {
+    fields: [opsRiskEvents.discordUserId],
+    references: [discordUsers.id],
+  }),
+  project: one(projects, {
+    fields: [opsRiskEvents.projectId],
+    references: [projects.id],
+  }),
+  assignedReviewer: one(discordUsers, {
+    fields: [opsRiskEvents.assignedReviewerDiscordUserId],
+    references: [discordUsers.id],
+  }),
+}));
+
+export const developerWarningsRelations = relations(developerWarnings, ({ one }) => ({
+  user: one(discordUsers, {
+    fields: [developerWarnings.discordUserId],
+    references: [discordUsers.id],
+  }),
+  project: one(projects, {
+    fields: [developerWarnings.projectId],
+    references: [projects.id],
+  }),
+  issuedBy: one(discordUsers, {
+    fields: [developerWarnings.issuedByDiscordUserId],
+    references: [discordUsers.id],
   }),
 }));

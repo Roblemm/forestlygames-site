@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { updateGmgCapAction } from "@/app/admin/actions";
+import { updateGmgCapAction } from "@/app/admin/actions/settings";
 
 export function GmgCapModal({ defaultCap }: { defaultCap: string }) {
   const router = useRouter();

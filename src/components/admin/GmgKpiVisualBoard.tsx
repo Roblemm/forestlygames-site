@@ -1,5 +1,7 @@
 "use client";
 
+import { OpsShowDetails } from "@/components/admin/ops-ui/OpsShowDetails";
+import { GMG_LABELS, gmgBudgetTitle } from "@/lib/ops/ui-copy";
 import { formatUsd } from "@/lib/format-money";
 
 export type GmgKpiVisualProps = {
@@ -76,34 +78,33 @@ export function GmgKpiVisualBoard({
     <div className="space-y-5">
       {!coffeePaidSourceConfigured ? (
         <p className="rounded-lg border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-sm text-amber-200/90">
-          Set <code className="rounded bg-black/30 px-1 text-xs">gmg_cap_paid_source_account</code> in{" "}
-          <code className="rounded bg-black/30 px-1 text-xs">budget_settings</code> to the exact payment method for Coffee&apos;s pool.
+          Coffee paid tracking is not set up yet. An admin can configure this in Settings.
         </p>
       ) : null}
 
       <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/45 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">GMG cap allocation</p>
-            <h3 className="mt-1 text-2xl font-semibold tabular-nums text-white">{formatUsd(cap)}</h3>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">Get Mad Games</p>
+            <h3 className="mt-1 text-2xl font-semibold tabular-nums text-white">{gmgBudgetTitle(formatUsd(cap))}</h3>
             <p className="mt-1 max-w-2xl text-sm text-zinc-500">
-              Paid and open commitments sit inside the budgeted game envelope. Unallocated is the part of the cap not assigned to game budgets.
+              How much of the GMG budget is assigned to games, paid out, or still free.
             </p>
           </div>
           <div className="text-right">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">Unallocated</p>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">{GMG_LABELS.freeBudget}</p>
             <p className="text-2xl font-semibold tabular-nums text-emerald-200">{formatUsd(unallocated)}</p>
-            <p className="text-xs text-zinc-500">{pct(unallocated, cap).toFixed(0)}% of cap</p>
+            <p className="text-xs text-zinc-500">{pct(unallocated, cap).toFixed(0)}% of budget</p>
           </div>
         </div>
 
         <div
           className="mt-5 flex h-5 overflow-hidden rounded-full bg-zinc-800 ring-1 ring-zinc-700/80"
           title={[
-            `Paid: ${formatUsd(paid)}`,
-            `Open commitments: ${formatUsd(unpaidCommitted)}`,
-            `Budgeted but not committed: ${formatUsd(budgetedUnused)}`,
-            `Unallocated: ${formatUsd(unallocated)}`,
+            `${GMG_LABELS.paid}: ${formatUsd(paid)}`,
+            `${GMG_LABELS.stillOwe}: ${formatUsd(unpaidCommitted)}`,
+            `${GMG_LABELS.notAssignedToGames}: ${formatUsd(budgetedUnused)}`,
+            `${GMG_LABELS.freeBudget}: ${formatUsd(unallocated)}`,
           ].join(" | ")}
         >
           <div className="h-full bg-emerald-500" style={{ width: segmentWidth(paid, allocationTotal) }} />
@@ -113,46 +114,46 @@ export function GmgKpiVisualBoard({
         </div>
 
         <div className="mt-4 grid gap-3 md:grid-cols-4">
-          <SegmentLegend color="bg-emerald-500" label="Paid" value={paid} sub="All recorded payments" />
-          <SegmentLegend color="bg-violet-500" label="Open commitments" value={unpaidCommitted} sub="Non-cancelled, not yet paid" />
-          <SegmentLegend color="bg-amber-500" label="Budget left to assign" value={budgetedUnused} sub="Budgeted but not committed" />
-          <SegmentLegend color="bg-slate-500" label="Unallocated" value={unallocated} sub="Cap not budgeted to games" />
+          <SegmentLegend color="bg-emerald-500" label={GMG_LABELS.paid} value={paid} />
+          <SegmentLegend color="bg-violet-500" label={GMG_LABELS.stillOwe} value={unpaidCommitted} />
+          <SegmentLegend color="bg-amber-500" label={GMG_LABELS.notAssignedToGames} value={budgetedUnused} />
+          <SegmentLegend color="bg-slate-500" label={GMG_LABELS.freeBudget} value={unallocated} />
         </div>
 
-        <div className="mt-4 grid gap-3 border-t border-zinc-800/80 pt-4 text-sm md:grid-cols-3">
-          <div>
-            <p className="text-zinc-500">Game budgets assigned</p>
-            <p className="mt-0.5 font-medium tabular-nums text-zinc-100">{formatUsd(assigned)}</p>
+        <OpsShowDetails summary={GMG_LABELS.showBudgetDetails} className="mt-4 border-0 bg-transparent">
+          <div className="grid gap-3 border-t border-zinc-800/80 pt-4 text-sm md:grid-cols-3">
+            <div>
+              <p className="text-zinc-500">{GMG_LABELS.gameBudgetsAssigned}</p>
+              <p className="mt-0.5 font-medium tabular-nums text-zinc-100">{formatUsd(assigned)}</p>
+            </div>
+            <div>
+              <p className="text-zinc-500">{GMG_LABELS.coffeePaid}</p>
+              <p className="mt-0.5 font-medium tabular-nums text-rose-300">{formatUsd(coffeePaidSoFar)}</p>
+            </div>
+            <div>
+              <p className="text-zinc-500">{GMG_LABELS.roomAfterCoffee}</p>
+              <p className="mt-0.5 font-medium tabular-nums text-zinc-100">{formatUsd(leftAfterCoffeePayouts)}</p>
+            </div>
           </div>
-          <div>
-            <p className="text-zinc-500">Coffee paid</p>
-            <p className="mt-0.5 font-medium tabular-nums text-rose-300">{formatUsd(coffeePaidSoFar)}</p>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg border border-zinc-800/70 bg-zinc-950/35 p-3">
+              <p className="text-xs font-medium text-zinc-500">{GMG_LABELS.leftAfterGameBudgets}</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-white">{formatUsd(leftAfterProjectBudgets)}</p>
+            </div>
+            <div className="rounded-lg border border-zinc-800/70 bg-zinc-950/35 p-3">
+              <p className="text-xs font-medium text-zinc-500">{GMG_LABELS.leftAfterMoneyOwed}</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-white">{formatUsd(leftAfterDetailedCommitments)}</p>
+            </div>
           </div>
-          <div>
-            <p className="text-zinc-500">Room after Coffee payouts</p>
-            <p className="mt-0.5 font-medium tabular-nums text-zinc-100">{formatUsd(leftAfterCoffeePayouts)}</p>
-          </div>
-        </div>
+        </OpsShowDetails>
 
         {overBudgeted > 0 || overCommitted > 0 ? (
           <div className="mt-4 rounded-lg border border-amber-700/50 bg-amber-950/25 px-3 py-2 text-sm text-amber-100/90">
             {overBudgeted > 0 ? <span>Game budgets exceed cap by {formatUsd(overBudgeted)}. </span> : null}
-            {overCommitted > 0 ? <span>Commitments exceed game budgets by {formatUsd(overCommitted)}.</span> : null}
+            {overCommitted > 0 ? <span>Money owed exceeds game budgets by {formatUsd(overCommitted)}.</span> : null}
           </div>
         ) : null}
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-lg border border-zinc-800/70 bg-zinc-950/35 p-3">
-          <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">Budget headroom</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-white">{formatUsd(leftAfterProjectBudgets)}</p>
-          <p className="mt-1 text-xs text-zinc-600">Cap minus game USD budgets.</p>
-        </div>
-        <div className="rounded-lg border border-zinc-800/70 bg-zinc-950/35 p-3">
-          <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">Commitment headroom</p>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-white">{formatUsd(leftAfterDetailedCommitments)}</p>
-          <p className="mt-1 text-xs text-zinc-600">Cap minus non-cancelled commitment totals.</p>
-        </div>
       </div>
     </div>
   );

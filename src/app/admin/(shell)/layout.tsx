@@ -2,13 +2,7 @@ import type { ReactNode } from "react";
 
 import { AdminNavLink } from "@/components/admin/AdminNavLink";
 import { SignOutButton } from "@/components/admin/SignOutButton";
-
-const links = [
-  { href: "/admin", label: "Dashboard" },
-  { href: "/admin/projects", label: "Projects" },
-  { href: "/admin/commitments", label: "Commitments" },
-  { href: "/admin/payments", label: "Payments" },
-] as const;
+import { APP_SUBTITLE, NAV_ITEMS } from "@/lib/ops/ui-copy";
 
 export default function AdminShellLayout({ children }: { children: ReactNode }) {
   return (
@@ -20,13 +14,13 @@ export default function AdminShellLayout({ children }: { children: ReactNode }) 
             <div className="mb-6 sm:mb-10">
               <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-emerald-400/90">ForestlyGames</p>
               <h1 className="mt-1 font-[family-name:var(--font-heading)] text-xl font-semibold tracking-tight text-white">
-                Budget
+                ForestlyGames Ops
               </h1>
-              <p className="mt-0.5 text-[11px] text-zinc-500">Operations console</p>
+              <p className="mt-0.5 text-[11px] text-zinc-500">{APP_SUBTITLE}</p>
             </div>
             <nav className="flex flex-wrap gap-1 sm:flex-col sm:flex-nowrap sm:overflow-visible">
-              {links.map((l) => (
-                <AdminNavLink key={l.href} href={l.href}>
+              {NAV_ITEMS.map((l) => (
+                <AdminNavLink key={l.href} href={l.href} emoji={l.emoji}>
                   {l.label}
                 </AdminNavLink>
               ))}

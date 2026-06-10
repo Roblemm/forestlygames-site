@@ -73,6 +73,18 @@ export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSl
   };
 }
 
+/** Whole-word match for ads / advertisement (case-insensitive) in commitment name fields. */
+const GENERAL_EXPENSE_WORD_RE = /\b(ads|advertisements?)\b/i;
+
+export function suggestsBudgetLineExpense(...textParts: (string | null | undefined)[]): boolean {
+  const text = textParts
+    .map((p) => (p ?? "").trim())
+    .filter(Boolean)
+    .join(" ");
+  if (!text) return false;
+  return GENERAL_EXPENSE_WORD_RE.test(text);
+}
+
 export type ComposeCommitmentLabelInput = {
   person: string;
   roleOrSlot: string;

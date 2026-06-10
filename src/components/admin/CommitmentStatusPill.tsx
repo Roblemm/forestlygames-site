@@ -1,4 +1,5 @@
-import type { CommitmentStatus } from "@/lib/budget/commitment-status";
+import { parseCommitmentStatus, type CommitmentStatus } from "@/lib/budget/commitment-status";
+import { commitmentStatusLabel } from "@/lib/ops/ui-display";
 
 const STYLES: Record<CommitmentStatus, string> = {
   PLANNED: "border-amber-600/50 bg-amber-950/60 text-amber-100",
@@ -10,11 +11,11 @@ const STYLES: Record<CommitmentStatus, string> = {
 };
 
 export function CommitmentStatusPill({ status }: { status: string }) {
-  const s = status.trim().toUpperCase() as CommitmentStatus;
+  const s = parseCommitmentStatus(status);
   const cls = STYLES[s] ?? "border-zinc-600 bg-zinc-900 text-zinc-300";
   return (
-    <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${cls}`}>
-      {s}
+    <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide ${cls}`}>
+      {commitmentStatusLabel(status)}
     </span>
   );
 }
