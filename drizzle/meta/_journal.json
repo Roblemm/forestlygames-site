@@ -85,6 +85,13 @@
       "when": 1778920000000,
       "tag": "0011_admin_activity_log",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1778930000000,
+      "tag": "0012_overhead_costs_flags",
+      "breakpoints": true
     }
   ]
 }
