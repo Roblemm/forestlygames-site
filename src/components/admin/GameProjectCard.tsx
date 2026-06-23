@@ -56,15 +56,15 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
               name={project.studioName}
               href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`}
             />
+            <GameProjectStatusPill status={project.status} />
             {archived ? (
               <span className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
                 Archived
               </span>
             ) : null}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className="mt-2">
             <h3 className="max-w-full text-base font-semibold leading-snug text-white">{project.name}</h3>
-            <GameProjectStatusPill status={project.status} />
           </div>
         </div>
 
