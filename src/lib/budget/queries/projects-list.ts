@@ -13,6 +13,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
       id: projects.id,
       name: projects.name,
       status: projects.status,
+      createdAt: projects.createdAt,
       studioSlug: studios.slug,
       studioName: studios.name,
       projectBudgetAmount: projects.projectBudgetAmount,

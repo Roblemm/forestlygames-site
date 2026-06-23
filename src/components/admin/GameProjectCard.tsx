@@ -3,15 +3,16 @@ import type { ReactNode } from "react";
 
 import { GameProjectStatusPill } from "@/components/admin/ProjectPill";
 import { StudioBadge } from "@/components/admin/StudioBadge";
-import { COLUMN_LABELS, QUICK_ACTIONS } from "@/lib/ops/ui-copy";
-import { formatAdminDate } from "@/lib/format-admin";
-import { formatUsd } from "@/lib/format-money";
 import { toNumber } from "@/lib/budget/numbers";
+import { formatAdminDate, toIsoTimestamp } from "@/lib/format-admin";
+import { formatUsd } from "@/lib/format-money";
+import { COLUMN_LABELS, QUICK_ACTIONS } from "@/lib/ops/ui-copy";
 
 export type GameProjectCardData = {
   id: string;
   name: string;
   status: string;
+  createdAt: Date | string;
   studioSlug: string;
   studioName: string;
   targetDeadline: string | null;
@@ -33,6 +34,8 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
   const budget = project.projectBudgetAmount != null ? toNumber(project.projectBudgetAmount) : null;
   const budgetLeft =
     budget != null ? budget - project.livePaidUsd - project.liveOpenObligationsUsd : null;
+  const createdAtIso = toIsoTimestamp(project.createdAt);
+  const createdDate = createdAtIso ? formatAdminDate(createdAtIso.slice(0, 10)) : "-";
 
   return (
     <article
@@ -42,74 +45,84 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
           : "border-zinc-700/50 bg-zinc-900/40 hover:border-zinc-600/60 hover:bg-zinc-900/55"
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="grid gap-4 lg:grid-cols-[minmax(13rem,1.35fr)_minmax(0,2fr)_auto] lg:items-center">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <StudioBadge slug={project.studioSlug} name={project.studioName} href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`} />
+            <StudioBadge
+              slug={project.studioSlug}
+              name={project.studioName}
+              href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`}
+            />
             {archived ? (
               <span className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
-                🔒 Archived
+                Archived
               </span>
             ) : null}
           </div>
-          <h3 className="mt-2 truncate text-base font-semibold text-white">{project.name}</h3>
-        </div>
-        <GameProjectStatusPill status={project.status} />
-      </div>
-
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-        <div>
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.deadline}</dt>
-          <dd className="text-zinc-300">{project.targetDeadline ? formatAdminDate(project.targetDeadline) : "—"}</dd>
-        </div>
-        <div>
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.lead}</dt>
-          <dd className="text-zinc-300">{project.projectLead?.trim() || "—"}</dd>
-        </div>
-        <div>
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.paid}</dt>
-          <dd className="tabular-nums text-zinc-200">{formatUsd(project.livePaidUsd)}</dd>
-        </div>
-        <div>
-          <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.stillOwe}</dt>
-          <dd className="tabular-nums text-amber-200/90">{formatUsd(project.liveOpenObligationsUsd)}</dd>
-        </div>
-        {budgetLeft != null ? (
-          <div className="col-span-2">
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.budgetLeft}</dt>
-            <dd className={`tabular-nums ${budgetLeft < 0 ? "text-amber-400" : "text-emerald-300/90"}`}>
-              {formatUsd(budgetLeft)}
-            </dd>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <h3 className="min-w-0 truncate text-base font-semibold text-white">{project.name}</h3>
+            <GameProjectStatusPill status={project.status} />
           </div>
-        ) : null}
-      </dl>
+        </div>
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Link
-          href={`/admin/projects/${project.id}`}
-          className="inline-flex rounded-md border border-emerald-700/55 bg-emerald-950/40 px-2.5 py-1.5 text-xs font-medium text-emerald-200 hover:border-emerald-500/70"
-        >
-          {QUICK_ACTIONS.open}
-        </Link>
-        <Link
-          href={`/admin/projects/${project.id}?tab=payments`}
-          className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
-        >
-          {QUICK_ACTIONS.recordPayment}
-        </Link>
-        <Link
-          href={`/admin/projects/${project.id}?tab=commitments&action=add`}
-          className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
-        >
-          {QUICK_ACTIONS.addCost}
-        </Link>
-        <Link
-          href={`/admin/projects/${project.id}?tab=settings`}
-          className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
-        >
-          {QUICK_ACTIONS.edit}
-        </Link>
-        {!archived && archiveAction ? archiveAction : null}
+        <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-3 xl:grid-cols-6">
+          <div>
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Created</dt>
+            <dd className="text-zinc-300">{createdDate}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.deadline}</dt>
+            <dd className="text-zinc-300">{project.targetDeadline ? formatAdminDate(project.targetDeadline) : "-"}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.lead}</dt>
+            <dd className="text-zinc-300">{project.projectLead?.trim() || "-"}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.paid}</dt>
+            <dd className="tabular-nums text-zinc-200">{formatUsd(project.livePaidUsd)}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.stillOwe}</dt>
+            <dd className="tabular-nums text-amber-200/90">{formatUsd(project.liveOpenObligationsUsd)}</dd>
+          </div>
+          {budgetLeft != null ? (
+            <div>
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.budgetLeft}</dt>
+              <dd className={`tabular-nums ${budgetLeft < 0 ? "text-amber-400" : "text-emerald-300/90"}`}>
+                {formatUsd(budgetLeft)}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+
+        <div className="flex flex-wrap gap-2 lg:justify-end">
+          <Link
+            href={`/admin/projects/${project.id}`}
+            className="inline-flex rounded-md border border-emerald-700/55 bg-emerald-950/40 px-2.5 py-1.5 text-xs font-medium text-emerald-200 hover:border-emerald-500/70"
+          >
+            {QUICK_ACTIONS.open}
+          </Link>
+          <Link
+            href={`/admin/projects/${project.id}?tab=payments`}
+            className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
+          >
+            {QUICK_ACTIONS.recordPayment}
+          </Link>
+          <Link
+            href={`/admin/projects/${project.id}?tab=commitments&action=add`}
+            className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
+          >
+            {QUICK_ACTIONS.addCost}
+          </Link>
+          <Link
+            href={`/admin/projects/${project.id}?tab=settings`}
+            className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
+          >
+            {QUICK_ACTIONS.edit}
+          </Link>
+          {!archived && archiveAction ? archiveAction : null}
+        </div>
       </div>
     </article>
   );
