@@ -26,7 +26,6 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
       targetDeadline: projects.targetDeadline,
       actualReleaseDate: projects.actualReleaseDate,
       projectLead: projects.projectLead,
-      priority: projects.priority,
       notes: projects.notes,
       archivedAt: projects.archivedAt,
     })

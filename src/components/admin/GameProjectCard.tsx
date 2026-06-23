@@ -34,8 +34,59 @@ const actionButtonClass =
 
 const actionButtonLabelClass = "block whitespace-normal text-center leading-tight";
 
+function isOpenProjectStatus(status: string): boolean {
+  const key = status.trim().toLowerCase();
+  return key !== "released" && key !== "cancelled";
+}
+
+function projectAttention(project: GameProjectCardData): {
+  label: string;
+  tone: "overdue" | "missing-deadline";
+  title: string;
+} | null {
+  if (project.archivedAt != null || !isOpenProjectStatus(project.status)) return null;
+
+  if (!project.targetDeadline) {
+    return {
+      label: "Needs deadline",
+      tone: "missing-deadline",
+      title: "Add a target deadline for this game",
+    };
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  if (project.targetDeadline < todayIso) {
+    return {
+      label: "Past due",
+      tone: "overdue",
+      title: `Deadline passed on ${formatAdminDate(project.targetDeadline)}`,
+    };
+  }
+
+  return null;
+}
+
+function projectCardTone(archived: boolean, attention: ReturnType<typeof projectAttention>): string {
+  if (archived) return "border-zinc-800/60 bg-zinc-950/40 opacity-75";
+  if (attention?.tone === "overdue") {
+    return "border-rose-700/70 bg-rose-950/20 hover:border-rose-500/80 hover:bg-rose-950/30";
+  }
+  if (attention?.tone === "missing-deadline") {
+    return "border-amber-700/65 bg-amber-950/15 hover:border-amber-500/75 hover:bg-amber-950/25";
+  }
+  return "border-zinc-700/50 bg-zinc-900/40 hover:border-zinc-600/60 hover:bg-zinc-900/55";
+}
+
+function projectAttentionClass(tone: "overdue" | "missing-deadline"): string {
+  if (tone === "overdue") {
+    return "border-rose-600/80 bg-rose-950/55 text-rose-100 hover:border-rose-400 hover:bg-rose-900/45";
+  }
+  return "border-amber-600/80 bg-amber-950/45 text-amber-100 hover:border-amber-400 hover:bg-amber-900/35";
+}
+
 export function GameProjectCard({ project, archiveAction }: GameProjectCardProps) {
   const archived = project.archivedAt != null;
+  const attention = projectAttention(project);
   const budget = project.projectBudgetAmount != null ? toNumber(project.projectBudgetAmount) : null;
   const budgetLeft =
     budget != null ? budget - project.livePaidUsd - project.liveOpenObligationsUsd : null;
@@ -43,13 +94,7 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
   const createdDate = createdAtIso ? formatAdminDate(createdAtIso.slice(0, 10)) : "-";
 
   return (
-    <article
-      className={`rounded-xl border p-3 transition sm:p-4 ${
-        archived
-          ? "border-zinc-800/60 bg-zinc-950/40 opacity-75"
-          : "border-zinc-700/50 bg-zinc-900/40 hover:border-zinc-600/60 hover:bg-zinc-900/55"
-      }`}
-    >
+    <article className={`rounded-xl border p-3 transition sm:p-4 ${projectCardTone(archived, attention)}`}>
       <div className="space-y-3">
         <div className="flex flex-wrap items-stretch justify-between gap-3">
           <div className="min-w-[16rem] flex-1">
@@ -60,6 +105,15 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
                 href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`}
               />
               <GameProjectStatusPill status={project.status} />
+              {attention ? (
+                <Link
+                  href={`/admin/projects/${project.id}?tab=settings`}
+                  title={attention.title}
+                  className={`rounded-md border px-2 py-0.5 text-xs font-semibold transition ${projectAttentionClass(attention.tone)}`}
+                >
+                  {attention.label}
+                </Link>
+              ) : null}
               {archived ? (
                 <span className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
                   Archived

@@ -70,10 +70,7 @@ export type ProjectWorkspaceProject = {
   targetDeadline: string | null;
   actualReleaseDate: string | null;
   projectLead: string | null;
-  priority: string;
   notes: string | null;
-  internalNotes: string | null;
-  lastUpdate: string | null;
   archivedAt: string | null;
 };
 
@@ -263,7 +260,6 @@ function OpsSummaryPanel({ project, overview }: { project: ProjectWorkspaceProje
       <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-emerald-300/80">Operations</p>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {field("Status", projectStatusLabel(project.status))}
-        {field("Priority", project.priority.charAt(0).toUpperCase() + project.priority.slice(1))}
         {field("Project lead", project.projectLead?.trim() || "—")}
         {field("Start date", project.startDate ? formatAdminDate(project.startDate) : "—")}
         {field("Target deadline", project.targetDeadline ? formatAdminDate(project.targetDeadline) : "—")}
@@ -271,12 +267,6 @@ function OpsSummaryPanel({ project, overview }: { project: ProjectWorkspaceProje
         {field("Funding source", project.fundingSourceName?.trim() || "—")}
         {field("Next due commitment", overview.nextDueDate ? formatAdminDate(overview.nextDueDate) : "None")}
       </div>
-      {project.lastUpdate?.trim() ? (
-        <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-2">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">Last update</p>
-          <p className="mt-1 text-sm text-zinc-300">{project.lastUpdate}</p>
-        </div>
-      ) : null}
       {project.notes?.trim() ? (
         <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-2">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">Project notes</p>
@@ -665,14 +655,6 @@ function NotesTabContent({ projectId, project, activity }: { projectId: string; 
         <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
           <ColumnHint helpKey="projectNotes">Project notes</ColumnHint>
           <textarea name="notes" rows={4} defaultValue={project.notes ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
-          <ColumnHint helpKey="internalNotes">Internal notes</ColumnHint>
-          <textarea name="internalNotes" rows={3} defaultValue={project.internalNotes ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
-          <ColumnHint helpKey="lastUpdate">Last update</ColumnHint>
-          <input name="lastUpdate" defaultValue={project.lastUpdate ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
         </label>
         <div className="sm:col-span-2">
           <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">{pending ? "Saving…" : "Save notes"}</button>

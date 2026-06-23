@@ -1,5 +1,5 @@
 import { ColumnHint } from "@/components/admin/ColumnHint";
-import { PROJECT_PRIORITIES, PROJECT_STATUSES } from "@/lib/ops/project-status";
+import { PROJECT_STATUSES } from "@/lib/ops/project-status";
 
 type ProjectOpsFieldsProps = {
   project?: {
@@ -8,10 +8,7 @@ type ProjectOpsFieldsProps = {
     targetDeadline?: string | null;
     actualReleaseDate?: string | null;
     projectLead?: string | null;
-    priority?: string | null;
     notes?: string | null;
-    internalNotes?: string | null;
-    lastUpdate?: string | null;
   };
   showNotes?: boolean;
 };
@@ -26,16 +23,6 @@ export function ProjectOpsFields({ project, showNotes = false }: ProjectOpsField
           {PROJECT_STATUSES.map((s) => (
             <option key={s} value={s}>
               {s}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-sm text-zinc-400">
-        <ColumnHint helpKey="priority">Priority</ColumnHint>
-        <select name="priority" defaultValue={project?.priority ?? "normal"} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100">
-          {PROJECT_PRIORITIES.map((p) => (
-            <option key={p} value={p}>
-              {p.charAt(0).toUpperCase() + p.slice(1)}
             </option>
           ))}
         </select>
@@ -61,14 +48,6 @@ export function ProjectOpsFields({ project, showNotes = false }: ProjectOpsField
           <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
             <ColumnHint helpKey="projectNotes">Project notes</ColumnHint>
             <textarea name="notes" rows={3} defaultValue={project?.notes ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
-            <ColumnHint helpKey="internalNotes">Internal notes</ColumnHint>
-            <textarea name="internalNotes" rows={2} defaultValue={project?.internalNotes ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-zinc-400 sm:col-span-2">
-            <ColumnHint helpKey="lastUpdate">Last update</ColumnHint>
-            <input name="lastUpdate" defaultValue={project?.lastUpdate ?? ""} placeholder="Latest status blurb" className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
           </label>
         </>
       ) : null}
