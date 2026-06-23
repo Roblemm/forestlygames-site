@@ -48,54 +48,52 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
           : "border-zinc-700/50 bg-zinc-900/40 hover:border-zinc-600/60 hover:bg-zinc-900/55"
       }`}
     >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-[16rem] flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <StudioBadge
-                slug={project.studioSlug}
-                name={project.studioName}
-                href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`}
-              />
-              {archived ? (
-                <span className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
-                  Archived
-                </span>
-              ) : null}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <h3 className="max-w-full text-base font-semibold leading-snug text-white">{project.name}</h3>
-              <GameProjectStatusPill status={project.status} />
-            </div>
+      <div className="grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(18rem,0.95fr)_minmax(28rem,1.65fr)] lg:items-start">
+        <div className="min-w-0 lg:row-span-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <StudioBadge
+              slug={project.studioSlug}
+              name={project.studioName}
+              href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`}
+            />
+            {archived ? (
+              <span className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
+                Archived
+              </span>
+            ) : null}
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="max-w-full text-base font-semibold leading-snug text-white">{project.name}</h3>
+            <GameProjectStatusPill status={project.status} />
+          </div>
+        </div>
 
-          <div className="flex flex-wrap gap-2 sm:justify-end">
-            <Link
-              href={`/admin/projects/${project.id}`}
-              className={`${actionButtonClass} border-emerald-700/55 bg-emerald-950/40 text-emerald-200 hover:border-emerald-500/70`}
-            >
-              {QUICK_ACTIONS.open}
-            </Link>
-            <Link
-              href={`/admin/projects/${project.id}?tab=payments`}
-              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
-            >
-              {QUICK_ACTIONS.recordPayment}
-            </Link>
-            <Link
-              href={`/admin/projects/${project.id}?tab=commitments&action=add`}
-              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
-            >
-              {QUICK_ACTIONS.addCost}
-            </Link>
-            <Link
-              href={`/admin/projects/${project.id}?tab=settings`}
-              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
-            >
-              {QUICK_ACTIONS.edit}
-            </Link>
-            {!archived && archiveAction ? archiveAction : null}
-          </div>
+        <div className="flex flex-wrap gap-2 lg:justify-end">
+          <Link
+            href={`/admin/projects/${project.id}`}
+            className={`${actionButtonClass} border-emerald-700/55 bg-emerald-950/40 text-emerald-200 hover:border-emerald-500/70`}
+          >
+            {QUICK_ACTIONS.open}
+          </Link>
+          <Link
+            href={`/admin/projects/${project.id}?tab=payments`}
+            className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
+          >
+            {QUICK_ACTIONS.recordPayment}
+          </Link>
+          <Link
+            href={`/admin/projects/${project.id}?tab=commitments&action=add`}
+            className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
+          >
+            {QUICK_ACTIONS.addCost}
+          </Link>
+          <Link
+            href={`/admin/projects/${project.id}?tab=settings`}
+            className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
+          >
+            {QUICK_ACTIONS.edit}
+          </Link>
+          {!archived && archiveAction ? archiveAction : null}
         </div>
 
         <dl className="grid gap-x-5 gap-y-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
