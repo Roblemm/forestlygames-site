@@ -1,6 +1,6 @@
 "use server";
 
-import { activityActor, parseMoney, parseProjectOpsFromForm, requireAuth, revalidateProjectPaths } from "@/lib/admin/action-utils";
+import { activityActor, isOverheadProjectName, parseMoney, parseProjectOpsFromForm, requireAuth, revalidateProjectPaths } from "@/lib/admin/action-utils";
 import { getDb } from "@/db";
 import { commitments, payments, projects, studios } from "@/db/schema";
 import { projectSnapshotForActivity, recordProjectActivity, summarizeProjectChanges } from "@/lib/ops/project-activity";
@@ -16,6 +16,7 @@ export async function createProjectAction(formData: FormData) {
   const budgetRaw = String(formData.get("projectBudgetAmount") ?? "").trim();
   const robuxRaw = String(formData.get("robuxBudgetAlloc") ?? "").trim();
   const ops = parseProjectOpsFromForm(formData);
+  const isOverhead = isOverheadProjectName(name);
 
   const db = getDb();
   const [created] = await db
@@ -27,6 +28,7 @@ export async function createProjectAction(formData: FormData) {
       status,
       projectBudgetAmount: budgetRaw.length > 0 ? parseMoney(budgetRaw) : null,
       robuxBudgetAlloc: robuxRaw.length > 0 ? parseMoney(robuxRaw) : null,
+      ...(isOverhead ? { isOverhead: true, countsAgainstStudioCap: false } : {}),
       ...ops,
     })
     .returning();
@@ -58,6 +60,7 @@ export async function updateProjectAction(projectId: string, formData: FormData)
   const budgetRaw = String(formData.get("projectBudgetAmount") ?? "").trim();
   const robuxRaw = String(formData.get("robuxBudgetAlloc") ?? "").trim();
   const ops = parseProjectOpsFromForm(formData);
+  const isOverhead = isOverheadProjectName(name);
 
   const db = getDb();
   const [before] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
@@ -75,6 +78,7 @@ export async function updateProjectAction(projectId: string, formData: FormData)
       status,
       projectBudgetAmount: budgetRaw.length > 0 ? parseMoney(budgetRaw) : null,
       robuxBudgetAlloc: robuxRaw.length > 0 ? parseMoney(robuxRaw) : null,
+      ...(isOverhead ? { isOverhead: true, countsAgainstStudioCap: false } : {}),
       ...ops,
       updatedAt: new Date(),
     })

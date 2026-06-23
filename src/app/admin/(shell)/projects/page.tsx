@@ -11,6 +11,7 @@ import { ProjectOpsFields } from "@/components/admin/ProjectOpsFields";
 import { GameProjectStatusPill, ProjectPill, projectRowToneClass, projectStatusSortKey } from "@/components/admin/ProjectPill";
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import { getCachedProjectsWithStudios, getCachedStudios } from "@/lib/admin/cached/projects";
+import { isOverheadProjectName } from "@/lib/admin/action-utils";
 import { toNumber } from "@/lib/budget/numbers";
 import { formatAdminDate } from "@/lib/format-admin";
 import { formatUsd } from "@/lib/format-money";
@@ -176,8 +177,8 @@ async function ProjectsPageContent({
   ]);
 
   const filtered = studioFilter ? projects.filter((p) => p.studioSlug.toLowerCase() === studioFilter) : projects;
-  const games = filtered.filter((p) => !p.isOverhead);
-  const overhead = filtered.filter((p) => p.isOverhead);
+  const games = filtered.filter((p) => !p.isOverhead && !isOverheadProjectName(p.name));
+  const overhead = filtered.filter((p) => p.isOverhead || isOverheadProjectName(p.name));
 
   const archiveToggleHref = (() => {
     const params = new URLSearchParams();

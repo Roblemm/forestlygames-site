@@ -31,6 +31,10 @@ export function parseMoney(raw: string): string {
   return n.toFixed(2);
 }
 
+export function isOverheadProjectName(name: string): boolean {
+  return name.trim().toLowerCase() === "overhead costs";
+}
+
 export function parseOptionalDate(raw: string): string | null {
   const v = raw.trim();
   return v.length > 0 ? v : null;
