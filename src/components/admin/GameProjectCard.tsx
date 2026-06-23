@@ -29,6 +29,9 @@ type GameProjectCardProps = {
   archiveAction?: ReactNode;
 };
 
+const actionButtonClass =
+  "inline-flex h-8 w-[6.75rem] items-center justify-center whitespace-nowrap rounded-md border px-2 text-center text-xs font-medium";
+
 export function GameProjectCard({ project, archiveAction }: GameProjectCardProps) {
   const archived = project.archivedAt != null;
   const budget = project.projectBudgetAmount != null ? toNumber(project.projectBudgetAmount) : null;
@@ -39,29 +42,59 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
 
   return (
     <article
-      className={`rounded-xl border p-4 transition ${
+      className={`rounded-xl border p-3 transition sm:p-4 ${
         archived
           ? "border-zinc-800/60 bg-zinc-950/40 opacity-75"
           : "border-zinc-700/50 bg-zinc-900/40 hover:border-zinc-600/60 hover:bg-zinc-900/55"
       }`}
     >
-      <div className="grid gap-4 xl:grid-cols-[minmax(18rem,1.15fr)_minmax(0,1.85fr)] xl:items-center 2xl:grid-cols-[minmax(20rem,1.15fr)_minmax(36rem,1.9fr)_auto]">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <StudioBadge
-              slug={project.studioSlug}
-              name={project.studioName}
-              href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`}
-            />
-            {archived ? (
-              <span className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
-                Archived
-              </span>
-            ) : null}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-[16rem] flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <StudioBadge
+                slug={project.studioSlug}
+                name={project.studioName}
+                href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`}
+              />
+              {archived ? (
+                <span className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
+                  Archived
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h3 className="max-w-full text-base font-semibold leading-snug text-white">{project.name}</h3>
+              <GameProjectStatusPill status={project.status} />
+            </div>
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="max-w-full text-base font-semibold leading-snug text-white">{project.name}</h3>
-            <GameProjectStatusPill status={project.status} />
+
+          <div className="flex flex-wrap gap-2 sm:justify-end">
+            <Link
+              href={`/admin/projects/${project.id}`}
+              className={`${actionButtonClass} border-emerald-700/55 bg-emerald-950/40 text-emerald-200 hover:border-emerald-500/70`}
+            >
+              {QUICK_ACTIONS.open}
+            </Link>
+            <Link
+              href={`/admin/projects/${project.id}?tab=payments`}
+              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
+            >
+              {QUICK_ACTIONS.recordPayment}
+            </Link>
+            <Link
+              href={`/admin/projects/${project.id}?tab=commitments&action=add`}
+              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
+            >
+              {QUICK_ACTIONS.addCost}
+            </Link>
+            <Link
+              href={`/admin/projects/${project.id}?tab=settings`}
+              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
+            >
+              {QUICK_ACTIONS.edit}
+            </Link>
+            {!archived && archiveAction ? archiveAction : null}
           </div>
         </div>
 
@@ -95,34 +128,6 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
             </div>
           ) : null}
         </dl>
-
-        <div className="flex flex-wrap gap-2 xl:col-span-2 2xl:col-span-1 2xl:justify-end">
-          <Link
-            href={`/admin/projects/${project.id}`}
-            className="inline-flex rounded-md border border-emerald-700/55 bg-emerald-950/40 px-2.5 py-1.5 text-xs font-medium text-emerald-200 hover:border-emerald-500/70"
-          >
-            {QUICK_ACTIONS.open}
-          </Link>
-          <Link
-            href={`/admin/projects/${project.id}?tab=payments`}
-            className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
-          >
-            {QUICK_ACTIONS.recordPayment}
-          </Link>
-          <Link
-            href={`/admin/projects/${project.id}?tab=commitments&action=add`}
-            className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
-          >
-            {QUICK_ACTIONS.addCost}
-          </Link>
-          <Link
-            href={`/admin/projects/${project.id}?tab=settings`}
-            className="inline-flex rounded-md border border-zinc-600 bg-zinc-900/80 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:border-zinc-500"
-          >
-            {QUICK_ACTIONS.edit}
-          </Link>
-          {!archived && archiveAction ? archiveAction : null}
-        </div>
       </div>
     </article>
   );
