@@ -72,9 +72,9 @@ function ProjectsList({
               <form action={archiveProjectAction.bind(null, p.id)} className="flex self-stretch">
                 <button
                   type="submit"
-                  className="inline-flex h-full min-h-12 w-[6.75rem] items-center justify-center rounded-md border border-zinc-700 bg-zinc-950/60 px-2 text-center text-[13px] font-semibold leading-tight text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                  className="inline-flex h-full min-h-12 w-[7.5rem] items-center justify-center rounded-md border border-zinc-700 bg-zinc-950/60 px-3 text-center text-sm font-semibold leading-none text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
                 >
-                  <span className="block max-w-[4.75rem] whitespace-normal text-center leading-tight">{QUICK_ACTIONS.archive}</span>
+                  <span className="block whitespace-normal text-center leading-tight">{QUICK_ACTIONS.archive}</span>
                 </button>
               </form>
             ) : undefined
