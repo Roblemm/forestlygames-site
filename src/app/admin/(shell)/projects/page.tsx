@@ -85,7 +85,7 @@ type ProjectListRow = Awaited<ReturnType<typeof getCachedProjectsWithStudios>>[n
 function projectCreatedTime(project: ProjectListRow): number {
   const createdAt = project.createdAt instanceof Date ? project.createdAt : new Date(project.createdAt);
   const time = createdAt.getTime();
-  return Number.isFinite(time) ? time : Number.MAX_SAFE_INTEGER;
+  return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
 }
 
 function formatProjectCreatedDate(project: ProjectListRow): string {
@@ -97,7 +97,7 @@ function compareProjectsByStatusAndCreated(a: ProjectListRow, b: ProjectListRow)
   const statusDiff = projectStatusSortKey(a.status) - projectStatusSortKey(b.status);
   if (statusDiff !== 0) return statusDiff;
 
-  const createdDiff = projectCreatedTime(a) - projectCreatedTime(b);
+  const createdDiff = projectCreatedTime(b) - projectCreatedTime(a);
   if (createdDiff !== 0) return createdDiff;
 
   return a.name.localeCompare(b.name);

@@ -45,7 +45,7 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
           : "border-zinc-700/50 bg-zinc-900/40 hover:border-zinc-600/60 hover:bg-zinc-900/55"
       }`}
     >
-      <div className="grid gap-4 lg:grid-cols-[minmax(13rem,1.35fr)_minmax(0,2fr)_auto] lg:items-center">
+      <div className="grid gap-4 xl:grid-cols-[minmax(14rem,1.1fr)_minmax(33rem,2fr)_auto] xl:items-center">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <StudioBadge
@@ -65,30 +65,30 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
           </div>
         </div>
 
-        <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-3 xl:grid-cols-6">
+        <dl className="grid gap-x-5 gap-y-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
           <div>
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Created</dt>
+            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Created</dt>
             <dd className="text-zinc-300">{createdDate}</dd>
           </div>
           <div>
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.deadline}</dt>
+            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.deadline}</dt>
             <dd className="text-zinc-300">{project.targetDeadline ? formatAdminDate(project.targetDeadline) : "-"}</dd>
           </div>
           <div>
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.lead}</dt>
+            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.lead}</dt>
             <dd className="text-zinc-300">{project.projectLead?.trim() || "-"}</dd>
           </div>
           <div>
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.paid}</dt>
+            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.paid}</dt>
             <dd className="tabular-nums text-zinc-200">{formatUsd(project.livePaidUsd)}</dd>
           </div>
           <div>
-            <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.stillOwe}</dt>
+            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.stillOwe}</dt>
             <dd className="tabular-nums text-amber-200/90">{formatUsd(project.liveOpenObligationsUsd)}</dd>
           </div>
           {budgetLeft != null ? (
             <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.budgetLeft}</dt>
+              <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.budgetLeft}</dt>
               <dd className={`tabular-nums ${budgetLeft < 0 ? "text-amber-400" : "text-emerald-300/90"}`}>
                 {formatUsd(budgetLeft)}
               </dd>
@@ -96,7 +96,7 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
           ) : null}
         </dl>
 
-        <div className="flex flex-wrap gap-2 lg:justify-end">
+        <div className="flex flex-wrap gap-2 xl:justify-end">
           <Link
             href={`/admin/projects/${project.id}`}
             className="inline-flex rounded-md border border-emerald-700/55 bg-emerald-950/40 px-2.5 py-1.5 text-xs font-medium text-emerald-200 hover:border-emerald-500/70"
