@@ -295,26 +295,10 @@ async function ProjectsPageContent({
         </p>
       ) : null}
 
-      <ProjectSortControls sortMode={sortMode} studioFilter={studioFilter} includeArchived={includeArchived} />
-
-      <ProjectsList projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
-
-      <OpsShowDetails summary="Show as table" className="mt-6">
-        <ProjectsTable projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
-      </OpsShowDetails>
-
-      {overhead.length > 0 ? (
-        <section className="mt-10">
-          <h3 className="mb-2 text-base font-semibold text-white">{SECTION_TITLES.internalCosts}</h3>
-          <p className="mb-3 text-sm text-zinc-500">Studio costs not tied to a specific game.</p>
-          <ProjectsList projects={overhead} emptyMessage="No internal cost buckets." sortMode={sortMode} />
-        </section>
-      ) : null}
-
-      <details id="new-game" className="group mt-10 rounded-xl border border-zinc-800 bg-zinc-950/30">
+      <details id="new-game" className="group mb-6 rounded-xl border border-zinc-800 bg-zinc-950/30">
         <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-zinc-300 marker:hidden [&::-webkit-details-marker]:hidden">
           <span className="text-zinc-500 group-open:hidden">+ </span>
-          <span className="hidden text-zinc-500 group-open:inline">− </span>
+          <span className="hidden text-zinc-500 group-open:inline">- </span>
           {QUICK_ACTIONS.addGame}
         </summary>
         <div className="border-t border-zinc-800 px-4 pb-4 pt-2">
@@ -352,6 +336,23 @@ async function ProjectsPageContent({
           </form>
         </div>
       </details>
+
+      <ProjectSortControls sortMode={sortMode} studioFilter={studioFilter} includeArchived={includeArchived} />
+
+      <ProjectsList projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
+
+      <OpsShowDetails summary="Show as table" className="mt-6">
+        <ProjectsTable projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
+      </OpsShowDetails>
+
+      {overhead.length > 0 ? (
+        <section className="mt-10">
+          <h3 className="mb-2 text-base font-semibold text-white">{SECTION_TITLES.internalCosts}</h3>
+          <p className="mb-3 text-sm text-zinc-500">Studio costs not tied to a specific game.</p>
+          <ProjectsList projects={overhead} emptyMessage="No internal cost buckets." sortMode={sortMode} />
+        </section>
+      ) : null}
+
     </>
   );
 }
