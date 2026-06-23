@@ -35,52 +35,73 @@ const actionButtonClass =
 
 const actionButtonLabelClass = "block whitespace-normal text-center leading-tight";
 
+type ProjectAttention = {
+  label: string;
+  tone: "overdue" | "missing-deadline" | "over-budget";
+  title: string;
+};
+
 function isOpenProjectStatus(status: string): boolean {
   const key = status.trim().toLowerCase();
   return key !== "released" && key !== "cancelled";
 }
 
-function projectAttention(project: GameProjectCardData): {
-  label: string;
-  tone: "overdue" | "missing-deadline";
-  title: string;
-} | null {
-  if (project.isOverhead || project.archivedAt != null || !isOpenProjectStatus(project.status)) return null;
+function projectAttention(project: GameProjectCardData): ProjectAttention[] {
+  if (project.isOverhead || project.archivedAt != null || !isOpenProjectStatus(project.status)) return [];
+  const budget = project.projectBudgetAmount != null ? toNumber(project.projectBudgetAmount) : null;
+  const budgetLeft =
+    budget != null ? budget - project.livePaidUsd - project.liveOpenObligationsUsd : null;
+  const attention: ProjectAttention[] = [];
+
+  if (budgetLeft != null && budgetLeft < -0.005) {
+    attention.push({
+      label: "Over budget",
+      tone: "over-budget",
+      title: `${formatUsd(Math.abs(budgetLeft))} over budget`,
+    });
+  }
 
   if (!project.targetDeadline) {
-    return {
+    attention.push({
       label: "Needs deadline",
       tone: "missing-deadline",
       title: "Add a target deadline for this game",
-    };
+    });
+    return attention;
   }
 
   const todayIso = new Date().toISOString().slice(0, 10);
   if (project.targetDeadline < todayIso) {
-    return {
+    attention.push({
       label: "Past due",
       tone: "overdue",
       title: `Deadline passed on ${formatAdminDate(project.targetDeadline)}`,
-    };
+    });
   }
 
-  return null;
+  return attention;
 }
 
-function projectCardTone(archived: boolean, attention: ReturnType<typeof projectAttention>): string {
+function projectCardTone(archived: boolean, attention: ProjectAttention[]): string {
   if (archived) return "border-zinc-800/60 bg-zinc-950/40 opacity-75";
-  if (attention?.tone === "overdue") {
+  if (attention.some((item) => item.tone === "overdue")) {
     return "border-rose-700/70 bg-rose-950/20 hover:border-rose-500/80 hover:bg-rose-950/30";
   }
-  if (attention?.tone === "missing-deadline") {
+  if (attention.some((item) => item.tone === "over-budget")) {
+    return "border-orange-700/70 bg-orange-950/20 hover:border-orange-500/80 hover:bg-orange-950/30";
+  }
+  if (attention.some((item) => item.tone === "missing-deadline")) {
     return "border-amber-700/65 bg-amber-950/15 hover:border-amber-500/75 hover:bg-amber-950/25";
   }
   return "border-zinc-700/50 bg-zinc-900/40 hover:border-zinc-600/60 hover:bg-zinc-900/55";
 }
 
-function projectAttentionClass(tone: "overdue" | "missing-deadline"): string {
+function projectAttentionClass(tone: ProjectAttention["tone"]): string {
   if (tone === "overdue") {
     return "border-rose-600/80 bg-rose-950/55 text-rose-100 hover:border-rose-400 hover:bg-rose-900/45";
+  }
+  if (tone === "over-budget") {
+    return "border-orange-600/80 bg-orange-950/55 text-orange-100 hover:border-orange-400 hover:bg-orange-900/40";
   }
   return "border-amber-600/80 bg-amber-950/45 text-amber-100 hover:border-amber-400 hover:bg-amber-900/35";
 }
@@ -106,15 +127,16 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
                 href={`/admin/projects?studio=${encodeURIComponent(project.studioSlug)}`}
               />
               <GameProjectStatusPill status={project.status} />
-              {attention ? (
+              {attention.map((item) => (
                 <Link
+                  key={item.tone}
                   href={`/admin/projects/${project.id}?tab=settings`}
-                  title={attention.title}
-                  className={`rounded-md border px-2 py-0.5 text-xs font-semibold transition ${projectAttentionClass(attention.tone)}`}
+                  title={item.title}
+                  className={`rounded-md border px-2 py-0.5 text-xs font-semibold transition ${projectAttentionClass(item.tone)}`}
                 >
-                  {attention.label}
+                  {item.label}
                 </Link>
-              ) : null}
+              ))}
               {archived ? (
                 <span className="rounded border border-zinc-600 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
                   Archived
