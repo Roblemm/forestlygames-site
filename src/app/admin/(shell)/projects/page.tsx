@@ -68,7 +68,7 @@ function ProjectsList({
               <form action={archiveProjectAction.bind(null, p.id)}>
                 <button
                   type="submit"
-                  className="inline-flex rounded-md border border-zinc-700 bg-zinc-950/60 px-2.5 py-1.5 text-xs font-medium text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                  className="inline-flex h-8 w-[6.75rem] items-center justify-center whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-950/60 px-2 text-center text-xs font-medium text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
                 >
                   {QUICK_ACTIONS.archive}
                 </button>
