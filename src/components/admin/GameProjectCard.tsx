@@ -30,9 +30,9 @@ type GameProjectCardProps = {
 };
 
 const actionButtonClass =
-  "inline-flex min-h-12 w-[6.75rem] self-stretch items-center justify-center rounded-md border px-2 text-center text-[13px] font-semibold leading-tight";
+  "inline-flex min-h-12 w-[7.5rem] self-stretch items-center justify-center rounded-md border px-3 text-center text-sm font-semibold leading-none";
 
-const actionButtonLabelClass = "block max-w-[4.75rem] whitespace-normal text-center leading-tight";
+const actionButtonLabelClass = "block whitespace-normal text-center leading-tight";
 
 export function GameProjectCard({ project, archiveAction }: GameProjectCardProps) {
   const archived = project.archivedAt != null;
