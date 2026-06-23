@@ -15,6 +15,7 @@ export type GameProjectCardData = {
   createdAt: Date | string;
   studioSlug: string;
   studioName: string;
+  isOverhead?: boolean;
   targetDeadline: string | null;
   projectLead: string | null;
   projectBudgetAmount: string | null;
@@ -44,7 +45,7 @@ function projectAttention(project: GameProjectCardData): {
   tone: "overdue" | "missing-deadline";
   title: string;
 } | null {
-  if (project.archivedAt != null || !isOpenProjectStatus(project.status)) return null;
+  if (project.isOverhead || project.archivedAt != null || !isOpenProjectStatus(project.status)) return null;
 
   if (!project.targetDeadline) {
     return {
