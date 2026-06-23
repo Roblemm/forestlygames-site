@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
-import { createCommitmentAction } from "@/app/admin/actions/commitments";
+import { createCommitmentAction, deleteCommitmentAction } from "@/app/admin/actions/commitments";
 import { deletePaymentAction } from "@/app/admin/actions/payments";
 import {
   archiveProjectAction,
@@ -443,6 +443,11 @@ function AddCommitmentModal({ projectId, onClose }: { projectId: string; onClose
               ))}
             </select>
           </label>
+          <label className="flex items-center gap-2 text-sm text-zinc-300 sm:col-span-2">
+            <input type="hidden" name="agreementNeedsReview" value="off" />
+            <input type="checkbox" name="agreementNeedsReview" defaultChecked className="rounded border-zinc-600" />
+            {FORM_LABELS.needsAgreement}
+          </label>
           <div className="sm:col-span-2 flex flex-wrap gap-2">
             <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">{pending ? "Adding…" : FORM_LABELS.addCommitment}</button>
           </div>
@@ -457,6 +462,9 @@ function CommitmentsTabContent({
   robuxToUsd,
   onPay,
   onEdit,
+  onDelete,
+  deletingCommitmentId,
+  deleteCommitmentError,
   onEditPayment,
   onDeletePayment,
   onAddCost,
@@ -465,6 +473,9 @@ function CommitmentsTabContent({
   robuxToUsd: number;
   onPay: (row: WorkspaceCommitmentRow) => void;
   onEdit: (row: WorkspaceCommitmentRow) => void;
+  onDelete: (row: WorkspaceCommitmentRow) => void;
+  deletingCommitmentId: string | null;
+  deleteCommitmentError: string | null;
   onEditPayment: (p: EditablePaymentRow) => void;
   onDeletePayment: (p: EditablePaymentRow) => void;
   onAddCost: () => void;
@@ -473,6 +484,9 @@ function CommitmentsTabContent({
 
   return (
     <div className="space-y-4">
+      {deleteCommitmentError ? (
+        <p className="rounded-lg border border-rose-900/50 bg-rose-950/25 px-3 py-2 text-sm text-rose-200">{deleteCommitmentError}</p>
+      ) : null}
       {sorted.length === 0 ? (
         <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 px-4 py-8 text-center">
           <p className="text-sm text-zinc-500">{EMPTY_STATES.noMoneyOwed}</p>
@@ -515,6 +529,14 @@ function CommitmentsTabContent({
                     className="rounded-lg border border-emerald-700/50 bg-emerald-950/40 px-3 py-1 text-sm font-medium text-emerald-300 hover:bg-emerald-900/50"
                   >
                     Edit
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingCommitmentId === c.id}
+                    onClick={() => onDelete({ commitment: c, payments: pays, paid })}
+                    className="rounded-lg border border-zinc-700 px-3 py-1 text-sm font-medium text-zinc-400 hover:border-rose-700/70 hover:text-rose-300 disabled:opacity-50"
+                  >
+                    {deletingCommitmentId === c.id ? "Deleting…" : "Delete"}
                   </button>
                   {st === "PLANNED" && !fullyCovered ? (
                     <span className="rounded-lg border border-zinc-700 px-3 py-1 text-xs text-zinc-500">Not ready to pay yet</span>
@@ -689,15 +711,24 @@ function SettingsTabContent({
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const archived = project.archivedAt != null;
 
-  const submit = async (formData: FormData) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
     setPending(true);
+    setSaveMessage(null);
+    setSaveError(null);
     try {
       await updateProjectAction(project.id, formData);
+      setSaveMessage("Saved");
       router.refresh();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Save failed");
     } finally {
       setPending(false);
     }
@@ -727,7 +758,7 @@ function SettingsTabContent({
 
   return (
     <div className="space-y-8">
-      <form action={submit} className="grid gap-4 rounded-xl border border-zinc-800 bg-zinc-950/40 p-5 sm:grid-cols-2">
+      <form onSubmit={submit} onInput={() => { setSaveMessage(null); setSaveError(null); }} className="grid gap-4 rounded-xl border border-zinc-800 bg-zinc-950/40 p-5 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm text-zinc-400">
           <ColumnHint helpKey="projectName">Name</ColumnHint>
           <input required name="name" defaultValue={project.name} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
@@ -766,8 +797,10 @@ function SettingsTabContent({
           <ColumnHint helpKey="robuxBudget">Robux budget</ColumnHint>
           <input name="robuxBudgetAlloc" defaultValue={project.robuxBudgetAlloc ?? ""} className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-zinc-100" />
         </label>
-        <div className="sm:col-span-2">
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
           <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">{pending ? "Saving…" : "Save project"}</button>
+          {saveMessage ? <span role="status" className="text-sm font-medium text-emerald-300">{saveMessage}</span> : null}
+          {saveError ? <span role="alert" className="text-sm font-medium text-rose-300">{saveError}</span> : null}
         </div>
       </form>
 
@@ -824,6 +857,8 @@ export function ProjectWorkspace({
   const [editingPayment, setEditingPayment] = useState<EditablePaymentRow | null>(null);
   const [deletingPayment, setDeletingPayment] = useState<EditablePaymentRow | null>(null);
   const [pendingDelPay, setPendingDelPay] = useState(false);
+  const [deletingCommitmentId, setDeletingCommitmentId] = useState<string | null>(null);
+  const [deleteCommitmentError, setDeleteCommitmentError] = useState<string | null>(null);
 
   useEffect(() => {
     if (searchParams.get("action") === "add" && activeTab === "commitments") {
@@ -888,6 +923,27 @@ export function ProjectWorkspace({
     }
   }, [deletingPayment, router]);
 
+  const handleDeleteCommitment = useCallback(
+    async (row: WorkspaceCommitmentRow) => {
+      const hasPayments = row.payments.length > 0;
+      const message = hasPayments
+        ? "This commitment has payment history, so it cannot be deleted until its payments are deleted. Try deleting the payments first, or cancel the commitment instead."
+        : "Delete this commitment? This cannot be undone.";
+      if (!window.confirm(message)) return;
+      setDeletingCommitmentId(row.commitment.id);
+      setDeleteCommitmentError(null);
+      try {
+        await deleteCommitmentAction(row.commitment.id);
+        router.refresh();
+      } catch (e) {
+        setDeleteCommitmentError(e instanceof Error ? e.message : "Delete failed");
+      } finally {
+        setDeletingCommitmentId(null);
+      }
+    },
+    [router],
+  );
+
   return (
     <div className="space-y-6">
       {isOverhead ? (
@@ -946,6 +1002,9 @@ export function ProjectWorkspace({
               robuxToUsd={robuxToUsd}
               onPay={setPayTarget}
               onEdit={setEditingCommitment}
+              onDelete={handleDeleteCommitment}
+              deletingCommitmentId={deletingCommitmentId}
+              deleteCommitmentError={deleteCommitmentError}
               onEditPayment={setEditingPayment}
               onDeletePayment={setDeletingPayment}
               onAddCost={() => {

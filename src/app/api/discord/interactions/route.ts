@@ -2252,7 +2252,7 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
       dueDate: due.length > 0 ? due : null,
       status: "APPROVED",
       publicCode,
-      agreementNeedsReview: false,
+      agreementNeedsReview: true,
     });
     return {
       embeds: [
@@ -2756,7 +2756,7 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
     dueDate: due.value,
     status: "APPROVED",
     publicCode,
-    agreementNeedsReview: false,
+    agreementNeedsReview: true,
     notes: notes.length > 0 ? notes : null,
   });
   revalidatePath("/admin");

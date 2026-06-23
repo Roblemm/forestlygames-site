@@ -147,12 +147,6 @@ export function CommitmentEditModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [requestClose]);
 
-  const recomputeDirty = useCallback(() => {
-    const form = formRef.current;
-    if (!form) return;
-    setDirty(formSignature(form, `b:${budgetLineOnly ? "1" : "0"}`) !== baselineRef.current);
-  }, [budgetLineOnly]);
-
   const handleFormChange = useCallback(() => {
     const form = formRef.current;
     if (!form) return;
@@ -303,6 +297,7 @@ export function CommitmentEditModal({
             )}
           </label>
           <label className="flex items-center gap-2 text-sm text-zinc-300">
+            <input type="hidden" name="agreementNeedsReview" value="off" />
             <input type="checkbox" name="agreementNeedsReview" defaultChecked={row.agreementNeedsReview} className="rounded border-zinc-600" />
             {FORM_LABELS.needsAgreement}
           </label>
