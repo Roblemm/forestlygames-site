@@ -30,7 +30,9 @@ type GameProjectCardProps = {
 };
 
 const actionButtonClass =
-  "inline-flex min-h-12 w-[6.75rem] self-stretch items-center justify-center whitespace-nowrap rounded-md border px-2 text-center text-xs font-medium";
+  "inline-flex min-h-12 w-[6.75rem] self-stretch items-center justify-center rounded-md border px-2 text-center text-[13px] font-semibold leading-tight";
+
+const actionButtonLabelClass = "block max-w-[4.75rem] whitespace-normal text-center leading-tight";
 
 export function GameProjectCard({ project, archiveAction }: GameProjectCardProps) {
   const archived = project.archivedAt != null;
@@ -72,25 +74,25 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
               href={`/admin/projects/${project.id}`}
               className={`${actionButtonClass} border-emerald-700/55 bg-emerald-950/40 text-emerald-200 hover:border-emerald-500/70`}
             >
-              {QUICK_ACTIONS.open}
+              <span className={actionButtonLabelClass}>{QUICK_ACTIONS.open}</span>
             </Link>
             <Link
               href={`/admin/projects/${project.id}?tab=payments`}
               className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
             >
-              {QUICK_ACTIONS.recordPayment}
+              <span className={actionButtonLabelClass}>{QUICK_ACTIONS.recordPayment}</span>
             </Link>
             <Link
               href={`/admin/projects/${project.id}?tab=commitments&action=add`}
               className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
             >
-              {QUICK_ACTIONS.addCost}
+              <span className={actionButtonLabelClass}>{QUICK_ACTIONS.addCost}</span>
             </Link>
             <Link
               href={`/admin/projects/${project.id}?tab=settings`}
               className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
             >
-              {QUICK_ACTIONS.edit}
+              <span className={actionButtonLabelClass}>{QUICK_ACTIONS.edit}</span>
             </Link>
             {!archived && archiveAction ? archiveAction : null}
           </div>

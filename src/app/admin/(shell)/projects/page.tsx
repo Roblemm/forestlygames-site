@@ -31,19 +31,23 @@ export const metadata = {
   title: "Games",
 };
 
-type PageProps = { searchParams?: Promise<{ studio?: string; includeArchived?: string }> };
+type ProjectSortMode = "created" | "deadline";
+
+type PageProps = { searchParams?: Promise<{ studio?: string; includeArchived?: string; sort?: string }> };
 
 function ProjectsList({
   projects,
   emptyMessage,
+  sortMode,
 }: {
   projects: Awaited<ReturnType<typeof getCachedProjectsWithStudios>>;
   emptyMessage: string;
+  sortMode: ProjectSortMode;
 }) {
   if (projects.length === 0) {
     return <p className="rounded-xl border border-zinc-800 bg-zinc-950/40 px-4 py-8 text-center text-sm text-zinc-500">{emptyMessage}</p>;
   }
-  const sorted = [...projects].sort(compareProjectsByStatusAndCreated);
+  const sorted = [...projects].sort((a, b) => compareProjectsByStatus(a, b, sortMode));
   return (
     <div className="space-y-3">
       {sorted.map((p) => (
@@ -68,9 +72,9 @@ function ProjectsList({
               <form action={archiveProjectAction.bind(null, p.id)} className="flex self-stretch">
                 <button
                   type="submit"
-                  className="inline-flex h-full min-h-12 w-[6.75rem] items-center justify-center whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-950/60 px-2 text-center text-xs font-medium text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                  className="inline-flex h-full min-h-12 w-[6.75rem] items-center justify-center rounded-md border border-zinc-700 bg-zinc-950/60 px-2 text-center text-[13px] font-semibold leading-tight text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
                 >
-                  {QUICK_ACTIONS.archive}
+                  <span className="block max-w-[4.75rem] whitespace-normal text-center leading-tight">{QUICK_ACTIONS.archive}</span>
                 </button>
               </form>
             ) : undefined
@@ -89,14 +93,30 @@ function projectCreatedTime(project: ProjectListRow): number {
   return Number.isFinite(time) ? time : Number.NEGATIVE_INFINITY;
 }
 
+function projectDeadlineTime(project: ProjectListRow): number {
+  if (!project.targetDeadline) return Number.POSITIVE_INFINITY;
+  const deadline = new Date(project.targetDeadline);
+  const time = deadline.getTime();
+  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
+}
+
 function formatProjectCreatedDate(project: ProjectListRow): string {
   const createdAt = project.createdAt instanceof Date ? project.createdAt : new Date(project.createdAt);
   return Number.isFinite(createdAt.getTime()) ? formatAdminDate(createdAt.toISOString().slice(0, 10)) : "-";
 }
 
-function compareProjectsByStatusAndCreated(a: ProjectListRow, b: ProjectListRow): number {
+function normalizeProjectSortMode(sort: string | undefined): ProjectSortMode {
+  return sort === "deadline" ? "deadline" : "created";
+}
+
+function compareProjectsByStatus(a: ProjectListRow, b: ProjectListRow, sortMode: ProjectSortMode): number {
   const statusDiff = projectStatusSortKey(a.status) - projectStatusSortKey(b.status);
   if (statusDiff !== 0) return statusDiff;
+
+  if (sortMode === "deadline") {
+    const deadlineDiff = projectDeadlineTime(a) - projectDeadlineTime(b);
+    if (deadlineDiff !== 0) return deadlineDiff;
+  }
 
   const createdDiff = projectCreatedTime(b) - projectCreatedTime(a);
   if (createdDiff !== 0) return createdDiff;
@@ -107,9 +127,11 @@ function compareProjectsByStatusAndCreated(a: ProjectListRow, b: ProjectListRow)
 function ProjectsTable({
   projects,
   emptyMessage,
+  sortMode,
 }: {
   projects: Awaited<ReturnType<typeof getCachedProjectsWithStudios>>;
   emptyMessage: string;
+  sortMode: ProjectSortMode;
 }) {
   if (projects.length === 0) {
     return <p className="text-sm text-zinc-500">{emptyMessage}</p>;
@@ -132,7 +154,7 @@ function ProjectsTable({
         </thead>
         <tbody className="divide-y divide-zinc-800/80">
           {[...projects]
-            .sort(compareProjectsByStatusAndCreated)
+            .sort((a, b) => compareProjectsByStatus(a, b, sortMode))
             .map((p) => {
               const budget = p.projectBudgetAmount != null ? toNumber(p.projectBudgetAmount) : null;
               const budgetLeft =
@@ -164,12 +186,71 @@ function ProjectsTable({
   );
 }
 
-async function ProjectsPageContent({
+function projectsHref({
   studioFilter,
   includeArchived,
+  sortMode,
 }: {
   studioFilter: string;
   includeArchived: boolean;
+  sortMode: ProjectSortMode;
+}): string {
+  const params = new URLSearchParams();
+  if (studioFilter) params.set("studio", studioFilter);
+  if (includeArchived) params.set("includeArchived", "1");
+  if (sortMode !== "created") params.set("sort", sortMode);
+  const q = params.toString();
+  return q ? `/admin/projects?${q}` : "/admin/projects";
+}
+
+function ProjectSortControls({
+  sortMode,
+  studioFilter,
+  includeArchived,
+}: {
+  sortMode: ProjectSortMode;
+  studioFilter: string;
+  includeArchived: boolean;
+}) {
+  const options: { mode: ProjectSortMode; label: string }[] = [
+    { mode: "created", label: "Recently added" },
+    { mode: "deadline", label: "Deadline" },
+  ];
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/35 px-3 py-2">
+      <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Sort games</span>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => {
+          const active = sortMode === option.mode;
+          return (
+            <Link
+              key={option.mode}
+              href={projectsHref({ studioFilter, includeArchived, sortMode: option.mode })}
+              aria-current={active ? "page" : undefined}
+              className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
+                active
+                  ? "border-emerald-600/70 bg-emerald-950/60 text-emerald-200"
+                  : "border-zinc-700 bg-zinc-950/60 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+              }`}
+            >
+              {option.label}
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+async function ProjectsPageContent({
+  studioFilter,
+  includeArchived,
+  sortMode,
+}: {
+  studioFilter: string;
+  includeArchived: boolean;
+  sortMode: ProjectSortMode;
 }) {
   const [projects, studios] = await Promise.all([
     getCachedProjectsWithStudios(includeArchived),
@@ -213,17 +294,19 @@ async function ProjectsPageContent({
         </p>
       ) : null}
 
-      <ProjectsList projects={games} emptyMessage={EMPTY_STATES.noGames} />
+      <ProjectSortControls sortMode={sortMode} studioFilter={studioFilter} includeArchived={includeArchived} />
+
+      <ProjectsList projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
 
       <OpsShowDetails summary="Show as table" className="mt-6">
-        <ProjectsTable projects={games} emptyMessage={EMPTY_STATES.noGames} />
+        <ProjectsTable projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
       </OpsShowDetails>
 
       {overhead.length > 0 ? (
         <section className="mt-10">
           <h3 className="mb-2 text-base font-semibold text-white">{SECTION_TITLES.internalCosts}</h3>
           <p className="mb-3 text-sm text-zinc-500">Studio costs not tied to a specific game.</p>
-          <ProjectsList projects={overhead} emptyMessage="No internal cost buckets." />
+          <ProjectsList projects={overhead} emptyMessage="No internal cost buckets." sortMode={sortMode} />
         </section>
       ) : null}
 
@@ -276,11 +359,12 @@ export default async function AdminProjectsPage({ searchParams }: PageProps) {
   const sp = (await searchParams) ?? {};
   const studioFilter = typeof sp.studio === "string" ? sp.studio.trim().toLowerCase() : "";
   const includeArchived = sp.includeArchived === "1";
+  const sortMode = normalizeProjectSortMode(typeof sp.sort === "string" ? sp.sort : undefined);
 
   return (
     <div className="space-y-10">
       <Suspense fallback={<AdminSectionSkeleton rows={10} />}>
-        <ProjectsPageContent studioFilter={studioFilter} includeArchived={includeArchived} />
+        <ProjectsPageContent studioFilter={studioFilter} includeArchived={includeArchived} sortMode={sortMode} />
       </Suspense>
     </div>
   );
