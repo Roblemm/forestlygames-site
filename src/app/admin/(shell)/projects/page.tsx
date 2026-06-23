@@ -32,7 +32,7 @@ export const metadata = {
 
 type PageProps = { searchParams?: Promise<{ studio?: string; includeArchived?: string }> };
 
-function ProjectsCardGrid({
+function ProjectsList({
   projects,
   emptyMessage,
 }: {
@@ -42,12 +42,9 @@ function ProjectsCardGrid({
   if (projects.length === 0) {
     return <p className="rounded-xl border border-zinc-800 bg-zinc-950/40 px-4 py-8 text-center text-sm text-zinc-500">{emptyMessage}</p>;
   }
-  const sorted = [...projects].sort((a, b) => {
-    const d = projectStatusSortKey(a.status) - projectStatusSortKey(b.status);
-    return d !== 0 ? d : a.name.localeCompare(b.name);
-  });
+  const sorted = [...projects].sort(compareProjectsByStatusAndCreated);
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="space-y-3">
       {sorted.map((p) => (
         <GameProjectCard
           key={p.id}
@@ -55,6 +52,7 @@ function ProjectsCardGrid({
             id: p.id,
             name: p.name,
             status: p.status,
+            createdAt: p.createdAt,
             studioSlug: p.studioSlug,
             studioName: p.studioName,
             targetDeadline: p.targetDeadline,
@@ -82,6 +80,29 @@ function ProjectsCardGrid({
   );
 }
 
+type ProjectListRow = Awaited<ReturnType<typeof getCachedProjectsWithStudios>>[number];
+
+function projectCreatedTime(project: ProjectListRow): number {
+  const createdAt = project.createdAt instanceof Date ? project.createdAt : new Date(project.createdAt);
+  const time = createdAt.getTime();
+  return Number.isFinite(time) ? time : Number.MAX_SAFE_INTEGER;
+}
+
+function formatProjectCreatedDate(project: ProjectListRow): string {
+  const createdAt = project.createdAt instanceof Date ? project.createdAt : new Date(project.createdAt);
+  return Number.isFinite(createdAt.getTime()) ? formatAdminDate(createdAt.toISOString().slice(0, 10)) : "-";
+}
+
+function compareProjectsByStatusAndCreated(a: ProjectListRow, b: ProjectListRow): number {
+  const statusDiff = projectStatusSortKey(a.status) - projectStatusSortKey(b.status);
+  if (statusDiff !== 0) return statusDiff;
+
+  const createdDiff = projectCreatedTime(a) - projectCreatedTime(b);
+  if (createdDiff !== 0) return createdDiff;
+
+  return a.name.localeCompare(b.name);
+}
+
 function ProjectsTable({
   projects,
   emptyMessage,
@@ -94,12 +115,13 @@ function ProjectsTable({
   }
   return (
     <div className="overflow-x-auto rounded-xl border border-zinc-700/50 bg-zinc-900/30">
-      <table className="min-w-[900px] text-left text-sm">
+      <table className="min-w-[980px] text-left text-sm">
         <thead className="border-b border-zinc-700/50 bg-zinc-900/80 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
           <tr>
             <th className="px-3 py-3">{COLUMN_LABELS.studio}</th>
             <th className="px-3 py-3">{COLUMN_LABELS.game}</th>
             <th className="px-3 py-3">{COLUMN_LABELS.status}</th>
+            <th className="px-3 py-3">Created</th>
             <th className="px-3 py-3">{COLUMN_LABELS.deadline}</th>
             <th className="px-3 py-3">{COLUMN_LABELS.lead}</th>
             <th className="px-3 py-3 text-right">{COLUMN_LABELS.paid}</th>
@@ -109,14 +131,12 @@ function ProjectsTable({
         </thead>
         <tbody className="divide-y divide-zinc-800/80">
           {[...projects]
-            .sort((a, b) => {
-              const d = projectStatusSortKey(a.status) - projectStatusSortKey(b.status);
-              return d !== 0 ? d : a.name.localeCompare(b.name);
-            })
+            .sort(compareProjectsByStatusAndCreated)
             .map((p) => {
               const budget = p.projectBudgetAmount != null ? toNumber(p.projectBudgetAmount) : null;
               const budgetLeft =
                 budget != null ? budget - p.livePaidUsd - p.liveOpenObligationsUsd : null;
+              const createdDate = formatProjectCreatedDate(p);
               return (
                 <tr key={p.id} className={`hover:bg-zinc-800/30 ${projectRowToneClass(p.status, p.archivedAt != null)}`}>
                   <td className="px-3 py-3">
@@ -126,6 +146,7 @@ function ProjectsTable({
                     <ProjectPill projectId={p.id} name={p.name} href={`/admin/projects/${p.id}`} />
                   </td>
                   <td className="px-3 py-3"><GameProjectStatusPill status={p.status} /></td>
+                  <td className="px-3 py-3 text-zinc-400">{createdDate}</td>
                   <td className="px-3 py-3 text-zinc-400">{p.targetDeadline ? formatAdminDate(p.targetDeadline) : "—"}</td>
                   <td className="px-3 py-3 text-zinc-400">{p.projectLead?.trim() || "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{formatUsd(p.livePaidUsd)}</td>
@@ -191,7 +212,7 @@ async function ProjectsPageContent({
         </p>
       ) : null}
 
-      <ProjectsCardGrid projects={games} emptyMessage={EMPTY_STATES.noGames} />
+      <ProjectsList projects={games} emptyMessage={EMPTY_STATES.noGames} />
 
       <OpsShowDetails summary="Show as table" className="mt-6">
         <ProjectsTable projects={games} emptyMessage={EMPTY_STATES.noGames} />
@@ -201,7 +222,7 @@ async function ProjectsPageContent({
         <section className="mt-10">
           <h3 className="mb-2 text-base font-semibold text-white">{SECTION_TITLES.internalCosts}</h3>
           <p className="mb-3 text-sm text-zinc-500">Studio costs not tied to a specific game.</p>
-          <ProjectsCardGrid projects={overhead} emptyMessage="No internal cost buckets." />
+          <ProjectsList projects={overhead} emptyMessage="No internal cost buckets." />
         </section>
       ) : null}
 
