@@ -30,7 +30,7 @@ type GameProjectCardProps = {
 };
 
 const actionButtonClass =
-  "inline-flex h-8 w-[6.75rem] items-center justify-center whitespace-nowrap rounded-md border px-2 text-center text-xs font-medium";
+  "inline-flex min-h-12 w-[6.75rem] self-stretch items-center justify-center whitespace-nowrap rounded-md border px-2 text-center text-xs font-medium";
 
 export function GameProjectCard({ project, archiveAction }: GameProjectCardProps) {
   const archived = project.archivedAt != null;
@@ -49,7 +49,7 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
       }`}
     >
       <div className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-stretch justify-between gap-3">
           <div className="min-w-[16rem] flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <StudioBadge
@@ -67,7 +67,7 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
             <h3 className="mt-2 max-w-full text-base font-semibold leading-snug text-white">{project.name}</h3>
           </div>
 
-          <div className="flex flex-wrap gap-2 sm:justify-end">
+          <div className="flex flex-wrap items-stretch gap-2 sm:justify-end">
             <Link
               href={`/admin/projects/${project.id}`}
               className={`${actionButtonClass} border-emerald-700/55 bg-emerald-950/40 text-emerald-200 hover:border-emerald-500/70`}
