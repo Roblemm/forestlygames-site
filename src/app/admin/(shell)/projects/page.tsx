@@ -60,6 +60,7 @@ function ProjectsList({
             createdAt: p.createdAt,
             studioSlug: p.studioSlug,
             studioName: p.studioName,
+            isOverhead: p.isOverhead || isOverheadProjectName(p.name),
             targetDeadline: p.targetDeadline,
             projectLead: p.projectLead,
             projectBudgetAmount: p.projectBudgetAmount,
