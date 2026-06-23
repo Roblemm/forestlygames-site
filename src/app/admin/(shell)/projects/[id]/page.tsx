@@ -60,10 +60,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
     targetDeadline: project.targetDeadline,
     actualReleaseDate: project.actualReleaseDate,
     projectLead: project.projectLead,
-    priority: project.priority,
     notes: project.notes,
-    internalNotes: project.internalNotes,
-    lastUpdate: project.lastUpdate,
     archivedAt: project.archivedAt ? toIsoTimestamp(project.archivedAt) : null,
   };
 

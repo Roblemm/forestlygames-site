@@ -2,7 +2,6 @@ import { revalidatePath } from "next/cache";
 
 import { revalidateAllAdminProjectData } from "@/lib/admin/cache";
 import { auth } from "@/auth";
-import { parseProjectPriority } from "@/lib/ops/project-status";
 
 export async function requireAuth() {
   const session = await auth();
@@ -41,16 +40,30 @@ export function parseOptionalDate(raw: string): string | null {
 }
 
 export function parseProjectOpsFromForm(formData: FormData) {
-  return {
+  const ops: {
+    startDate: string | null;
+    targetDeadline: string | null;
+    actualReleaseDate: string | null;
+    projectLead: string | null;
+    notes: string | null;
+    internalNotes?: string | null;
+    lastUpdate?: string | null;
+  } = {
     startDate: parseOptionalDate(String(formData.get("startDate") ?? "")),
     targetDeadline: parseOptionalDate(String(formData.get("targetDeadline") ?? "")),
     actualReleaseDate: parseOptionalDate(String(formData.get("actualReleaseDate") ?? "")),
     projectLead: String(formData.get("projectLead") ?? "").trim() || null,
-    priority: parseProjectPriority(String(formData.get("priority") ?? "normal")),
     notes: String(formData.get("notes") ?? "").trim() || null,
-    internalNotes: String(formData.get("internalNotes") ?? "").trim() || null,
-    lastUpdate: String(formData.get("lastUpdate") ?? "").trim() || null,
   };
+
+  if (formData.has("internalNotes")) {
+    ops.internalNotes = String(formData.get("internalNotes") ?? "").trim() || null;
+  }
+  if (formData.has("lastUpdate")) {
+    ops.lastUpdate = String(formData.get("lastUpdate") ?? "").trim() || null;
+  }
+
+  return ops;
 }
 
 export function revalidateProjectPaths(projectId?: string) {

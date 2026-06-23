@@ -122,8 +122,6 @@ export async function updateProjectAction(projectId: string, formData: FormData)
 export async function updateProjectNotesAction(projectId: string, formData: FormData) {
   const session = await requireAuth();
   const notes = String(formData.get("notes") ?? "").trim() || null;
-  const internalNotes = String(formData.get("internalNotes") ?? "").trim() || null;
-  const lastUpdate = String(formData.get("lastUpdate") ?? "").trim() || null;
 
   const db = getDb();
   const [before] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
@@ -131,7 +129,7 @@ export async function updateProjectNotesAction(projectId: string, formData: Form
 
   const [updated] = await db
     .update(projects)
-    .set({ notes, internalNotes, lastUpdate, updatedAt: new Date() })
+    .set({ notes, updatedAt: new Date() })
     .where(eq(projects.id, projectId))
     .returning();
 
