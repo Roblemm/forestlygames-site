@@ -9,6 +9,7 @@ export {
 
 export {
   createCommitmentAction,
+  deleteCommitmentAction,
   updateCommitmentAction,
   updateCommitmentStatusAction,
 } from "@/app/admin/actions/commitments";

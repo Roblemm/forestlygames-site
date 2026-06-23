@@ -17,6 +17,13 @@ import {
 import { recordProjectActivity } from "@/lib/ops/project-activity";
 import { eq, inArray, sql } from "drizzle-orm";
 
+function checkboxValue(formData: FormData, name: string, defaultValue: boolean): boolean {
+  const values = formData.getAll(name).map((value) => String(value));
+  if (values.includes("on")) return true;
+  if (values.includes("off")) return false;
+  return defaultValue;
+}
+
 export async function createCommitmentAction(projectId: string, formData: FormData) {
   const session = await requireAuth();
   const personLabel = String(formData.get("personLabel") ?? "").trim();
@@ -24,7 +31,7 @@ export async function createCommitmentAction(projectId: string, formData: FormDa
   const amount = parseMoney(String(formData.get("amount") ?? "0"));
   const dueRaw = String(formData.get("dueDate") ?? "").trim();
   const status = parseCommitmentStatus(String(formData.get("status") ?? "APPROVED"));
-  const needsReview = formData.get("agreementNeedsReview") === "on";
+  const needsReview = checkboxValue(formData, "agreementNeedsReview", true);
   const notes = String(formData.get("notes") ?? "").trim() || null;
   const publicCodeManual = String(formData.get("publicCode") ?? "").trim();
   const currency = String(formData.get("currency") ?? "USD").trim() || "USD";
@@ -86,7 +93,7 @@ export async function updateCommitmentAction(commitmentId: string, projectId: st
   const currency = String(formData.get("currency") ?? "USD").trim() || "USD";
   const dueRaw = String(formData.get("dueDate") ?? "").trim();
   const status = parseCommitmentStatus(String(formData.get("status") ?? "APPROVED"));
-  const needsReview = formData.get("agreementNeedsReview") === "on";
+  const needsReview = checkboxValue(formData, "agreementNeedsReview", false);
   const notes = String(formData.get("notes") ?? "").trim() || null;
 
   const db = getDb();
@@ -166,6 +173,43 @@ export async function updateCommitmentAction(commitmentId: string, projectId: st
 
   revalidateProjectPaths(projectId);
   revalidateProjectPaths(targetProjectId);
+  revalidatePath("/admin/commitments");
+  revalidatePath("/admin/payments");
+}
+
+export async function deleteCommitmentAction(commitmentId: string) {
+  const session = await requireAuth();
+  const db = getDb();
+  const [beforeRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
+  if (!beforeRow) throw new Error("Commitment not found");
+
+  const [{ paymentCount }] = await db
+    .select({ paymentCount: sql<number>`count(*)::int` })
+    .from(payments)
+    .where(eq(payments.commitmentId, commitmentId));
+
+  if ((Number(paymentCount) || 0) > 0) {
+    throw new Error("Cannot delete a commitment with payment history. Delete its payments first, or cancel the commitment instead.");
+  }
+
+  await db.delete(commitments).where(eq(commitments.id, commitmentId));
+
+  const [proj] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, beforeRow.projectId)).limit(1);
+  const actor = activityActor(session);
+  await recordProjectActivity({
+    projectId: beforeRow.projectId,
+    projectName: proj?.name,
+    eventType: "commitment_deleted",
+    summary: `Deleted commitment for ${beforeRow.personLabel}.`,
+    before: commitmentSnapshotForActivity(beforeRow as unknown as Record<string, unknown>),
+    targetType: "commitment",
+    targetId: commitmentId,
+    actorLabel: actor.actorLabel,
+    actorUserId: actor.actorUserId,
+  });
+
+  revalidateProjectPaths(beforeRow.projectId);
+  revalidatePath("/admin");
   revalidatePath("/admin/commitments");
   revalidatePath("/admin/payments");
 }

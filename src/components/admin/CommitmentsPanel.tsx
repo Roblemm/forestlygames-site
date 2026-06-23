@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 
+import { deleteCommitmentAction } from "@/app/admin/actions/commitments";
 import { ColumnHint } from "@/components/admin/ColumnHint";
 import { CommitmentEditModal, type CommitmentEditTarget } from "@/components/admin/CommitmentEditModal";
 import { CommitmentOverdueNotice } from "@/components/admin/CommitmentOverdueNotice";
@@ -102,8 +104,11 @@ export function CommitmentsPanel({
   robuxToUsd: number;
   accountNames: string[];
 }) {
+  const router = useRouter();
   const [editing, setEditing] = useState<CommitmentAdminListRow | null>(null);
   const [payTarget, setPayTarget] = useState<CommitmentAdminListRow | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [owedFilter, setOwedFilter] = useState<OwedFilter>("all");
   const [sortKey, setSortKey] = useState<SortKey>("openFirst");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
@@ -199,6 +204,27 @@ export function CommitmentsPanel({
     setSortDir((d) => (d === "asc" ? "desc" : "asc"));
   }, []);
 
+  const handleDelete = useCallback(
+    async (row: CommitmentAdminListRow) => {
+      const hasPayments = row.paymentCount > 0 || row.totalPaid > 0.005;
+      const message = hasPayments
+        ? "This commitment has payment history, so it cannot be deleted until its payments are deleted. Try deleting the payments first, or cancel the commitment instead."
+        : `Delete this commitment for ${row.personLabel}? This cannot be undone.`;
+      if (!window.confirm(message)) return;
+      setDeletingId(row.id);
+      setDeleteError(null);
+      try {
+        await deleteCommitmentAction(row.id);
+        router.refresh();
+      } catch (e) {
+        setDeleteError(e instanceof Error ? e.message : "Delete failed");
+      } finally {
+        setDeletingId(null);
+      }
+    },
+    [router],
+  );
+
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -247,6 +273,9 @@ export function CommitmentsPanel({
           <span className="text-xs text-zinc-600">Still owe on top; overdue rows are highlighted.</span>
         ) : null}
       </div>
+      {deleteError ? (
+        <p className="mb-3 rounded-lg border border-rose-900/50 bg-rose-950/25 px-3 py-2 text-sm text-rose-200">{deleteError}</p>
+      ) : null}
 
       <div className="overflow-x-auto rounded-xl border border-zinc-700/50 bg-zinc-900/30 shadow-inner shadow-black/20">
         <table className="w-full min-w-[1100px] table-fixed border-collapse text-left text-sm">
@@ -432,13 +461,23 @@ export function CommitmentsPanel({
                     </td>
                     <td className="align-top px-2 py-2.5 text-center text-zinc-500">{r.agreementNeedsReview ? "⚠" : "—"}</td>
                     <td className="align-top px-2 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setEditing(r)}
-                        className="cursor-pointer rounded-lg border border-emerald-700/50 bg-emerald-950/40 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-900/50"
-                      >
-                        {QUICK_ACTIONS.edit}
-                      </button>
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditing(r)}
+                          className="cursor-pointer rounded-lg border border-emerald-700/50 bg-emerald-950/40 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-900/50"
+                        >
+                          {QUICK_ACTIONS.edit}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === r.id}
+                          onClick={() => handleDelete(r)}
+                          className="cursor-pointer rounded-lg border border-zinc-700 px-2.5 py-1 text-xs font-medium text-zinc-400 hover:border-rose-700/70 hover:text-rose-300 disabled:opacity-50"
+                        >
+                          {deletingId === r.id ? "Deleting…" : "Delete"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
