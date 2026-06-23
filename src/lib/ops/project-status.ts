@@ -29,8 +29,8 @@ export function parseProjectPriority(raw: string): ProjectPriority {
 
 export function projectStatusSortKey(status: string): number {
   const u = status.trim().toLowerCase();
-  if (u === "active") return 0;
-  if (u === "planning") return 1;
+  if (u === "planning") return 0;
+  if (u === "active") return 1;
   if (u === "testing") return 2;
   if (u === "released") return 3;
   if (u === "paused") return 4;
