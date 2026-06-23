@@ -45,7 +45,7 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
           : "border-zinc-700/50 bg-zinc-900/40 hover:border-zinc-600/60 hover:bg-zinc-900/55"
       }`}
     >
-      <div className="grid gap-4 xl:grid-cols-[minmax(14rem,1.1fr)_minmax(33rem,2fr)_auto] xl:items-center">
+      <div className="grid gap-4 xl:grid-cols-[minmax(18rem,1.15fr)_minmax(0,1.85fr)] xl:items-center 2xl:grid-cols-[minmax(20rem,1.15fr)_minmax(36rem,1.9fr)_auto]">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <StudioBadge
@@ -59,8 +59,8 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
               </span>
             ) : null}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <h3 className="min-w-0 truncate text-base font-semibold text-white">{project.name}</h3>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="max-w-full text-base font-semibold leading-snug text-white">{project.name}</h3>
             <GameProjectStatusPill status={project.status} />
           </div>
         </div>
@@ -96,7 +96,7 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
           ) : null}
         </dl>
 
-        <div className="flex flex-wrap gap-2 xl:justify-end">
+        <div className="flex flex-wrap gap-2 xl:col-span-2 2xl:col-span-1 2xl:justify-end">
           <Link
             href={`/admin/projects/${project.id}`}
             className="inline-flex rounded-md border border-emerald-700/55 bg-emerald-950/40 px-2.5 py-1.5 text-xs font-medium text-emerald-200 hover:border-emerald-500/70"
