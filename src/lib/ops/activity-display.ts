@@ -2,28 +2,25 @@ import { formatAdminDate } from "@/lib/format-admin";
 import { formatUsd, moneyToNumber } from "@/lib/format-money";
 import type { AdminActivityLogRow } from "@/lib/ops/admin-activity";
 
-const TRACKED_PROJECT_FIELDS = [
-  "name",
-  "status",
-  "startDate",
-  "targetDeadline",
-  "actualReleaseDate",
-  "projectLead",
-  "priority",
-  "notes",
-  "internalNotes",
-  "lastUpdate",
-  "projectBudgetAmount",
-  "fundingSourceId",
-  "owningStudioId",
-] as const;
-
 export type ProjectChangeDisplayOpts = {
   beforeStudioName?: string | null;
   afterStudioName?: string | null;
 };
 
-type TrackedField = (typeof TRACKED_PROJECT_FIELDS)[number];
+type TrackedField =
+  | "name"
+  | "status"
+  | "startDate"
+  | "targetDeadline"
+  | "actualReleaseDate"
+  | "projectLead"
+  | "priority"
+  | "notes"
+  | "internalNotes"
+  | "lastUpdate"
+  | "projectBudgetAmount"
+  | "fundingSourceId"
+  | "owningStudioId";
 
 function fieldChanged(before: Record<string, unknown>, after: Record<string, unknown>, key: TrackedField): boolean {
   return JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null);

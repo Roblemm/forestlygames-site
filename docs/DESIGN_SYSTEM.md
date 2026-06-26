@@ -2,7 +2,7 @@
 
 ## Purpose of This Document
 
-Define the visual rules and theme direction for the ForestlyGames website so AI tools can make consistent design decisions without making the site feel rigid or overdesigned.
+Define the visual rules and theme direction for the ForestlyGames website so implementation stays consistent without making the site feel rigid or overdesigned.
 
 This is a **guided system**, not a strict enterprise token specification.
 
@@ -14,11 +14,10 @@ Use this document alongside:
 * UX Direction  
 * Motion Spec  
 * Architecture  
-* AI Rules
 
 ## Why This Matters
 
-Without a design system, AI often creates patchwork visuals:
+Without a design system, the site can drift into patchwork visuals:
 
 * inconsistent spacing  
 * mismatched button styles  
@@ -42,9 +41,9 @@ Keep the visual language consistent, while allowing controlled variation in stan
 
 ### What This Means Practically
 
-AI should not redesign the whole visual language per section.
+Do not redesign the whole visual language per section.
 
-AI may vary:
+It is acceptable to vary:
 
 * image treatment  
 * accent intensity  
@@ -185,13 +184,13 @@ Use these roles consistently:
 
 ### Typography Flexibility
 
-AI may test:
+It is acceptable to test:
 
 * different display sizes by section importance  
 * tighter or looser tracking in hero headlines  
 * stronger weight for impact sections
 
-AI should not:
+Do not:
 
 * invent inconsistent type hierarchy per section  
 * use too many text styles in one section  
@@ -215,13 +214,13 @@ Even when visuals vary, spacing should remain disciplined.
 
 ### Spacing Flexibility
 
-AI may vary spacing for:
+It is acceptable to vary spacing for:
 
 * hero sections (usually larger)  
 * compact utility bands (usually tighter)  
 * mobile adjustments
 
-AI should not:
+Do not:
 
 * use random spacing values section by section  
 * compress spacing just to fit more content  
@@ -293,13 +292,13 @@ Buttons should feel:
 
 ### Button Flexibility
 
-AI may vary:
+It is acceptable to vary:
 
 * fill vs outline emphasis by section  
 * accent use (green vs selective gold emphasis)  
 * subtle lighting treatment for hero CTA
 
-AI should not:
+Do not:
 
 * invent a totally new button style for each section  
 * overanimate button hovers with complex effects  
@@ -333,7 +332,7 @@ Cards should feel:
 
 ### Card Variants (Allowed)
 
-AI may create controlled variants, for example:
+It is acceptable to create controlled variants, for example:
 
 * image-heavy feature cards  
 * compact info cards  
@@ -414,7 +413,7 @@ Decorative motion should never visually overpower critical text or CTA elements.
 
 This design system is intentionally not fully hardcoded.
 
-AI is allowed to explore visual options within the established theme.
+Visual exploration is allowed within the established theme.
 
 ### Safe Areas for Creative Exploration
 
@@ -446,9 +445,9 @@ If a design change makes the site feel like one of these, pull it back:
 * over-corporate investor deck  
 * patchwork of unrelated section styles
 
-## AI Design Decision Filter
+## Design Decision Filter
 
-Before finalizing visual changes, AI should check:
+Before finalizing visual changes, check:
 
 1. Does this still feel like a dark, premium ForestlyGames experience?  
 2. Is green clearly the primary identity color?  

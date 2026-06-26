@@ -8,7 +8,6 @@ import {
   commitments,
   discordBotSettings,
   discordChannels,
-  discordMessageActivityDaily,
   discordRoles,
   discordSyncState,
   discordUsers,
@@ -59,7 +58,7 @@ import {
 } from "@/lib/discord/visuals";
 import { sendPublicBotMessage } from "@/lib/discord/public-bot-log";
 import { formatUsd } from "@/lib/format-money";
-import { and, desc, eq, gte, ilike, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, notInArray, or } from "drizzle-orm";
 
 export const runtime = "nodejs";
 
@@ -2729,9 +2728,13 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
     if (chunks.length === 1) {
       return { content: chunks[0] };
     }
+    const embedChunks = chunks.slice(1, 10);
+    if (chunks.length > 10 && embedChunks.length > 0) {
+      embedChunks[embedChunks.length - 1] += `\n\n...truncated ${chunks.length - 10} more chunk(s).`;
+    }
     return {
       content: chunks[0],
-      embeds: chunks.slice(1).map((chunk) => ({ description: chunk, color: COLOR_FOREST })),
+      embeds: embedChunks.map((chunk) => ({ description: chunk, color: COLOR_FOREST })),
     };
   }
 

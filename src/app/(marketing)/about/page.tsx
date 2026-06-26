@@ -203,7 +203,7 @@ export default function AboutPage() {
               Work With Us
             </p>
             <h2 className="mt-4 font-display text-[clamp(1.6rem,4.5vw,3rem)] leading-[0.94] tracking-[-0.01em] text-mist-50">
-              Who we're looking for.
+              Who we&apos;re looking for.
             </h2>
             <p className="mx-auto mt-3 max-w-2xl text-base leading-relaxed text-mist-100/72 sm:text-lg">
               We work with people who care about quality and want to ship
@@ -257,7 +257,7 @@ export default function AboutPage() {
             </span>
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-mist-100/72 sm:text-lg">
-            Whether you want to develop, collaborate, or invest, we'd love to
+            Whether you want to develop, collaborate, or invest, we&apos;d love to
             hear from you.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">

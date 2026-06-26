@@ -38,6 +38,10 @@ type Phase =
   | "wiping-all"
   | "pause-after-wipe";
 
+function prefersReducedMotionNow(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function TypewriterHeadline({
   sequences,
   className,
@@ -49,13 +53,18 @@ export function TypewriterHeadline({
   wipeSpeed = 25,
   ...rest
 }: TypewriterHeadlineProps) {
+  const initialReducedMotion = prefersReducedMotionNow();
   const [seqIdx, setSeqIdx] = useState(0);
   const [phraseIdx, setPhraseIdx] = useState(0);
   const [phase, setPhase] = useState<Phase>("typing-phrase");
-  const [prefixVisible, setPrefixVisible] = useState(0);
-  const [phraseVisible, setPhraseVisible] = useState(0);
+  const [prefixVisible, setPrefixVisible] = useState(() =>
+    initialReducedMotion ? `${sequences[0]?.prefix ?? ""} `.length : 0,
+  );
+  const [phraseVisible, setPhraseVisible] = useState(() =>
+    initialReducedMotion ? sequences[0]?.phrases[0]?.text.length ?? 0 : 0,
+  );
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reducedMotion = useRef(false);
+  const reducedMotion = useRef(initialReducedMotion);
 
   const seq = sequences[seqIdx];
   const phrase = seq.phrases[phraseIdx];
@@ -64,11 +73,16 @@ export function TypewriterHeadline({
   const isLastPhrase = phraseIdx === seq.phrases.length - 1;
 
   useEffect(() => {
-    reducedMotion.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion.current) {
-      setPrefixVisible(fullPrefix.length);
-      setPhraseVisible(phrase.text.length);
-    }
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePreference = () => {
+      reducedMotion.current = mq.matches;
+      if (mq.matches) {
+        setPrefixVisible(fullPrefix.length);
+        setPhraseVisible(phrase.text.length);
+      }
+    };
+    mq.addEventListener("change", updatePreference);
+    return () => mq.removeEventListener("change", updatePreference);
   }, [fullPrefix.length, phrase.text.length]);
 
   useEffect(() => {

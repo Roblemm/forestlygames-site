@@ -45,13 +45,6 @@ function formatPercent(ratio: number | undefined): string {
   return `${(ratio * 100).toFixed(1)}%`;
 }
 
-function formatDuration(seconds: number | undefined): string {
-  if (seconds == null || !Number.isFinite(seconds)) return "";
-  const m = Math.floor(seconds / 60);
-  const s = Math.round(seconds % 60);
-  return `${m}m ${s}s`;
-}
-
 function gamesToCsv(games: RotrendsGame[]): string {
   const headers = [
     "rank",

@@ -2,7 +2,7 @@
 
 ## Purpose of This Document
 
-Define how the ForestlyGames website codebase is organized so AI tools can make changes without creating a messy structure.
+Define how the ForestlyGames website codebase is organized so changes can be made without creating a messy structure.
 
 This document establishes:
 
@@ -13,18 +13,18 @@ This document establishes:
 - data organization rules
 - animation ownership rules
 - naming conventions
-- implementation boundaries for AI edits
+- implementation boundaries
 
 Use this document alongside:
 
 - Project Brief
 - UX Direction
 - Motion Spec
-- AI Rules
+- Contributing guide
 
 ## Why This Matters
 
-Without architecture rules, AI tools often:
+Without architecture rules, the codebase can:
 
 - mix content, layout, and motion logic in one file
 - make too many components client-side
@@ -63,7 +63,7 @@ Keep game data, stats, and copy separate from UI and motion logic.
 
 ### 5) Reuse Beats Reinventing
 
-AI should extend approved primitives and patterns before creating new variants.
+Extend approved primitives and patterns before creating new variants.
 
 ## High-Level App Structure
 
@@ -396,7 +396,7 @@ Examples:
 
 ### Why This Matters
 
-- AI can redesign layout without accidentally rewriting content
+- layouts can be redesigned without accidentally rewriting content
 - easier to reuse content across pages
 - easier to maintain and update
 - cleaner component props and types
@@ -454,7 +454,7 @@ Do not move component-specific styling there unless there is a strong reason.
 
 ## Naming Conventions
 
-Consistency matters a lot for AI-assisted development.
+Consistency matters a lot for ongoing iteration.
 
 ### Files and Components
 
@@ -487,9 +487,9 @@ Prefer explicit arrays and objects:
 - `studioStats`
 - `primaryNavItems`
 
-## AI Editing Boundaries (Architecture-Specific)
+## Editing Boundaries
 
-When AI makes changes, it should follow these rules:
+When making changes, follow these rules:
 
 ### Allowed
 
@@ -516,7 +516,7 @@ When AI makes changes, it should follow these rules:
 
 ## Implementation Sequence (Recommended)
 
-Build in this order to reduce chaos and help AI stay consistent:
+Build in this order to reduce chaos and keep work consistent:
 
 1. App shell and routing scaffold (`app/`, layout, page files)
 2. Global layout components (`Navbar`, `Footer`, `PageShell`)
@@ -528,7 +528,7 @@ Build in this order to reduce chaos and help AI stay consistent:
 8. Mobile motion adjustments and cleanup
 9. Performance polish and scene refinements
 
-## Architecture Review Checklist (Before Accepting AI Changes)
+## Architecture Review Checklist
 
 1. Did the change follow the folder responsibilities?
 2. Did it keep pages and routes free of heavy motion logic?
@@ -543,7 +543,7 @@ If multiple answers are no, revise before merging.
 
 ## Summary
 
-The ForestlyGames architecture should support a premium, motion-forward marketing site while staying clean enough for heavy AI-assisted iteration.
+The ForestlyGames architecture should support a premium, motion-forward marketing site while staying clean enough for steady iteration.
 
 The key idea is simple:
 

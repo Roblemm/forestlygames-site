@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import Image from "next/image";
 
 export type MediaItem = { src: string; alt: string; kind?: "image" | "video" };
 
@@ -65,13 +66,19 @@ export function ImageLightbox({
           onClick={(e) => e.stopPropagation()}
         />
       ) : (
-        <img
-          src={image.src}
-          alt={image.alt}
-          className="max-h-[90vh] max-w-full object-contain"
+        <div
+          className="relative h-[90vh] w-[calc(100vw-2rem)] max-w-[1200px]"
           onClick={(e) => e.stopPropagation()}
-          draggable={false}
-        />
+        >
+          <Image
+            src={image.src}
+            alt={image.alt}
+            fill
+            sizes="100vw"
+            className="object-contain"
+            draggable={false}
+          />
+        </div>
       )}
     </div>
   ) : null;

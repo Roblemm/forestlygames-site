@@ -2,7 +2,7 @@
 
 ## Purpose of This Document
 
-Define how motion should work across the ForestlyGames website so AI tools do not overanimate the wrong things, underanimate the important things, or create inconsistent motion behavior.
+Define how motion should work across the ForestlyGames website so motion stays intentional, performant, and consistent across the site.
 
 This document defines motion priorities, section-level motion behavior, implementation rules, mobile adjustments, and performance guardrails.
 
@@ -11,11 +11,11 @@ Use this document alongside:
 - Project Brief
 - UX Direction
 - Architecture
-- AI Rules
+- Contributing guide
 
 ## Why This Matters
 
-Without a motion spec, AI usually does one or more of the following:
+Without a motion spec, implementations often drift in one or more of these ways:
 
 - adds too many random entrance animations
 - over-focuses on hover effects instead of scroll choreography
@@ -103,7 +103,7 @@ If an effect hurts smoothness or readability, simplify or remove it.
 
 ## Section Motion Map (Homepage)
 
-This is the baseline motion plan for the homepage. AI should not invent different motion intensity levels without approval.
+This is the baseline motion plan for the homepage. Do not invent different motion intensity levels without approval.
 
 ## 1) Hero Section
 
@@ -416,9 +416,9 @@ Motion should not reduce usability.
 
 If motion competes with understanding the content, reduce the motion.
 
-## Implementation Intent for AI Tools
+## Implementation Intent
 
-AI should treat motion as an authored system, not decorative add-ons.
+Treat motion as an authored system, not decorative add-ons.
 
 When implementing motion:
 
@@ -428,7 +428,7 @@ When implementing motion:
 - Keep motion patterns consistent with this spec
 - Prefer fewer high-quality effects over many low-quality effects
 
-## Motion Review Checklist (Before Accepting AI Changes)
+## Motion Review Checklist
 
 Use this checklist to review motion work:
 
