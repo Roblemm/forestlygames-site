@@ -26,7 +26,7 @@ import {
 } from "../src/db/schema";
 import { recordBotAuditAndLog } from "../src/lib/discord/public-bot-log";
 import { hasAnyProjectDiscordLinks, runBasicOpsRiskDetectors } from "../src/lib/discord/ops-detectors";
-import { extractAndStore, type MessageInput } from "../src/lib/discord/ai-extractor";
+import { extractAndStore, extractChannelMessages, generateOpsSummary, type ChannelExtractionInput, type MessageInput } from "../src/lib/discord/ai-extractor";
 import { joinAllThreads } from "../src/lib/discord/thread-manager";
 
 loadEnvForCli();
@@ -352,16 +352,131 @@ async function catchUpMessages(guild: Guild): Promise<number> {
   return total;
 }
 
+async function scanAllChannelsForSummary(guild: Guild): Promise<void> {
+  const cutoff = Date.now() - Math.max(catchupDays, 1) * 24 * 60 * 60 * 1000;
+
+  // Fetch all text channels (non-archived) from the DB (synced earlier in startup)
+  const dbChannels = await db
+    .select({ id: discordChannels.id, name: discordChannels.name, parentName: discordChannels.parentName, channelType: discordChannels.channelType })
+    .from(discordChannels)
+    .where(and(eq(discordChannels.guildId, guild.id), sql`${discordChannels.isArchived} = false`));
+
+  const textTypes = new Set(["GuildText", "GuildPublicThread", "GuildPrivateThread", "GuildAnnouncement", "GuildForum"]);
+  const scanable = dbChannels.filter((c) => textTypes.has(c.channelType));
+
+  console.log(`[discord worker] ops-summary scan: ${scanable.length} channels to process`);
+
+  const channelExtractions: ChannelExtractionInput[] = [];
+  const CONCURRENCY = 3;
+
+  for (let i = 0; i < scanable.length; i += CONCURRENCY) {
+    const batch = scanable.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (dbCh) => {
+        try {
+          const channel = await guild.channels.fetch(dbCh.id).catch(() => null);
+          if (!channel?.isTextBased() || channel.isDMBased()) return;
+
+          // Check for stored snowflake for incremental scanning
+          const [syncRow] = await db
+            .select({ lastDiscordSnowflake: discordSyncState.lastDiscordSnowflake })
+            .from(discordSyncState)
+            .where(eq(discordSyncState.key, `summary:channel:${dbCh.id}`))
+            .limit(1);
+
+          const storedSnowflake = syncRow?.lastDiscordSnowflake ?? null;
+          const aiBuffer: MessageInput[] = [];
+          let newestSnowflake: string | null = storedSnowflake;
+
+          if (storedSnowflake) {
+            let after = storedSnowflake;
+            while (aiBuffer.length < catchupMessageLimit) {
+              const batch2 = await channel.messages.fetch({ limit: Math.min(100, catchupMessageLimit - aiBuffer.length), after });
+              if (batch2.size === 0) break;
+              for (const msg of batch2.values()) {
+                if (msg.author.bot || !msg.content?.trim()) continue;
+                aiBuffer.push({ author: msg.author.username, content: msg.content, timestamp: new Date(msg.createdTimestamp).toISOString() });
+                if (!newestSnowflake || BigInt(msg.id) > BigInt(newestSnowflake)) newestSnowflake = msg.id;
+              }
+              after = batch2.last()?.id ?? after;
+              if (batch2.size < 100) break;
+            }
+          } else {
+            let before: string | undefined;
+            while (aiBuffer.length < catchupMessageLimit) {
+              const batch2 = await channel.messages.fetch({ limit: Math.min(100, catchupMessageLimit - aiBuffer.length), before });
+              if (batch2.size === 0) break;
+              let hitCutoff = false;
+              for (const msg of batch2.values()) {
+                if (msg.createdTimestamp < cutoff) { hitCutoff = true; continue; }
+                if (msg.author.bot || !msg.content?.trim()) continue;
+                aiBuffer.push({ author: msg.author.username, content: msg.content, timestamp: new Date(msg.createdTimestamp).toISOString() });
+                if (!newestSnowflake || BigInt(msg.id) > BigInt(newestSnowflake)) newestSnowflake = msg.id;
+              }
+              const oldest = batch2.last();
+              before = oldest?.id;
+              if (!oldest || oldest.createdTimestamp < cutoff || hitCutoff || batch2.size < 100) break;
+            }
+            aiBuffer.reverse();
+          }
+
+          if (aiBuffer.length === 0) return;
+
+          // Update snowflake so next run is incremental
+          await upsertSyncState({
+            key: `summary:channel:${dbCh.id}`,
+            guildId: guild.id,
+            scope: "summary_channel",
+            channelId: dbCh.id,
+            lastDiscordSnowflake: newestSnowflake,
+            metadata: { scanned: aiBuffer.length },
+          });
+
+          const extraction = await extractChannelMessages(aiBuffer, dbCh.name, dbCh.parentName ?? dbCh.name);
+          if (!extraction) return;
+
+          const hasData =
+            (extraction.decisions?.length ?? 0) +
+            (extraction.action_items?.length ?? 0) +
+            (extraction.blockers?.length ?? 0) +
+            (extraction.budget_mentions?.length ?? 0) +
+            (extraction.hiring_needs?.length ?? 0) > 0;
+
+          if (hasData) {
+            channelExtractions.push({ channelName: dbCh.name, parentName: dbCh.parentName, extraction, messageCount: aiBuffer.length });
+            console.log(`[discord worker] ops-summary: extracted data from #${dbCh.name} (${aiBuffer.length} msgs)`);
+          }
+        } catch (err) {
+          console.error(`[discord worker] ops-summary scan error for ${dbCh.id}:`, err);
+        }
+      }),
+    );
+  }
+
+  console.log(`[discord worker] ops-summary: generating narrative from ${channelExtractions.length} channels with data`);
+  const narrative = await generateOpsSummary(channelExtractions);
+
+  await upsertSyncState({
+    key: `guild:${guild.id}:ops_summary`,
+    guildId: guild.id,
+    scope: "ops_summary",
+    metadata: { generatedAt: new Date().toISOString(), channelsScanned: scanable.length, channelsWithData: channelExtractions.length, narrative },
+  });
+
+  console.log(`[discord worker] ops-summary stored (${channelExtractions.length} channels with data, ${scanable.length} total scanned)`);
+}
+
 async function runStartupCatchup(guild: Guild): Promise<CatchupSummary> {
   const warnings: string[] = [];
   const hasLinks = await hasAnyProjectDiscordLinks();
   if (!hasLinks) warnings.push("No project Discord links configured; message catch-up and detectors are scaffolded only.");
 
   const structure = await syncGuildStructure(guild);
-  const memberSummary = await syncMembers(guild);
-  const threads = await joinAllThreads(guild);
+  const [memberSummary, threads] = await Promise.all([syncMembers(guild), joinAllThreads(guild)]);
   const messages = hasLinks ? await catchUpMessages(guild) : 0;
   const risks = await runBasicOpsRiskDetectors({ activityLookbackDays: catchupDays });
+  // Generate ops summary in background after structure is synced (channels in DB)
+  scanAllChannelsForSummary(guild).catch((e) => console.error("[discord worker] ops-summary generation failed", e));
 
   const summary: CatchupSummary = {
     roles: structure.roles,
