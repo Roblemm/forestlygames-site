@@ -8,6 +8,7 @@ import {
   commitments,
   discordBotSettings,
   discordChannels,
+  discordMessageActivityDaily,
   discordRoles,
   discordSyncState,
   discordUsers,
@@ -58,7 +59,7 @@ import {
 } from "@/lib/discord/visuals";
 import { sendPublicBotMessage } from "@/lib/discord/public-bot-log";
 import { formatUsd } from "@/lib/format-money";
-import { and, desc, eq, gte, ilike, or } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, notInArray, or, sql } from "drizzle-orm";
 
 export const runtime = "nodejs";
 
@@ -2214,6 +2215,76 @@ async function renderView(viewId: string, ctx: ViewCtx): Promise<DiscordPayload>
   return panelView(ctx);
 }
 
+/* ---------- autosync helpers ---------- */
+
+type AutosyncMatch = {
+  projectId: string;
+  projectName: string;
+  channelId: string | null;
+  channelName: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  score: number;
+  status: "pending" | "confirmed" | "skipped";
+};
+
+function channelMatchScore(projectName: string, channelName: string, categoryName: string | null): number {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, " ").trim().split(/\s+/).filter((w) => w.length > 1);
+  const pWords = norm(projectName);
+  const cWords = norm(channelName);
+  const catWords = categoryName ? norm(categoryName) : [];
+  const pStr = pWords.join("");
+  const cStr = cWords.join("");
+  const catStr = catWords.join("");
+  if (cStr === pStr || catStr === pStr) return 10;
+  if (cStr.includes(pStr) || catStr.includes(pStr)) return 7;
+  let score = 0;
+  for (const w of pWords) {
+    if (cWords.includes(w)) score += 3;
+    else if (catWords.includes(w)) score += 2;
+    else if (w.length > 3 && [...cWords, ...catWords].some((cw) => cw.startsWith(w) || w.startsWith(cw))) score += 1;
+  }
+  return score;
+}
+
+function buildAutosyncEmbed(ctx: ViewCtx, matches: AutosyncMatch[], index: number, sessionKey: string): DiscordPayload {
+  if (index >= matches.length) {
+    const confirmed = matches.filter((m) => m.status === "confirmed").length;
+    const skipped = matches.filter((m) => m.status === "skipped").length;
+    return {
+      embeds: [makeEmbed(ctx, {
+        title: "✅  Autosync complete",
+        description: `${confirmed} link${confirmed === 1 ? "" : "s"} created · ${skipped} skipped. Restart the worker to scan the newly linked channels.`,
+        color: confirmed > 0 ? COLOR_CANOPY : COLOR_GOLD,
+      })],
+    };
+  }
+  const match = matches[index];
+  const remaining = matches.length - index;
+  const confidence = match.score >= 7 ? "High" : match.score >= 3 ? "Medium" : "Low";
+  const confColor = match.score >= 7 ? COLOR_CANOPY : match.score >= 3 ? COLOR_GOLD : COLOR_DANGER;
+  const hasMapping = !!(match.channelId || match.categoryId);
+  return {
+    embeds: [makeEmbed(ctx, {
+      title: `🔗  Autosync · ${index + 1} of ${matches.length}`,
+      description: `Link **${match.projectName}** to Discord?`,
+      color: confColor,
+      fields: [
+        { name: "Channel", value: match.channelId ? `<#${match.channelId}>` : "_No match_", inline: true },
+        { name: "Category", value: match.categoryName ?? "_None_", inline: true },
+        { name: "Confidence", value: confidence, inline: true },
+        ...(remaining > 1 ? [{ name: "Remaining", value: `${remaining - 1} after this`, inline: true }] : []),
+      ],
+      ...thumbnail(ctx, ASSET_FOREST_MARK),
+    })],
+    components: [row(
+      ...(hasMapping ? [button({ id: `autosync:c:${sessionKey}`, label: "Confirm", style: BTN_SUCCESS, emoji: "✅" })] : []),
+      button({ id: `autosync:s:${sessionKey}`, label: "Skip", style: BTN_SECONDARY, emoji: "⏭️" }),
+      button({ id: `autosync:done:${sessionKey}`, label: "Done", style: BTN_SECONDARY, emoji: "🛑" }),
+    )],
+  };
+}
+
 /* ---------- slash command dispatcher (runs after deferred ack) ---------- */
 
 async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
@@ -2605,90 +2676,114 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
   }
 
   if (sub.name === "summary") {
-    const projectFilter = String(sub.options.project ?? "").trim();
     const days = Math.min(Math.max(Number(sub.options.days ?? 7), 1), 30);
+    const projectFilter = String(sub.options.project ?? "").trim();
     const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const dayStr = cutoff.toISOString().slice(0, 10);
     const db = getDb();
 
-    const whereConditions = [
+    // Guild-wide stats (no project links needed)
+    const [[chRow], [userRow], [projRow], [linkedRow]] = await Promise.all([
+      db.select({ n: sql<number>`cast(count(*) as integer)` }).from(discordChannels).where(eq(discordChannels.guildId, guildId)),
+      db.select({ n: sql<number>`cast(count(*) as integer)` }).from(discordUsers),
+      db.select({ n: sql<number>`cast(count(*) as integer)` }).from(projects),
+      db.select({ n: sql<number>`cast(count(distinct ${projectDiscordLinks.projectId}) as integer)` }).from(projectDiscordLinks).where(eq(projectDiscordLinks.guildId, guildId)),
+    ]);
+    const channelCount = chRow?.n ?? 0;
+    const userCount = userRow?.n ?? 0;
+    const projectCount = projRow?.n ?? 0;
+    const linkedCount = linkedRow?.n ?? 0;
+    const unlinked = projectCount - linkedCount;
+
+    // Message activity across ALL channels (last N days)
+    const activityRows = await db
+      .select({
+        channelName: discordChannels.name,
+        parentName: discordChannels.parentName,
+        total: sql<number>`cast(sum(${discordMessageActivityDaily.messageCount}) as integer)`,
+      })
+      .from(discordMessageActivityDaily)
+      .leftJoin(discordChannels, eq(discordMessageActivityDaily.channelId, discordChannels.id))
+      .where(gte(discordMessageActivityDaily.day, dayStr))
+      .groupBy(discordMessageActivityDaily.channelId, discordChannels.name, discordChannels.parentName)
+      .orderBy(desc(sql`sum(${discordMessageActivityDaily.messageCount})`))
+      .limit(10);
+    const totalMessages = activityRows.reduce((s, r) => s + Number(r.total), 0);
+
+    // AI extraction totals (from linked channels)
+    type ExMeta = { extraction?: { decisions?: unknown[]; action_items?: unknown[]; blockers?: unknown[]; budget_mentions?: unknown[]; hiring_needs?: unknown[] } };
+    const extractionWhere = [
       eq(projectActivityLog.eventType, "ai_ops_extraction"),
       gte(projectActivityLog.createdAt, cutoff),
       ...(projectFilter ? [ilike(projects.name, `%${projectFilter}%`)] : []),
     ];
-    const rows = await db
-      .select({ metadata: projectActivityLog.metadata, projectName: projects.name })
+    const exRows = await db
+      .select({ metadata: projectActivityLog.metadata })
       .from(projectActivityLog)
       .innerJoin(projects, eq(projectActivityLog.projectId, projects.id))
-      .where(and(...whereConditions))
-      .orderBy(desc(projectActivityLog.createdAt))
+      .where(and(...extractionWhere))
       .limit(100);
-
-    type ExtractionMeta = {
-      extraction?: {
-        decisions?: unknown[];
-        action_items?: unknown[];
-        blockers?: unknown[];
-        budget_mentions?: unknown[];
-        hiring_needs?: unknown[];
-      };
-    };
-
-    const totals = { decisions: 0, actions: 0, blockers: 0, budget: 0, hiring: 0 };
-    const byProject = new Map<string, typeof totals>();
-    for (const row of rows) {
-      const meta = row.metadata as ExtractionMeta;
-      const e = meta?.extraction;
+    const exTotals = { decisions: 0, actions: 0, blockers: 0, budget: 0, hiring: 0 };
+    for (const r of exRows) {
+      const e = (r.metadata as ExMeta)?.extraction;
       if (!e) continue;
-      totals.decisions += e.decisions?.length ?? 0;
-      totals.actions += e.action_items?.length ?? 0;
-      totals.blockers += e.blockers?.length ?? 0;
-      totals.budget += e.budget_mentions?.length ?? 0;
-      totals.hiring += e.hiring_needs?.length ?? 0;
-      const proj = byProject.get(row.projectName) ?? { decisions: 0, actions: 0, blockers: 0, budget: 0, hiring: 0 };
-      proj.decisions += e.decisions?.length ?? 0;
-      proj.actions += e.action_items?.length ?? 0;
-      proj.blockers += e.blockers?.length ?? 0;
-      proj.budget += e.budget_mentions?.length ?? 0;
-      proj.hiring += e.hiring_needs?.length ?? 0;
-      byProject.set(row.projectName, proj);
+      exTotals.decisions += e.decisions?.length ?? 0;
+      exTotals.actions += e.action_items?.length ?? 0;
+      exTotals.blockers += e.blockers?.length ?? 0;
+      exTotals.budget += e.budget_mentions?.length ?? 0;
+      exTotals.hiring += e.hiring_needs?.length ?? 0;
     }
 
-    if (rows.length === 0) {
-      return errorPayload(ctx, "No extractions found",
-        `No AI extractions in the last ${days} day(s)${projectFilter ? ` for "${projectFilter}"` : ""}. Run the worker to generate data.`, COLOR_AZURE);
+    const embeds: DiscordEmbed[] = [makeEmbed(ctx, {
+      title: `📊  Ops Summary · last ${days}d`,
+      description: unlinked > 0
+        ? `${unlinked} project${unlinked === 1 ? "" : "s"} not yet linked — run \`/ops autosync\` to map them · ${relTs(new Date())}`
+        : `All ${projectCount} projects linked · ${relTs(new Date())}`,
+      color: unlinked > 0 ? COLOR_GOLD : (exTotals.blockers > 0 ? COLOR_DANGER : COLOR_FOREST),
+      fields: [
+        { name: "Channels", value: heroNumber(String(channelCount), "in guild", ANSI.BOLD_CYAN), inline: true },
+        { name: "Users", value: heroNumber(String(userCount), "tracked", ANSI.BOLD_GREEN), inline: true },
+        { name: "Projects", value: heroNumber(`${linkedCount}/${projectCount}`, "linked", unlinked > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN), inline: true },
+        { name: "Messages", value: heroNumber(String(totalMessages), `last ${days}d`, ANSI.BOLD_CYAN), inline: true },
+        { name: "AI Extractions", value: heroNumber(String(exRows.length), `last ${days}d`, exRows.length > 0 ? ANSI.BOLD_GREEN : ANSI.GRAY), inline: true },
+        { name: "Blockers", value: heroNumber(String(exTotals.blockers), "flagged", exTotals.blockers > 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN), inline: true },
+      ],
+      ...thumbnail(ctx, ASSET_FOREST_MARK),
+    })];
+
+    if (activityRows.length > 0) {
+      const tableRows = activityRows.map((r) => ({
+        channel: clip(r.channelName ?? "?", 22),
+        parent: clip(r.parentName ?? "", 14),
+        msgs: String(r.total),
+      }));
+      embeds.push(makeEmbed(ctx, {
+        title: `Most active channels · last ${days}d`,
+        color: COLOR_CANOPY,
+        description: ansiBlock(ansiTable(tableRows, [
+          { key: "channel", header: "Channel", width: 22 },
+          { key: "parent", header: "Category", width: 14 },
+          { key: "msgs", header: "Msgs", width: 5, align: "right" },
+        ])),
+      }));
     }
 
-    const headerFields: DiscordEmbed["fields"] = [
-      { name: "Decisions", value: heroNumber(String(totals.decisions), "extracted", ANSI.BOLD_CYAN), inline: true },
-      { name: "Action Items", value: heroNumber(String(totals.actions), "tasks", ANSI.BOLD_YELLOW), inline: true },
-      { name: "Blockers", value: heroNumber(String(totals.blockers), "flagged", totals.blockers > 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN), inline: true },
-      { name: "Budget Mentions", value: heroNumber(String(totals.budget), "mentions", ANSI.BOLD_YELLOW), inline: true },
-      { name: "Hiring Needs", value: heroNumber(String(totals.hiring), "flagged", ANSI.BOLD_CYAN), inline: true },
-      { name: "Extractions", value: heroNumber(String(rows.length), "chunks", ANSI.GRAY), inline: true },
-    ];
+    if (exRows.length > 0) {
+      embeds.push(makeEmbed(ctx, {
+        title: "AI Extraction Totals",
+        color: exTotals.blockers > 0 ? COLOR_GOLD : COLOR_AZURE,
+        fields: [
+          { name: "Decisions", value: String(exTotals.decisions), inline: true },
+          { name: "Action Items", value: String(exTotals.actions), inline: true },
+          { name: "Blockers", value: String(exTotals.blockers), inline: true },
+          { name: "Budget Mentions", value: String(exTotals.budget), inline: true },
+          { name: "Hiring Needs", value: String(exTotals.hiring), inline: true },
+          { name: "Chunks", value: String(exRows.length), inline: true },
+        ],
+      }));
+    }
 
-    const tableRows = [...byProject.entries()].slice(0, 10).map(([name, t]) => ({
-      project: clip(name, 18),
-      d: String(t.decisions),
-      b: String(t.blockers),
-      a: String(t.actions),
-    }));
-    const tableBlock = ansiBlock(ansiTable(tableRows, [
-      { key: "project", header: "Project", width: 18 },
-      { key: "d", header: "Dec", width: 4, align: "right" },
-      { key: "b", header: "Blk", width: 4, align: "right" },
-      { key: "a", header: "Act", width: 4, align: "right" },
-    ]));
-
-    return {
-      embeds: [makeEmbed(ctx, {
-        title: `📊  Ops Summary · last ${days}d`,
-        description: `AI extraction totals${projectFilter ? ` · "${projectFilter}"` : ""} · ${relTs(new Date())}`,
-        color: totals.blockers > 0 ? COLOR_GOLD : COLOR_FOREST,
-        fields: [...headerFields, { name: "By Project", value: tableBlock }],
-        ...thumbnail(ctx, ASSET_FOREST_MARK),
-      })],
-    };
+    return { embeds };
   }
 
   if (sub.name === "extract") {
@@ -2764,7 +2859,76 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
     };
   }
 
-  return errorPayload(ctx, "Unknown ops command", "Available: `link_project`, `resync`, `settings`, `decisions`, `blockers`, `summary`, `extract`, `threads`.", COLOR_GOLD);
+  if (sub.name === "autosync") {
+    const db = getDb();
+
+    // Projects without any Discord links
+    const linkedRows = await db
+      .selectDistinct({ pid: projectDiscordLinks.projectId })
+      .from(projectDiscordLinks)
+      .where(eq(projectDiscordLinks.guildId, guildId));
+    const linkedIds = linkedRows.map((r) => r.pid);
+
+    const unlinkedProjects = await db
+      .select({ id: projects.id, name: projects.name })
+      .from(projects)
+      .where(linkedIds.length > 0 ? notInArray(projects.id, linkedIds) : undefined);
+
+    if (unlinkedProjects.length === 0) {
+      return { embeds: [makeEmbed(ctx, {
+        title: "✅  All projects linked",
+        description: "Every project already has at least one Discord channel mapping.",
+        color: COLOR_CANOPY,
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      })] };
+    }
+
+    // All non-archived channels in this guild
+    const channelRows = await db
+      .select({ id: discordChannels.id, name: discordChannels.name, channelType: discordChannels.channelType, parentName: discordChannels.parentName })
+      .from(discordChannels)
+      .where(and(eq(discordChannels.guildId, guildId), eq(discordChannels.isArchived, false)));
+
+    const categories = channelRows.filter((c) => c.channelType === "GuildCategory");
+    const textChannels = channelRows.filter((c) => c.channelType === "GuildText" || c.channelType === "GuildForum" || c.channelType === "GuildPublicThread");
+
+    // Score and build matches
+    const matches: AutosyncMatch[] = unlinkedProjects.map((proj) => {
+      let bestCat = categories[0] ?? null;
+      let bestCatScore = 0;
+      for (const cat of categories) {
+        const s = channelMatchScore(proj.name, cat.name, null);
+        if (s > bestCatScore) { bestCatScore = s; bestCat = cat; }
+      }
+      let bestChan = textChannels[0] ?? null;
+      let bestChanScore = 0;
+      for (const ch of textChannels) {
+        const s = channelMatchScore(proj.name, ch.name, ch.parentName);
+        if (s > bestChanScore) { bestChanScore = s; bestChan = ch; }
+      }
+      const score = Math.max(bestCatScore, bestChanScore);
+      return {
+        projectId: proj.id,
+        projectName: proj.name,
+        channelId: bestChan && bestChanScore >= 2 ? bestChan.id : null,
+        channelName: bestChan && bestChanScore >= 2 ? bestChan.name : null,
+        categoryId: bestCat && bestCatScore >= 2 ? bestCat.id : null,
+        categoryName: bestCat && bestCatScore >= 2 ? bestCat.name : null,
+        score,
+        status: "pending" as const,
+      };
+    }).sort((a, b) => b.score - a.score);
+
+    const sessionKey = Date.now().toString(36);
+    await db
+      .insert(discordSyncState)
+      .values({ key: `autosync:session:${sessionKey}`, guildId, scope: "autosync_session", metadata: { matches, currentIndex: 0 } as Record<string, unknown>, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: discordSyncState.key, set: { metadata: { matches, currentIndex: 0 } as Record<string, unknown>, updatedAt: new Date() } });
+
+    return buildAutosyncEmbed(ctx, matches, 0, sessionKey);
+  }
+
+  return errorPayload(ctx, "Unknown ops command", "Available: `link_project`, `resync`, `settings`, `decisions`, `blockers`, `summary`, `extract`, `threads`, `autosync`.", COLOR_GOLD);
 }
 
 function parseDueDateInput(value: string): { value: string | null; error?: string } {
@@ -3275,6 +3439,52 @@ export async function POST(request: Request) {
           ? result.payload
           : wizardErrorPayload(ctx, raw.startsWith("pay:") ? "pay" : "hire", "Wizard error", "Unexpected modal step.");
       return updateMessageResponse(payload);
+    }
+
+    if (raw.startsWith("autosync:")) {
+      const parts = raw.split(":");
+      const action = parts[1] ?? "";
+      const sessionKey = parts[2] ?? "";
+      const guildId = process.env.DISCORD_GUILD_ID ?? "";
+      const db = getDb();
+      const [sessionRow] = await db
+        .select({ metadata: discordSyncState.metadata })
+        .from(discordSyncState)
+        .where(eq(discordSyncState.key, `autosync:session:${sessionKey}`))
+        .limit(1);
+      if (!sessionRow) return updateMessageResponse(errorPayload(ctx, "Session expired", "Run `/ops autosync` to start a new session.", COLOR_GOLD));
+      type AutosyncSession = { matches: AutosyncMatch[]; currentIndex: number };
+      const session = sessionRow.metadata as AutosyncSession;
+      const { matches } = session;
+      let { currentIndex } = session;
+      const match = matches[currentIndex];
+
+      if (action === "done") {
+        currentIndex = matches.length;
+      } else if (action === "c" && match && (match.channelId || match.categoryId)) {
+        try {
+          await db.insert(projectDiscordLinks).values({
+            projectId: match.projectId,
+            guildId,
+            channelId: match.channelId ?? null,
+            categoryId: match.categoryId ?? null,
+            source: "autosync",
+            notes: `Auto-synced by /ops autosync (score: ${match.score})`,
+            createdByDiscordUserId: ctx.userId ?? null,
+          });
+          matches[currentIndex].status = "confirmed";
+        } catch { /* already linked */ }
+        currentIndex++;
+      } else {
+        if (match) matches[currentIndex].status = "skipped";
+        currentIndex++;
+      }
+
+      await db
+        .update(discordSyncState)
+        .set({ metadata: { matches, currentIndex } as Record<string, unknown>, updatedAt: new Date() })
+        .where(eq(discordSyncState.key, `autosync:session:${sessionKey}`));
+      return updateMessageResponse(buildAutosyncEmbed(ctx, matches, currentIndex, sessionKey));
     }
 
     const viewId = raw.startsWith("v:") ? raw.slice(2) : "panel";
