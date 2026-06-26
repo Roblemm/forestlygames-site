@@ -51,7 +51,7 @@ They should feel:
 - This studio is serious.
 - This studio ships.
 - This studio has a clear aesthetic and direction.
-- Working with this team would raise the quality of their own portfolio.
+- Working with this team would strengthen their craft and shipped work.
 
 ### 3) Partners and Investors
 Potential business partners, sponsors, organizations, and investors.
@@ -152,14 +152,14 @@ These may be added later, but are not part of Phase 1:
 ## Build Constraints (Current Phase)
 - Code-first website, not Wix page builder.
 - Focus on frontend and UX polish.
-- Keep architecture clean for AI-assisted development.
-- Avoid unnecessary complexity that makes AI edits unstable.
+- Keep architecture clean for steady iteration.
+- Avoid unnecessary complexity that makes future changes unstable.
 - Prefer clear structure and scoped changes over giant rewrites.
 
-## AI Guidance Intent
-This brief exists to prevent AI tools from inventing features, pages, or product directions that are not part of the current project.
+## Implementation Guidance
+This brief exists to keep features, pages, and product direction aligned with the current project scope.
 
-When generating or editing code, AI should align to:
+Changes should align to:
 - Marketing site goals.
 - Motion-forward UX goals.
 - Mobile-friendly design.

@@ -66,7 +66,7 @@ function orderGalleryMedia(items: MediaItem[]): MediaItem[] {
   }
 
   const spread: MediaItem[] = [];
-  let maxLen = Math.max(...numberedGroups.map((g) => g.length));
+  const maxLen = Math.max(...numberedGroups.map((g) => g.length));
   for (let i = 0; i < maxLen; i++) {
     for (const g of numberedGroups) {
       if (i < g.length) spread.push(g[i]);
@@ -104,6 +104,10 @@ const REEL_IN_VIEW_OPTIONS: IntersectionObserverInit = {
   threshold: [0, 0.05, 0.1, OUT_VIEW_RATIO, IN_VIEW_RATIO, 0.3, 0.5, 1],
 };
 
+function prefersReducedMotionNow(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function ScrollingMediaReel({
   images,
   accent,
@@ -120,7 +124,7 @@ export function ScrollingMediaReel({
   const [isReelInView, setIsReelInView] = useState(false);
   const [nudge, setNudge] = useState(0);
   const [durationSec, setDurationSec] = useState(FALLBACK_DURATION_S);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(prefersReducedMotionNow);
 
   const orderedImages = orderGalleryMedia(images);
   const loopedImages = [...orderedImages, ...orderedImages];
@@ -133,7 +137,6 @@ export function ScrollingMediaReel({
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setPrefersReducedMotion(mq.matches);
     const fn = () => setPrefersReducedMotion(mq.matches);
     mq.addEventListener("change", fn);
     return () => mq.removeEventListener("change", fn);

@@ -304,10 +304,10 @@ export function FeaturedGamesSection() {
               Featured Games
             </p>
             <h2 className="mt-4 font-display text-[clamp(1.8rem,5vw,3.6rem)] leading-[0.92] tracking-[-0.01em] text-mist-50">
-              What We've Built
+              What We&apos;ve Built
             </h2>
             <p className="mx-auto mt-3 max-w-2xl text-base leading-relaxed text-mist-100/78 sm:text-lg">
-              Games we're building right now, from early development to millions of plays.
+              Games we&apos;re building right now, from early development to millions of plays.
             </p>
           </div>
 

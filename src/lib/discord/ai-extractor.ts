@@ -4,7 +4,8 @@ import { projectActivityLog } from "@/db/schema";
 const OLLAMA_BASE = process.env.OLLAMA_URL ?? "http://localhost:11434/v1";
 const MODEL = process.env.OLLAMA_MODEL ?? "qwen2.5:7b";
 const SUMMARY_MODEL = process.env.OLLAMA_SUMMARY_MODEL ?? MODEL;
-const CHUNK_SIZE = 40;
+const EXTRACT_TIMEOUT_MS = Number.parseInt(process.env.OLLAMA_EXTRACT_TIMEOUT_MS ?? "120000", 10);
+const CHUNK_SIZE = 20;
 
 export type MessageInput = {
   author: string;
@@ -30,17 +31,23 @@ ${text}
 Reply with ONLY valid JSON, no prose, no markdown fences. Use empty arrays if nothing found:
 {"decisions":[{"summary":"...","author":"..."}],"action_items":[{"task":"...","assignee":"...","due":"..."}],"blockers":[{"description":"...","affects":"..."}],"budget_mentions":[{"detail":"...","amount":"..."}],"hiring_needs":[{"role":"...","detail":"..."}]}`;
 
-  const res = await fetch(`${OLLAMA_BASE}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: MODEL,
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.1,
-      response_format: { type: "json_object" },
-    }),
-    signal: AbortSignal.timeout(90_000),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${OLLAMA_BASE}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.1,
+        response_format: { type: "json_object" },
+      }),
+      signal: AbortSignal.timeout(EXTRACT_TIMEOUT_MS),
+    });
+  } catch (error) {
+    console.error("[ai-extractor] ollama request failed", error);
+    return null;
+  }
 
   if (!res.ok) {
     console.error("[ai-extractor] ollama error", res.status, await res.text().catch(() => ""));
@@ -50,16 +57,70 @@ Reply with ONLY valid JSON, no prose, no markdown fences. Use empty arrays if no
   const json = await res.json();
   const raw: string = json.choices?.[0]?.message?.content ?? "{}";
   try {
-    return JSON.parse(raw) as OpsExtraction;
+    return normalizeExtraction(JSON.parse(raw));
   } catch {
     console.error("[ai-extractor] bad json from ollama", raw.slice(0, 200));
     return null;
   }
 }
 
+function normalizeExtraction(value: unknown): OpsExtraction {
+  const source = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const list = (key: string) => (Array.isArray(source[key]) ? source[key] : []);
+  const text = (item: unknown, key: string) => {
+    if (typeof item === "string") return item.trim();
+    if (item && typeof item === "object") {
+      const candidate = (item as Record<string, unknown>)[key];
+      return typeof candidate === "string" ? candidate.trim() : "";
+    }
+    return "";
+  };
+
+  return {
+    decisions: list("decisions")
+      .map((item) => ({ summary: text(item, "summary"), author: text(item, "author") || undefined }))
+      .filter((item) => item.summary),
+    action_items: list("action_items")
+      .map((item) => ({ task: text(item, "task"), assignee: text(item, "assignee") || undefined, due: text(item, "due") || undefined }))
+      .filter((item) => item.task),
+    blockers: list("blockers")
+      .map((item) => ({ description: text(item, "description"), affects: text(item, "affects") || undefined }))
+      .filter((item) => item.description),
+    budget_mentions: list("budget_mentions")
+      .map((item) => ({ detail: text(item, "detail"), amount: text(item, "amount") || undefined }))
+      .filter((item) => item.detail),
+    hiring_needs: list("hiring_needs")
+      .map((item) => ({ role: text(item, "role"), detail: text(item, "detail") || undefined }))
+      .filter((item) => item.role),
+  };
+}
+
 // Exported for use in worker's all-channel scan
 export async function extractChannelMessages(messages: MessageInput[], channelName: string, parentName: string): Promise<OpsExtraction | null> {
-  return callOllama(messages, parentName || channelName, channelName);
+  const merged: OpsExtraction = {
+    decisions: [],
+    action_items: [],
+    blockers: [],
+    budget_mentions: [],
+    hiring_needs: [],
+  };
+  let completedChunks = 0;
+
+  for (let i = 0; i < messages.length; i += CHUNK_SIZE) {
+    const chunk = messages.slice(i, i + CHUNK_SIZE);
+    const extraction = await callOllama(chunk, parentName || channelName, channelName);
+    if (!extraction) continue;
+
+    completedChunks += 1;
+    merged.decisions?.push(...(extraction.decisions ?? []));
+    merged.action_items?.push(...(extraction.action_items ?? []));
+    merged.blockers?.push(...(extraction.blockers ?? []));
+    merged.budget_mentions?.push(...(extraction.budget_mentions ?? []));
+    merged.hiring_needs?.push(...(extraction.hiring_needs ?? []));
+  }
+
+  if (completedChunks === 0) return null;
+  return merged;
 }
 
 function isEmpty(e: OpsExtraction): boolean {
@@ -172,14 +233,14 @@ export async function generateOpsSummary(channels: ChannelExtractionInput[]): Pr
         messages: [{ role: "user", content: prompt }],
         temperature: 0.3,
       }),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(300_000),
     });
     if (!res.ok) throw new Error(`Ollama ${res.status}`);
     const json = await res.json();
     return json.choices?.[0]?.message?.content ?? "Summary generation failed.";
   } catch (e) {
     console.error("[ai-extractor] summary generation failed", e);
-    return `Could not generate narrative summary. Raw counts: ${allDecisions.length} decisions, ${allBlockers.length} blockers, ${allActions.length} action items, ${allBudget.length} budget mentions, ${allHiring.length} hiring needs.`;
+    return buildFallbackSummary(channels.length, allDecisions, allBlockers, allActions, allBudget, allHiring);
   }
 }
 
@@ -205,4 +266,32 @@ ${[
 ].filter(Boolean).join("\n\n")}
 
 Write the briefing now. Skip any category that has no data. Lead with the most critical items.`;
+}
+
+function buildFallbackSummary(
+  channelCount: number,
+  decisions: string[],
+  blockers: string[],
+  actions: string[],
+  budget: string[],
+  hiring: string[],
+): string {
+  const section = (label: string, items: string[], maxItems: number) => {
+    if (items.length === 0) return "";
+    const visible = items.slice(0, maxItems).map((item) => `- ${item}`);
+    const hidden = items.length > maxItems ? `\n- ...and ${items.length - maxItems} more.` : "";
+    return `\n\n${label} (${items.length})\n${visible.join("\n")}${hidden}`;
+  };
+
+  return [
+    `Ops summary from ${channelCount} Discord channels with extracted activity. Local AI completed the extraction pass, but the final prose synthesis timed out, so this is the structured briefing fallback.`,
+    section("Active Blockers", blockers, 25),
+    section("Action Items", actions, 35),
+    section("Hiring Needs", hiring, 25),
+    section("Budget / Financial Mentions", budget, 20),
+    section("Decisions", decisions, 25),
+  ]
+    .filter(Boolean)
+    .join("")
+    .trim();
 }

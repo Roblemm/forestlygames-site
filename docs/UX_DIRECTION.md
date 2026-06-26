@@ -1,12 +1,12 @@
 # UX DIRECTION
 
 ## Purpose of This Document
-Define the visual style, motion feel, and UX taste for the ForestlyGames website so AI tools do not make random design choices.
+Define the visual style, motion feel, and UX taste for the ForestlyGames website so future changes stay aligned with the studio identity.
 
 This document should be used alongside the Project Brief.
 
 ## Why This Matters
-AI can build something that is technically good, but stylistically wrong.
+A page can be technically sound, but stylistically wrong.
 
 This document exists to keep the site aligned to the intended brand feel:
 - premium
@@ -139,8 +139,8 @@ It should not communicate:
 - We are a generic startup.
 - We are trying to impress with noise instead of polish.
 
-## Decision Filter for AI-Generated Designs
-When AI proposes a design direction, evaluate it with these questions:
+## Design Decision Filter
+When evaluating a design direction, use these questions:
 
 1. Does this feel game-native and premium?
 2. Does this feel like a real studio with high standards?

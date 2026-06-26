@@ -57,7 +57,7 @@ In the Vercel project → **Settings** → **Environment Variables**, add at lea
 | `DISCORD_BOT_TOKEN` | For `discord:register` + some flows | Bot token from the Portal. |
 | `DISCORD_APPLICATION_ID` | For `discord:register` | Same as Application ID in Portal (often same as OAuth client id). |
 | `DISCORD_GUILD_ID` | For `discord:register` | Your Discord server id (Developer Mode → Copy Server ID). |
-| `DISCORD_DEV_LOG_CHANNEL_ID` | Yes for public bot output during development | All non-ephemeral bot messages are routed here and suppressed if missing. Development logs channel: `1306597648144531506`. |
+| `DISCORD_DEV_LOG_CHANNEL_ID` | Yes for public bot output during development | All non-ephemeral bot messages are routed here and suppressed if missing. |
 | `DISCORD_CATCHUP_DAYS` | No | Local worker startup catch-up window; default `14`. |
 | `DISCORD_CATCHUP_MESSAGE_LIMIT` | No | Local worker per-channel catch-up message limit; default `500`. |
 | `DISCORD_WORKER_ENABLE_MEMBER_INTENT` | No | Set `true` only after enabling **Server Members Intent** in Discord Developer Portal. Needed for full member/role catch-up. Default `false`. |
@@ -105,7 +105,7 @@ Guild commands are registered by the script (not by deploying alone):
 npm run discord:register
 ```
 
-Requires **`DISCORD_BOT_TOKEN`**, **`DISCORD_APPLICATION_ID`**, **`DISCORD_GUILD_ID`** in `.env` / `.env.local` (see `scripts/load-env-for-cli` behavior in `AGENTS.md`).
+Requires **`DISCORD_BOT_TOKEN`**, **`DISCORD_APPLICATION_ID`**, and **`DISCORD_GUILD_ID`** in `.env` / `.env.local`. The command loads local environment values before registering commands.
 
 Re-run whenever you change command definitions in `scripts/register-discord-commands.ts`.
 

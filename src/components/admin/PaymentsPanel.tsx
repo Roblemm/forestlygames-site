@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { deletePaymentAction } from "@/app/admin/actions/payments";
 import { ColumnHint } from "@/components/admin/ColumnHint";

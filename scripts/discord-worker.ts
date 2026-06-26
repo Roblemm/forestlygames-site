@@ -8,7 +8,6 @@ import {
   type GuildMember,
   type Message,
   type Role,
-  type ThreadChannel,
 } from "discord.js";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -35,6 +34,8 @@ const token = process.env.DISCORD_BOT_TOKEN;
 const guildId = process.env.DISCORD_GUILD_ID;
 const catchupDays = Number.parseInt(process.env.DISCORD_CATCHUP_DAYS ?? "14", 10);
 const catchupMessageLimit = Number.parseInt(process.env.DISCORD_CATCHUP_MESSAGE_LIMIT ?? "500", 10);
+const opsSummaryMessageLimit = Number.parseInt(process.env.DISCORD_OPS_SUMMARY_MESSAGE_LIMIT ?? "30", 10);
+const opsSummaryConcurrency = Number.parseInt(process.env.DISCORD_OPS_SUMMARY_CONCURRENCY ?? "1", 10);
 const enableMemberIntent = process.env.DISCORD_WORKER_ENABLE_MEMBER_INTENT === "true";
 
 if (!token || !guildId) {
@@ -367,7 +368,7 @@ async function scanAllChannelsForSummary(guild: Guild): Promise<void> {
   console.log(`[discord worker] ops-summary scan: ${scanable.length} channels to process`);
 
   const channelExtractions: ChannelExtractionInput[] = [];
-  const CONCURRENCY = 3;
+  const CONCURRENCY = Math.max(1, opsSummaryConcurrency);
 
   for (let i = 0; i < scanable.length; i += CONCURRENCY) {
     const batch = scanable.slice(i, i + CONCURRENCY);
@@ -390,8 +391,8 @@ async function scanAllChannelsForSummary(guild: Guild): Promise<void> {
 
           if (storedSnowflake) {
             let after = storedSnowflake;
-            while (aiBuffer.length < catchupMessageLimit) {
-              const batch2 = await channel.messages.fetch({ limit: Math.min(100, catchupMessageLimit - aiBuffer.length), after });
+            while (aiBuffer.length < opsSummaryMessageLimit) {
+              const batch2 = await channel.messages.fetch({ limit: Math.min(100, opsSummaryMessageLimit - aiBuffer.length), after });
               if (batch2.size === 0) break;
               for (const msg of batch2.values()) {
                 if (msg.author.bot || !msg.content?.trim()) continue;
@@ -403,8 +404,8 @@ async function scanAllChannelsForSummary(guild: Guild): Promise<void> {
             }
           } else {
             let before: string | undefined;
-            while (aiBuffer.length < catchupMessageLimit) {
-              const batch2 = await channel.messages.fetch({ limit: Math.min(100, catchupMessageLimit - aiBuffer.length), before });
+            while (aiBuffer.length < opsSummaryMessageLimit) {
+              const batch2 = await channel.messages.fetch({ limit: Math.min(100, opsSummaryMessageLimit - aiBuffer.length), before });
               if (batch2.size === 0) break;
               let hitCutoff = false;
               for (const msg of batch2.values()) {
@@ -421,8 +422,13 @@ async function scanAllChannelsForSummary(guild: Guild): Promise<void> {
           }
 
           if (aiBuffer.length === 0) return;
+          console.log(`[discord worker] ops-summary: processing #${dbCh.name} (${aiBuffer.length} msgs)`);
+          const extraction = await extractChannelMessages(aiBuffer, dbCh.name, dbCh.parentName ?? dbCh.name);
+          if (!extraction) return;
 
-          // Update snowflake so next run is incremental
+          // Only advance the checkpoint after the AI call succeeds. If Ollama
+          // times out or the worker is stopped, the next run will retry this
+          // channel instead of silently skipping unsummarized messages.
           await upsertSyncState({
             key: `summary:channel:${dbCh.id}`,
             guildId: guild.id,
@@ -431,9 +437,6 @@ async function scanAllChannelsForSummary(guild: Guild): Promise<void> {
             lastDiscordSnowflake: newestSnowflake,
             metadata: { scanned: aiBuffer.length },
           });
-
-          const extraction = await extractChannelMessages(aiBuffer, dbCh.name, dbCh.parentName ?? dbCh.name);
-          if (!extraction) return;
 
           const hasData =
             (extraction.decisions?.length ?? 0) +
@@ -451,6 +454,7 @@ async function scanAllChannelsForSummary(guild: Guild): Promise<void> {
         }
       }),
     );
+    console.log(`[discord worker] ops-summary scan progress: ${Math.min(i + CONCURRENCY, scanable.length)}/${scanable.length} channels, ${channelExtractions.length} with data`);
   }
 
   console.log(`[discord worker] ops-summary: generating narrative from ${channelExtractions.length} channels with data`);
@@ -460,7 +464,13 @@ async function scanAllChannelsForSummary(guild: Guild): Promise<void> {
     key: `guild:${guild.id}:ops_summary`,
     guildId: guild.id,
     scope: "ops_summary",
-    metadata: { generatedAt: new Date().toISOString(), channelsScanned: scanable.length, channelsWithData: channelExtractions.length, narrative },
+    metadata: {
+      generatedAt: new Date().toISOString(),
+      channelsScanned: scanable.length,
+      channelsWithData: channelExtractions.length,
+      narrative,
+      channelExtractions,
+    },
   });
 
   console.log(`[discord worker] ops-summary stored (${channelExtractions.length} channels with data, ${scanable.length} total scanned)`);
@@ -471,10 +481,22 @@ async function runStartupCatchup(guild: Guild): Promise<CatchupSummary> {
   const hasLinks = await hasAnyProjectDiscordLinks();
   if (!hasLinks) warnings.push("No project Discord links configured; message catch-up and detectors are scaffolded only.");
 
+  console.log("[discord worker] startup: syncing guild structure");
   const structure = await syncGuildStructure(guild);
+  console.log(`[discord worker] startup: synced ${structure.roles} roles and ${structure.channels} channels`);
+  console.log("[discord worker] startup: syncing members and joining threads");
   const [memberSummary, threads] = await Promise.all([syncMembers(guild), joinAllThreads(guild)]);
+  console.log(`[discord worker] startup: synced ${memberSummary.members} members and joined ${threads} threads`);
+  console.log("[discord worker] startup: catching up linked project messages");
   const messages = hasLinks ? await catchUpMessages(guild) : 0;
-  const risks = await runBasicOpsRiskDetectors({ activityLookbackDays: catchupDays });
+  console.log(`[discord worker] startup: caught up ${messages} linked project messages`);
+  console.log("[discord worker] startup: running risk detectors");
+  const risks = await runBasicOpsRiskDetectors({ activityLookbackDays: catchupDays }).catch((error) => {
+    console.error("[discord worker] startup: risk detectors failed", error);
+    warnings.push("Risk detectors failed during startup; summary scan still ran.");
+    return { created: 0, updated: 0, skipped: 0 };
+  });
+  console.log("[discord worker] startup: launching all-channel ops summary scan");
   // Generate ops summary in background after structure is synced (channels in DB)
   scanAllChannelsForSummary(guild).catch((e) => console.error("[discord worker] ops-summary generation failed", e));
 
@@ -526,6 +548,7 @@ client.once(Events.ClientReady, async () => {
   const guild = await client.guilds.fetch(guildId);
   console.log(`[discord worker] connected as ${client.user?.tag ?? client.user?.id}`);
   console.log(`[discord worker] catch-up window ${catchupDays} day(s), message limit ${catchupMessageLimit}/channel`);
+  console.log(`[discord worker] ops summary message limit ${opsSummaryMessageLimit}/channel, concurrency ${Math.max(1, opsSummaryConcurrency)}`);
 
   try {
     const summary = await runStartupCatchup(guild);
@@ -542,7 +565,9 @@ client.once(Events.ClientReady, async () => {
     });
   } catch (error) {
     console.error("[discord worker] startup catch-up failed", error);
-    await upsertSyncState({ key: `guild:${guildId}:startup`, guildId, scope: "guild_startup", lastError: error instanceof Error ? error.message : String(error) });
+    await upsertSyncState({ key: `guild:${guildId}:startup`, guildId, scope: "guild_startup", lastError: error instanceof Error ? error.message : String(error) }).catch((stateError) =>
+      console.error("[discord worker] failed to record startup error", stateError),
+    );
   }
 });
 
