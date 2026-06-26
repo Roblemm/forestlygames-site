@@ -9,9 +9,12 @@ import {
   discordBotSettings,
   discordChannels,
   discordRoles,
+  discordSyncState,
   discordUsers,
   payments,
+  projectActivityLog,
   projectDiscordLinks,
+  projects,
 } from "@/db/schema";
 import {
   getAgreementNeedsReview,
@@ -55,7 +58,7 @@ import {
 } from "@/lib/discord/visuals";
 import { sendPublicBotMessage } from "@/lib/discord/public-bot-log";
 import { formatUsd } from "@/lib/format-money";
-import { eq, or } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, or } from "drizzle-orm";
 
 export const runtime = "nodejs";
 
@@ -2532,7 +2535,236 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
     };
   }
 
-  return errorPayload(ctx, "Unknown ops command", "Use `/ops link_project`, `/ops resync`, or `/ops settings`.", COLOR_GOLD);
+  if (sub.name === "decisions" || sub.name === "blockers") {
+    const isDecisions = sub.name === "decisions";
+    const projectFilter = String(sub.options.project ?? "").trim();
+    const days = Math.min(Math.max(Number(sub.options.days ?? (isDecisions ? 7 : 14)), 1), 30);
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const db = getDb();
+
+    const whereConditions = [
+      eq(projectActivityLog.eventType, "ai_ops_extraction"),
+      gte(projectActivityLog.createdAt, cutoff),
+      ...(projectFilter ? [ilike(projects.name, `%${projectFilter}%`)] : []),
+    ];
+    const rows = await db
+      .select({ metadata: projectActivityLog.metadata, createdAt: projectActivityLog.createdAt, projectName: projects.name })
+      .from(projectActivityLog)
+      .innerJoin(projects, eq(projectActivityLog.projectId, projects.id))
+      .where(and(...whereConditions))
+      .orderBy(desc(projectActivityLog.createdAt))
+      .limit(30);
+
+    type ExtractionMeta = {
+      channel?: string;
+      extraction?: {
+        decisions?: Array<{ summary: string; author?: string }>;
+        blockers?: Array<{ description: string; affects?: string }>;
+      };
+    };
+
+    type Item = { text: string; detail: string; project: string; channel: string };
+    const items: Item[] = [];
+    for (const row of rows) {
+      const meta = row.metadata as ExtractionMeta;
+      const list = isDecisions ? (meta?.extraction?.decisions ?? []) : (meta?.extraction?.blockers ?? []);
+      for (const entry of list) {
+        const text = isDecisions ? (entry as { summary: string }).summary : (entry as { description: string }).description;
+        const detail = isDecisions ? ((entry as { author?: string }).author ?? "") : ((entry as { affects?: string }).affects ?? "");
+        if (text) items.push({ text, detail, project: row.projectName, channel: meta.channel ?? "?" });
+      }
+    }
+
+    if (items.length === 0) {
+      return errorPayload(ctx, `No ${isDecisions ? "decisions" : "blockers"} found`,
+        `Nothing extracted in the last ${days} day(s)${projectFilter ? ` for "${projectFilter}"` : ""}. Run the worker to extract new data.`, COLOR_AZURE);
+    }
+
+    const shown = items.slice(0, 10);
+    const label = isDecisions ? "decisions" : "blockers";
+    const tableRows = shown.map((d) => ({
+      project: clip(d.project, 14),
+      channel: clip(d.channel, 12),
+      text: clip(d.text, 55),
+    }));
+    const tableBlock = ansiBlock(ansiTable(tableRows, [
+      { key: "project", header: "Project", width: 14 },
+      { key: "channel", header: "Channel", width: 12 },
+      { key: "text", header: isDecisions ? "Decision" : "Blocker", width: 55 },
+    ]));
+    const more = items.length - shown.length;
+    return {
+      embeds: [makeEmbed(ctx, {
+        title: `${isDecisions ? "🧭" : "🚧"}  ${isDecisions ? "Decisions" : "Blockers"} · last ${days}d`,
+        description: `${items.length} ${label}${projectFilter ? ` · project "${projectFilter}"` : ""} · ${relTs(new Date())}`,
+        color: isDecisions ? COLOR_AZURE : COLOR_DANGER,
+        fields: [{ name: `Extracted ${isDecisions ? "Decisions" : "Blockers"}`, value: more > 0 ? `${tableBlock}\n…and ${more} more` : tableBlock }],
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      })],
+    };
+  }
+
+  if (sub.name === "summary") {
+    const projectFilter = String(sub.options.project ?? "").trim();
+    const days = Math.min(Math.max(Number(sub.options.days ?? 7), 1), 30);
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const db = getDb();
+
+    const whereConditions = [
+      eq(projectActivityLog.eventType, "ai_ops_extraction"),
+      gte(projectActivityLog.createdAt, cutoff),
+      ...(projectFilter ? [ilike(projects.name, `%${projectFilter}%`)] : []),
+    ];
+    const rows = await db
+      .select({ metadata: projectActivityLog.metadata, projectName: projects.name })
+      .from(projectActivityLog)
+      .innerJoin(projects, eq(projectActivityLog.projectId, projects.id))
+      .where(and(...whereConditions))
+      .orderBy(desc(projectActivityLog.createdAt))
+      .limit(100);
+
+    type ExtractionMeta = {
+      extraction?: {
+        decisions?: unknown[];
+        action_items?: unknown[];
+        blockers?: unknown[];
+        budget_mentions?: unknown[];
+        hiring_needs?: unknown[];
+      };
+    };
+
+    const totals = { decisions: 0, actions: 0, blockers: 0, budget: 0, hiring: 0 };
+    const byProject = new Map<string, typeof totals>();
+    for (const row of rows) {
+      const meta = row.metadata as ExtractionMeta;
+      const e = meta?.extraction;
+      if (!e) continue;
+      totals.decisions += e.decisions?.length ?? 0;
+      totals.actions += e.action_items?.length ?? 0;
+      totals.blockers += e.blockers?.length ?? 0;
+      totals.budget += e.budget_mentions?.length ?? 0;
+      totals.hiring += e.hiring_needs?.length ?? 0;
+      const proj = byProject.get(row.projectName) ?? { decisions: 0, actions: 0, blockers: 0, budget: 0, hiring: 0 };
+      proj.decisions += e.decisions?.length ?? 0;
+      proj.actions += e.action_items?.length ?? 0;
+      proj.blockers += e.blockers?.length ?? 0;
+      proj.budget += e.budget_mentions?.length ?? 0;
+      proj.hiring += e.hiring_needs?.length ?? 0;
+      byProject.set(row.projectName, proj);
+    }
+
+    if (rows.length === 0) {
+      return errorPayload(ctx, "No extractions found",
+        `No AI extractions in the last ${days} day(s)${projectFilter ? ` for "${projectFilter}"` : ""}. Run the worker to generate data.`, COLOR_AZURE);
+    }
+
+    const headerFields: DiscordEmbed["fields"] = [
+      { name: "Decisions", value: heroNumber(String(totals.decisions), "extracted", ANSI.BOLD_CYAN), inline: true },
+      { name: "Action Items", value: heroNumber(String(totals.actions), "tasks", ANSI.BOLD_YELLOW), inline: true },
+      { name: "Blockers", value: heroNumber(String(totals.blockers), "flagged", totals.blockers > 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN), inline: true },
+      { name: "Budget Mentions", value: heroNumber(String(totals.budget), "mentions", ANSI.BOLD_YELLOW), inline: true },
+      { name: "Hiring Needs", value: heroNumber(String(totals.hiring), "flagged", ANSI.BOLD_CYAN), inline: true },
+      { name: "Extractions", value: heroNumber(String(rows.length), "chunks", ANSI.GRAY), inline: true },
+    ];
+
+    const tableRows = [...byProject.entries()].slice(0, 10).map(([name, t]) => ({
+      project: clip(name, 18),
+      d: String(t.decisions),
+      b: String(t.blockers),
+      a: String(t.actions),
+    }));
+    const tableBlock = ansiBlock(ansiTable(tableRows, [
+      { key: "project", header: "Project", width: 18 },
+      { key: "d", header: "Dec", width: 4, align: "right" },
+      { key: "b", header: "Blk", width: 4, align: "right" },
+      { key: "a", header: "Act", width: 4, align: "right" },
+    ]));
+
+    return {
+      embeds: [makeEmbed(ctx, {
+        title: `📊  Ops Summary · last ${days}d`,
+        description: `AI extraction totals${projectFilter ? ` · "${projectFilter}"` : ""} · ${relTs(new Date())}`,
+        color: totals.blockers > 0 ? COLOR_GOLD : COLOR_FOREST,
+        fields: [...headerFields, { name: "By Project", value: tableBlock }],
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      })],
+    };
+  }
+
+  if (sub.name === "extract") {
+    const db = getDb();
+    const syncRows = await db
+      .select({
+        channelId: discordSyncState.channelId,
+        lastSnowflake: discordSyncState.lastDiscordSnowflake,
+        lastSync: discordSyncState.lastSuccessfulSyncAt,
+        lastError: discordSyncState.lastError,
+        metadata: discordSyncState.metadata,
+      })
+      .from(discordSyncState)
+      .where(and(eq(discordSyncState.guildId, guildId), eq(discordSyncState.scope, "channel_messages")))
+      .orderBy(desc(discordSyncState.updatedAt))
+      .limit(15);
+
+    if (syncRows.length === 0) {
+      return errorPayload(ctx, "No extraction state", "The worker has not run catchup yet. Start it with `npm run discord:worker`.", COLOR_AZURE);
+    }
+
+    const tableRows = syncRows.map((r) => {
+      const meta = r.metadata as { imported?: number } | null;
+      return {
+        channel: clip(r.channelId ?? "?", 20),
+        msgs: String(meta?.imported ?? "?"),
+        synced: r.lastSync ? relTs(r.lastSync) : r.lastError ? "ERROR" : "never",
+      };
+    });
+    const tableBlock = ansiBlock(ansiTable(tableRows, [
+      { key: "channel", header: "Channel ID", width: 20 },
+      { key: "msgs", header: "Msgs", width: 5, align: "right" },
+      { key: "synced", header: "Last Sync", width: 16 },
+    ]));
+    const errorCount = syncRows.filter((r) => r.lastError).length;
+
+    return {
+      embeds: [makeEmbed(ctx, {
+        title: "🔄  Channel Sync State",
+        description: `Last catchup per channel · ${relTs(new Date())}`,
+        color: errorCount > 0 ? COLOR_DANGER : COLOR_AZURE,
+        fields: [
+          { name: "Channels", value: heroNumber(String(syncRows.length), "tracked", ANSI.BOLD_CYAN), inline: true },
+          { name: "Errors", value: heroNumber(String(errorCount), errorCount > 0 ? "failed" : "all ok", errorCount > 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN), inline: true },
+          { name: "State", value: tableBlock },
+        ],
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      })],
+    };
+  }
+
+  if (sub.name === "threads") {
+    const db = getDb();
+    const [startupRow] = await db
+      .select({ metadata: discordSyncState.metadata, lastSync: discordSyncState.lastSuccessfulSyncAt })
+      .from(discordSyncState)
+      .where(eq(discordSyncState.key, `guild:${guildId}:startup`))
+      .limit(1);
+
+    const meta = startupRow?.metadata as { threads?: number; channels?: number; messages?: number; warnings?: string[] } | null;
+    return {
+      embeds: [makeEmbed(ctx, {
+        title: "🧵  Thread Status",
+        description: `From last worker startup${startupRow?.lastSync ? ` · ${relTs(startupRow.lastSync)}` : " · worker has not run"} · restart with \`npm run discord:worker\` to rejoin`,
+        color: COLOR_AZURE,
+        fields: [
+          { name: "Threads Joined", value: heroNumber(String(meta?.threads ?? "?"), "on last startup", ANSI.BOLD_CYAN), inline: true },
+          { name: "Channels Synced", value: heroNumber(String(meta?.channels ?? "?"), "guild channels", ANSI.BOLD_GREEN), inline: true },
+          { name: "Messages Imported", value: heroNumber(String(meta?.messages ?? "?"), "on last startup", ANSI.BOLD_YELLOW), inline: true },
+        ],
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      })],
+    };
+  }
+
+  return errorPayload(ctx, "Unknown ops command", "Available: `link_project`, `resync`, `settings`, `decisions`, `blockers`, `summary`, `extract`, `threads`.", COLOR_GOLD);
 }
 
 function parseDueDateInput(value: string): { value: string | null; error?: string } {

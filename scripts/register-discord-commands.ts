@@ -161,6 +161,43 @@ const commands = [
         description: "Show ops bot routing and worker settings",
         type: 1,
       },
+      {
+        name: "decisions",
+        description: "Show AI-extracted decisions from ops channels",
+        type: 1,
+        options: [
+          { name: "project", description: "Filter by project name (partial match)", type: 3, required: false },
+          { name: "days", description: "Look back N days (default 7)", type: 4, required: false, min_value: 1, max_value: 30 },
+        ],
+      },
+      {
+        name: "blockers",
+        description: "Show AI-extracted blockers from ops channels",
+        type: 1,
+        options: [
+          { name: "project", description: "Filter by project name (partial match)", type: 3, required: false },
+          { name: "days", description: "Look back N days (default 14)", type: 4, required: false, min_value: 1, max_value: 30 },
+        ],
+      },
+      {
+        name: "summary",
+        description: "Ops extraction summary — decisions, blockers, action items across projects",
+        type: 1,
+        options: [
+          { name: "project", description: "Filter by project name (partial match)", type: 3, required: false },
+          { name: "days", description: "Look back N days (default 7)", type: 4, required: false, min_value: 1, max_value: 30 },
+        ],
+      },
+      {
+        name: "extract",
+        description: "Show last AI extraction sync state per linked channel",
+        type: 1,
+      },
+      {
+        name: "threads",
+        description: "Show last known thread join count from the worker startup",
+        type: 1,
+      },
     ],
   },
 ];
