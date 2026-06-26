@@ -55,8 +55,8 @@ import {
   paint,
   relTs,
   shortCalendar,
-} from "@/lib/discord/visuals";
-import { sendPublicBotMessage } from "@/lib/discord/public-bot-log";
+} from "@/server/discord/visuals";
+import { sendPublicBotMessage } from "@/server/discord/public-bot-log";
 import { formatUsd } from "@/lib/format-money";
 import { and, desc, eq, gte, ilike, notInArray, or } from "drizzle-orm";
 

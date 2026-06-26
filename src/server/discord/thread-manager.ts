@@ -1,6 +1,6 @@
 import type { Guild, ThreadChannel } from "discord.js";
-import { getDb } from "@/db";
-import { discordChannels } from "@/db/schema";
+import { getDb } from "../../db";
+import { discordChannels } from "../../db/schema";
 
 async function withTimeout<T>(label: string, promise: Promise<T>, ms = 20_000): Promise<T | null> {
   let timeout: ReturnType<typeof setTimeout> | null = null;

@@ -22,10 +22,10 @@ import {
   projectDiscordLinks,
   projects,
 } from "../../db/schema";
-import { extractAndStore, extractChannelMessages, generateOpsSummary, type ChannelExtractionInput, type MessageInput } from "../../lib/discord/ai-extractor";
-import { hasAnyProjectDiscordLinks, runBasicOpsRiskDetectors } from "../../lib/discord/ops-detectors";
-import { recordBotAuditAndLog } from "../../lib/discord/public-bot-log";
-import { joinAllThreads } from "../../lib/discord/thread-manager";
+import { extractAndStore, extractChannelMessages, generateOpsSummary, type ChannelExtractionInput, type MessageInput } from "./ai-extractor";
+import { hasAnyProjectDiscordLinks, runBasicOpsRiskDetectors } from "./ops-detectors";
+import { recordBotAuditAndLog } from "./public-bot-log";
+import { joinAllThreads } from "./thread-manager";
 import { loadEnvForCli } from "../env/load-env-for-cli";
 
 loadEnvForCli();

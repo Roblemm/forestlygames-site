@@ -44,5 +44,6 @@ next-env.d.ts
 # local workspace / planning artifacts
 .codex/
 .agents/
+.cursor/
 work/
 docs/superpowers/
