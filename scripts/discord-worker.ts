@@ -8,6 +8,7 @@ import {
   type GuildMember,
   type Message,
   type Role,
+  type ThreadChannel,
 } from "discord.js";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -21,9 +22,12 @@ import {
   discordSyncState,
   discordUsers,
   projectDiscordLinks,
+  projects,
 } from "../src/db/schema";
 import { recordBotAuditAndLog } from "../src/lib/discord/public-bot-log";
 import { hasAnyProjectDiscordLinks, runBasicOpsRiskDetectors } from "../src/lib/discord/ops-detectors";
+import { extractAndStore, type MessageInput } from "../src/lib/discord/ai-extractor";
+import { joinAllThreads } from "../src/lib/discord/thread-manager";
 
 loadEnvForCli();
 
@@ -32,7 +36,6 @@ const guildId = process.env.DISCORD_GUILD_ID;
 const catchupDays = Number.parseInt(process.env.DISCORD_CATCHUP_DAYS ?? "14", 10);
 const catchupMessageLimit = Number.parseInt(process.env.DISCORD_CATCHUP_MESSAGE_LIMIT ?? "500", 10);
 const enableMemberIntent = process.env.DISCORD_WORKER_ENABLE_MEMBER_INTENT === "true";
-const enableMessageContentIntent = process.env.DISCORD_WORKER_ENABLE_MESSAGE_CONTENT_INTENT === "true";
 
 if (!token || !guildId) {
   console.error("Missing DISCORD_BOT_TOKEN or DISCORD_GUILD_ID");
@@ -42,6 +45,7 @@ if (!token || !guildId) {
 type CatchupSummary = {
   roles: number;
   channels: number;
+  threads: number;
   members: number;
   messages: number;
   membershipRows: number;
@@ -52,6 +56,7 @@ type CatchupSummary = {
 };
 
 const db = getDb();
+
 
 function discordChannelTypeName(type: ChannelType): string {
   return ChannelType[type] ?? String(type);
@@ -121,14 +126,7 @@ async function upsertRole(guild: Guild, role: Role): Promise<void> {
     })
     .onConflictDoUpdate({
       target: discordRoles.id,
-      set: {
-        guildId: guild.id,
-        name: role.name,
-        color: role.color,
-        position: role.position,
-        isManaged: role.managed,
-        updatedAt: new Date(),
-      },
+      set: { guildId: guild.id, name: role.name, color: role.color, position: role.position, isManaged: role.managed, updatedAt: new Date() },
     });
 }
 
@@ -151,16 +149,7 @@ async function upsertChannel(guild: Guild, channel: SyncableGuildChannel): Promi
     })
     .onConflictDoUpdate({
       target: discordChannels.id,
-      set: {
-        guildId: guild.id,
-        parentId,
-        parentName,
-        name: channel.name,
-        channelType: discordChannelTypeName(channel.type),
-        purpose: channelPurpose(channel),
-        isArchived: false,
-        updatedAt: new Date(),
-      },
+      set: { guildId: guild.id, parentId, parentName, name: channel.name, channelType: discordChannelTypeName(channel.type), purpose: channelPurpose(channel), isArchived: false, updatedAt: new Date() },
     });
 }
 
@@ -200,11 +189,9 @@ async function upsertSyncState(input: {
 
 async function syncGuildStructure(guild: Guild): Promise<Pick<CatchupSummary, "roles" | "channels">> {
   const [roles, channels] = await Promise.all([guild.roles.fetch(), guild.channels.fetch()]);
-
   for (const role of roles.values()) {
     if (role) await upsertRole(guild, role);
   }
-
   let channelCount = 0;
   for (const channel of channels.values()) {
     if (channel && "guild" in channel && !channel.isThread()) {
@@ -212,52 +199,31 @@ async function syncGuildStructure(guild: Guild): Promise<Pick<CatchupSummary, "r
       channelCount += 1;
     }
   }
-
   return { roles: roles.size, channels: channelCount };
 }
 
 async function syncMembers(guild: Guild): Promise<Pick<CatchupSummary, "members" | "membershipRows">> {
   if (!enableMemberIntent) {
-    console.warn(
-      "[discord worker] member catch-up skipped. Set DISCORD_WORKER_ENABLE_MEMBER_INTENT=true after enabling Server Members Intent in the Discord Developer Portal.",
-    );
     return { members: 0, membershipRows: 0 };
   }
-
   const links = await db.select().from(projectDiscordLinks).where(eq(projectDiscordLinks.guildId, guild.id));
   const roleLinks = links.filter((link) => link.accessRoleId);
   const members = await guild.members.fetch();
   let membershipRows = 0;
-
   for (const member of members.values()) {
     await upsertDiscordUser(member);
-
     for (const link of roleLinks) {
       if (!link.accessRoleId || !member.roles.cache.has(link.accessRoleId)) continue;
-
       await db
         .insert(developerProjectMemberships)
-        .values({
-          discordUserId: member.user.id,
-          projectId: link.projectId,
-          roleId: link.accessRoleId,
-          detectedSource: "role_catchup",
-          isActive: true,
-          updatedAt: new Date(),
-        })
+        .values({ discordUserId: member.user.id, projectId: link.projectId, roleId: link.accessRoleId, detectedSource: "role_catchup", isActive: true, updatedAt: new Date() })
         .onConflictDoUpdate({
           target: [developerProjectMemberships.discordUserId, developerProjectMemberships.projectId],
-          set: {
-            roleId: link.accessRoleId,
-            detectedSource: "role_catchup",
-            isActive: true,
-            updatedAt: new Date(),
-          },
+          set: { roleId: link.accessRoleId, detectedSource: "role_catchup", isActive: true, updatedAt: new Date() },
         });
       membershipRows += 1;
     }
   }
-
   return { members: members.size, membershipRows };
 }
 
@@ -268,148 +234,139 @@ async function recordMessageActivity(message: Message, projectId: string | null)
 
   await db
     .insert(discordUsers)
-    .values({
-      id: message.author.id,
-      username: message.author.username,
-      globalName: message.author.globalName,
-      avatar: message.author.avatar,
-      isBot: message.author.bot,
-      lastSeenAt: createdAt,
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: discordUsers.id,
-      set: {
-        username: message.author.username,
-        globalName: message.author.globalName,
-        avatar: message.author.avatar,
-        isBot: message.author.bot,
-        isActive: true,
-        lastSeenAt: createdAt,
-        updatedAt: new Date(),
-      },
-    });
+    .values({ id: message.author.id, username: message.author.username, globalName: message.author.globalName, avatar: message.author.avatar, isBot: message.author.bot, lastSeenAt: createdAt, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: discordUsers.id, set: { username: message.author.username, globalName: message.author.globalName, avatar: message.author.avatar, isBot: message.author.bot, isActive: true, lastSeenAt: createdAt, updatedAt: new Date() } });
 
   await db
     .insert(discordMessageActivityDaily)
-    .values({
-      day,
-      discordUserId: message.author.id,
-      channelId: message.channel.id,
-      projectId,
-      messageCount: 1,
-      firstMessageAt: createdAt,
-      lastMessageAt: createdAt,
-      updatedAt: new Date(),
-    })
+    .values({ day, discordUserId: message.author.id, channelId: message.channel.id, projectId, messageCount: 1, firstMessageAt: createdAt, lastMessageAt: createdAt, updatedAt: new Date() })
     .onConflictDoUpdate({
-      target: [
-        discordMessageActivityDaily.day,
-        discordMessageActivityDaily.discordUserId,
-        discordMessageActivityDaily.channelId,
-      ],
-      set: {
-        projectId,
-        messageCount: sql`${discordMessageActivityDaily.messageCount} + 1`,
-        lastMessageAt: createdAt,
-        updatedAt: new Date(),
-      },
+      target: [discordMessageActivityDaily.day, discordMessageActivityDaily.discordUserId, discordMessageActivityDaily.channelId],
+      set: { projectId, messageCount: sql`${discordMessageActivityDaily.messageCount} + 1`, lastMessageAt: createdAt, updatedAt: new Date() },
     });
 
   if (projectId) {
     await db
       .insert(developerProjectMemberships)
-      .values({
-        discordUserId: message.author.id,
-        projectId,
-        detectedSource: "message_activity",
-        lastActiveAt: createdAt,
-        isActive: true,
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: [developerProjectMemberships.discordUserId, developerProjectMemberships.projectId],
-        set: {
-          detectedSource: "message_activity",
-          lastActiveAt: createdAt,
-          isActive: true,
-          updatedAt: new Date(),
-        },
-      });
+      .values({ discordUserId: message.author.id, projectId, detectedSource: "message_activity", lastActiveAt: createdAt, isActive: true, updatedAt: new Date() })
+      .onConflictDoUpdate({ target: [developerProjectMemberships.discordUserId, developerProjectMemberships.projectId], set: { detectedSource: "message_activity", lastActiveAt: createdAt, isActive: true, updatedAt: new Date() } });
   }
 
   return true;
 }
 
-async function catchUpMessages(guild: Guild): Promise<number> {
-  const links = await db
-    .select({
-      projectId: projectDiscordLinks.projectId,
-      channelId: projectDiscordLinks.channelId,
-    })
-    .from(projectDiscordLinks)
-    .where(and(eq(projectDiscordLinks.guildId, guild.id), sql`${projectDiscordLinks.channelId} is not null`));
-  let imported = 0;
+async function catchUpChannel(
+  guild: Guild,
+  channelId: string,
+  projectId: string,
+  projectName: string,
+): Promise<number> {
+  const channel = await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased() || channel.isDMBased()) return 0;
+
+  const [syncRow] = await db
+    .select({ lastDiscordSnowflake: discordSyncState.lastDiscordSnowflake })
+    .from(discordSyncState)
+    .where(eq(discordSyncState.key, `channel:${channelId}:messages`))
+    .limit(1);
+
+  const storedSnowflake = syncRow?.lastDiscordSnowflake ?? null;
   const cutoff = Date.now() - Math.max(catchupDays, 1) * 24 * 60 * 60 * 1000;
+  const channelName = "name" in channel ? channel.name : channelId;
+  const aiBuffer: MessageInput[] = [];
+  let imported = 0;
+  let newestSnowflake: string | null = storedSnowflake;
 
-  for (const link of links) {
-    if (!link.channelId) continue;
-    const channel = await guild.channels.fetch(link.channelId).catch(() => null);
-    if (!channel?.isTextBased() || channel.isDMBased()) continue;
-
-    let before: string | undefined;
-    let channelImported = 0;
-    let newestSnowflake: string | null = null;
-
-    while (channelImported < catchupMessageLimit) {
-      const batch = await channel.messages.fetch({ limit: Math.min(100, catchupMessageLimit - channelImported), before });
+  if (storedSnowflake) {
+    // Resume from last seen snowflake — only process messages newer than last run
+    let after: string = storedSnowflake;
+    while (imported < catchupMessageLimit) {
+      const batch = await channel.messages.fetch({ limit: Math.min(100, catchupMessageLimit - imported), after });
       if (batch.size === 0) break;
-
       for (const message of batch.values()) {
-        if (message.createdTimestamp < cutoff) continue;
-        const recorded = await recordMessageActivity(message, link.projectId);
-        if (recorded) {
-          imported += 1;
-          channelImported += 1;
-          if (!newestSnowflake || BigInt(message.id) > BigInt(newestSnowflake)) {
-            newestSnowflake = message.id;
-          }
+        const recorded = await recordMessageActivity(message, projectId);
+        if (!recorded) continue;
+        imported++;
+        if (!newestSnowflake || BigInt(message.id) > BigInt(newestSnowflake)) newestSnowflake = message.id;
+        if (message.content?.trim() && !message.author.bot) {
+          aiBuffer.push({ author: message.author.username, content: message.content, timestamp: new Date(message.createdTimestamp).toISOString() });
         }
       }
-
+      // With `after`, Discord returns ascending order; last() is the newest in the batch
+      after = batch.last()?.id ?? after;
+      if (batch.size < 100) break;
+    }
+  } else {
+    // First run for this channel — use date-based cutoff, fetching backward from now
+    let before: string | undefined;
+    while (imported < catchupMessageLimit) {
+      const batch = await channel.messages.fetch({ limit: Math.min(100, catchupMessageLimit - imported), before });
+      if (batch.size === 0) break;
+      for (const message of batch.values()) {
+        if (message.createdTimestamp < cutoff) continue;
+        const recorded = await recordMessageActivity(message, projectId);
+        if (!recorded) continue;
+        imported++;
+        if (!newestSnowflake || BigInt(message.id) > BigInt(newestSnowflake)) newestSnowflake = message.id;
+        if (message.content?.trim() && !message.author.bot) {
+          aiBuffer.push({ author: message.author.username, content: message.content, timestamp: new Date(message.createdTimestamp).toISOString() });
+        }
+      }
       const oldest = batch.last();
       before = oldest?.id;
       if (!oldest || oldest.createdTimestamp < cutoff || batch.size < 100) break;
     }
+    // `before`-based fetch returns newest→oldest; reverse so AI sees chronological order
+    aiBuffer.reverse();
+  }
 
-    await upsertSyncState({
-      key: `channel:${link.channelId}:messages`,
-      guildId: guild.id,
-      scope: "channel_messages",
-      channelId: link.channelId,
-      lastDiscordSnowflake: newestSnowflake,
-      metadata: { imported: channelImported, catchupDays },
-    });
+  await upsertSyncState({
+    key: `channel:${channelId}:messages`,
+    guildId: guild.id,
+    scope: "channel_messages",
+    channelId,
+    lastDiscordSnowflake: newestSnowflake,
+    metadata: { imported, catchupDays },
+  });
+
+  if (aiBuffer.length > 0) {
+    console.log(`[discord worker] extracting ops from ${aiBuffer.length} messages in ${channelName}…`);
+    await extractAndStore(projectId, projectName, channelName, aiBuffer).catch(console.error);
   }
 
   return imported;
 }
 
+async function catchUpMessages(guild: Guild): Promise<number> {
+  const links = await db
+    .select({ projectId: projectDiscordLinks.projectId, channelId: projectDiscordLinks.channelId, projectName: projects.name })
+    .from(projectDiscordLinks)
+    .innerJoin(projects, eq(projectDiscordLinks.projectId, projects.id))
+    .where(and(eq(projectDiscordLinks.guildId, guild.id), sql`${projectDiscordLinks.channelId} is not null`));
+
+  let total = 0;
+  for (const link of links) {
+    if (!link.channelId) continue;
+    total += await catchUpChannel(guild, link.channelId, link.projectId, link.projectName);
+  }
+  return total;
+}
+
 async function runStartupCatchup(guild: Guild): Promise<CatchupSummary> {
   const warnings: string[] = [];
   const hasLinks = await hasAnyProjectDiscordLinks();
-  if (!hasLinks) {
-    warnings.push("No project Discord links are configured yet; message catch-up and detectors are scaffolded only.");
-  }
+  if (!hasLinks) warnings.push("No project Discord links configured; message catch-up and detectors are scaffolded only.");
 
   const structure = await syncGuildStructure(guild);
   const memberSummary = await syncMembers(guild);
+  const threads = await joinAllThreads(guild);
   const messages = hasLinks ? await catchUpMessages(guild) : 0;
   const risks = await runBasicOpsRiskDetectors({ activityLookbackDays: catchupDays });
 
-  const summary = {
+  const summary: CatchupSummary = {
     roles: structure.roles,
     channels: structure.channels,
+    threads,
     members: memberSummary.members,
     membershipRows: memberSummary.membershipRows,
     messages,
@@ -419,32 +376,23 @@ async function runStartupCatchup(guild: Guild): Promise<CatchupSummary> {
     warnings,
   };
 
-  await upsertSyncState({
-    key: `guild:${guild.id}:startup`,
-    guildId: guild.id,
-    scope: "guild_startup",
-    metadata: summary,
-  });
-
+  await upsertSyncState({ key: `guild:${guild.id}:startup`, guildId: guild.id, scope: "guild_startup", metadata: summary });
   return summary;
 }
 
-function summaryText(summary: CatchupSummary): string {
+function summaryText(s: CatchupSummary): string {
   const parts = [
-    `synced ${summary.members} members`,
-    `${summary.roles} roles`,
-    `${summary.channels} channels`,
-    `${summary.membershipRows} project memberships`,
-    `${summary.messages} recent messages`,
-    `${summary.riskCreated} risk events created`,
-    `${summary.riskUpdated} risk events refreshed`,
+    `synced ${s.members} members`,
+    `${s.roles} roles`,
+    `${s.channels} channels`,
+    `joined ${s.threads} threads`,
+    `${s.membershipRows} project memberships`,
+    `${s.messages} recent messages`,
+    `${s.riskCreated} risk events created`,
+    `${s.riskUpdated} risk events refreshed`,
   ];
-  if (summary.detectorSkipped > 0) {
-    parts.push("detectors waiting for project mappings");
-  }
-  if (summary.warnings.length > 0) {
-    parts.push(summary.warnings.join(" "));
-  }
+  if (s.detectorSkipped > 0) parts.push("detectors waiting for project mappings");
+  if (s.warnings.length > 0) parts.push(s.warnings.join(" "));
   return parts.join("; ");
 }
 
@@ -452,21 +400,17 @@ const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMessageTyping,
     ...(enableMemberIntent ? [GatewayIntentBits.GuildMembers] : []),
-    ...(enableMessageContentIntent ? [GatewayIntentBits.MessageContent] : []),
   ],
-  partials: [Partials.Channel],
+  partials: [Partials.Channel, Partials.Message],
 });
 
 client.once(Events.ClientReady, async () => {
   const guild = await client.guilds.fetch(guildId);
   console.log(`[discord worker] connected as ${client.user?.tag ?? client.user?.id}`);
   console.log(`[discord worker] catch-up window ${catchupDays} day(s), message limit ${catchupMessageLimit}/channel`);
-  console.log(
-    `[discord worker] intents: members=${enableMemberIntent ? "enabled" : "off"}, messageContent=${
-      enableMessageContentIntent ? "enabled" : "off"
-    }`,
-  );
 
   try {
     const summary = await runStartupCatchup(guild);
@@ -477,62 +421,75 @@ client.once(Events.ClientReady, async () => {
       eventType: "worker_startup",
       action: "startup_catchup",
       guildId: guild.id,
-      summary: `Local Discord worker startup catch-up: ${text}`,
+      summary: `Discord worker startup: ${text}`,
       metadata: summary,
-      embed: {
-        title: "Discord worker startup catch-up",
-        description: text,
-        color: summary.riskCreated > 0 ? 0xd4a254 : 0x5fca94,
-        timestamp: new Date().toISOString(),
-      },
+      embed: { title: "Discord worker startup", description: text, color: summary.riskCreated > 0 ? 0xd4a254 : 0x5fca94, timestamp: new Date().toISOString() },
     });
   } catch (error) {
     console.error("[discord worker] startup catch-up failed", error);
-    await upsertSyncState({
-      key: `guild:${guild.id}:startup`,
-      guildId: guild.id,
-      scope: "guild_startup",
-      lastError: error instanceof Error ? error.message : String(error),
-    });
+    await upsertSyncState({ key: `guild:${guildId}:startup`, guildId, scope: "guild_startup", lastError: error instanceof Error ? error.message : String(error) });
   }
 });
 
 client.on(Events.MessageCreate, async (message) => {
   if (!message.guild || message.author.bot) return;
+
+  const channelId = message.channel.id;
   const [link] = await db
-    .select({ projectId: projectDiscordLinks.projectId })
+    .select({ projectId: projectDiscordLinks.projectId, projectName: projects.name })
     .from(projectDiscordLinks)
-    .where(eq(projectDiscordLinks.channelId, message.channel.id))
+    .innerJoin(projects, eq(projectDiscordLinks.projectId, projects.id))
+    .where(eq(projectDiscordLinks.channelId, channelId))
     .limit(1);
-  await recordMessageActivity(message, link?.projectId ?? null).catch((error) => {
-    console.error("[discord worker] message activity failed", error);
-  });
+
+  await recordMessageActivity(message, link?.projectId ?? null).catch((err) => console.error("[discord worker] message activity failed", err));
+});
+
+client.on(Events.ThreadCreate, async (thread) => {
+  console.log(`[discord worker] new thread: ${thread.name} (${thread.id})`);
+  // Upsert the thread channel record
+  const db2 = getDb();
+  await db2
+    .insert(discordChannels)
+    .values({ id: thread.id, guildId: thread.guildId, parentId: thread.parentId, parentName: thread.parent?.name ?? null, name: thread.name, channelType: "GuildPublicThread", purpose: "unknown", isArchived: false, updatedAt: new Date() })
+    .onConflictDoUpdate({ target: discordChannels.id, set: { name: thread.name, isArchived: false, updatedAt: new Date() } })
+    .catch(console.error);
+
+  // Join it
+  if (!thread.archived && !thread.locked) {
+    await thread.join().catch(console.error);
+  }
+});
+
+client.on(Events.ThreadUpdate, async (_old, thread) => {
+  if (!thread.archived && !thread.locked && !thread.joined) {
+    await thread.join().catch(console.error);
+  }
 });
 
 client.on(Events.GuildMemberUpdate, async (_oldMember, newMember) => {
-  await upsertDiscordUser(newMember).catch((error) => {
-    console.error("[discord worker] member update failed", error);
-  });
+  await upsertDiscordUser(newMember).catch((err) => console.error("[discord worker] member update failed", err));
 });
 
 client.on(Events.ChannelCreate, async (channel) => {
   if (!("guild" in channel) || channel.isDMBased() || channel.isThread()) return;
-  const syncable = channel as SyncableGuildChannel;
-  await upsertChannel(syncable.guild, syncable).catch((error) => {
-    console.error("[discord worker] channel create failed", error);
-  });
+  await upsertChannel((channel as SyncableGuildChannel).guild, channel as SyncableGuildChannel).catch((err) => console.error("[discord worker] channel create failed", err));
+  // Immediately load and join threads in this new channel
+  if ("threads" in channel) {
+    const active = await channel.threads.fetchActive().catch(() => null);
+    for (const thread of active?.threads.values() ?? []) {
+      if (!thread.archived && !thread.locked) await thread.join().catch(console.error);
+    }
+  }
 });
 
 client.on(Events.ChannelUpdate, async (_oldChannel, newChannel) => {
   if (!("guild" in newChannel) || newChannel.isDMBased() || newChannel.isThread()) return;
-  const syncable = newChannel as SyncableGuildChannel;
-  await upsertChannel(syncable.guild, syncable).catch((error) => {
-    console.error("[discord worker] channel update failed", error);
-  });
+  await upsertChannel((newChannel as SyncableGuildChannel).guild, newChannel as SyncableGuildChannel).catch((err) => console.error("[discord worker] channel update failed", err));
 });
 
 process.on("SIGINT", () => {
-  console.log("[discord worker] shutting down");
+  console.log("[discord worker] shutting down…");
   client.destroy();
   process.exit(0);
 });
@@ -540,17 +497,7 @@ process.on("SIGINT", () => {
 client.login(token).catch((error) => {
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes("disallowed intents")) {
-    console.error(
-      [
-        "[discord worker] Discord rejected one or more Gateway intents.",
-        "",
-        "The worker now runs without privileged intents by default. If this still appears, check your env:",
-        "- Leave DISCORD_WORKER_ENABLE_MEMBER_INTENT unset/false unless Server Members Intent is enabled in the Discord Developer Portal.",
-        "- Leave DISCORD_WORKER_ENABLE_MESSAGE_CONTENT_INTENT unset/false unless Message Content Intent is enabled in the Discord Developer Portal.",
-        "",
-        "Portal path: Discord Developer Portal -> your app -> Bot -> Privileged Gateway Intents.",
-      ].join("\n"),
-    );
+    console.error("[discord worker] Disallowed intents — enable MessageContent in Discord Developer Portal → Bot → Privileged Gateway Intents.");
     process.exit(1);
   }
   console.error("[discord worker] login failed", error);
