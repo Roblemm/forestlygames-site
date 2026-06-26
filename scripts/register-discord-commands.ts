@@ -198,6 +198,11 @@ const commands = [
         description: "Show last known thread join count from the worker startup",
         type: 1,
       },
+      {
+        name: "autosync",
+        description: "AI-match unlinked projects to Discord channels by name — confirm each one",
+        type: 1,
+      },
     ],
   },
 ];
