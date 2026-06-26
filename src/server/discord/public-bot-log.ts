@@ -1,5 +1,5 @@
-import { getDb } from "@/db";
-import { botAuditLog, discordUsers } from "@/db/schema";
+import { getDb } from "../../db";
+import { botAuditLog, discordUsers } from "../../db/schema";
 
 export type DiscordEmbed = {
   title?: string;

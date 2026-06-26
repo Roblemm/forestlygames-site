@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 
-import { getDb } from "@/db";
+import { getDb } from "../../db";
 import {
   agreementThreads,
   commitments,
@@ -9,7 +9,7 @@ import {
   opsRiskEvents,
   projectDiscordLinks,
   projects,
-} from "@/db/schema";
+} from "../../db/schema";
 
 type DetectorResult = {
   created: number;

@@ -1,5 +1,5 @@
-import { getDb } from "@/db";
-import { projectActivityLog } from "@/db/schema";
+import { getDb } from "../../db";
+import { projectActivityLog } from "../../db/schema";
 
 const OLLAMA_BASE = process.env.OLLAMA_URL ?? "http://localhost:11434/v1";
 const MODEL = process.env.OLLAMA_MODEL ?? "qwen2.5:7b";
