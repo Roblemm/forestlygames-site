@@ -2,7 +2,7 @@
  * Ensure the GMG studio exists with a hard cap, plus Coffee's GMG Fund ledger + KPI setting. Safe to run repeatedly.
  * Usage: `npx tsx scripts/ensure-gmg.ts [cap]`  (default cap: 5000.00)
  */
-import { loadEnvForCli } from "./load-env-for-cli";
+import { loadEnvForCli } from "../src/server/env/load-env-for-cli";
 
 loadEnvForCli();
 
