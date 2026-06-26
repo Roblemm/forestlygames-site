@@ -1,7 +1,7 @@
 /**
  * Seed studios and optional demo rows. Run after migrations: `npm run db:migrate` then `npm run db:seed`
  */
-import { loadEnvForCli } from "./load-env-for-cli";
+import { loadEnvForCli } from "../src/server/env/load-env-for-cli";
 
 loadEnvForCli();
 
