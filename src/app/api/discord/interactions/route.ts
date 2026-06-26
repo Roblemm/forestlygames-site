@@ -177,8 +177,10 @@ type DiscordModalPayload = {
 };
 
 type DiscordPayload = {
-  embeds: DiscordEmbed[];
+  content?: string;
+  embeds?: DiscordEmbed[];
   components?: DiscordActionRow[];
+  flags?: number;
 };
 
 type DiscordInteraction = {
@@ -2676,114 +2678,61 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
   }
 
   if (sub.name === "summary") {
-    const days = Math.min(Math.max(Number(sub.options.days ?? 7), 1), 30);
-    const projectFilter = String(sub.options.project ?? "").trim();
-    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-    const dayStr = cutoff.toISOString().slice(0, 10);
     const db = getDb();
+    const [summaryRow] = await db
+      .select({ metadata: discordSyncState.metadata, updatedAt: discordSyncState.updatedAt })
+      .from(discordSyncState)
+      .where(and(eq(discordSyncState.key, `guild:${guildId}:ops_summary`), eq(discordSyncState.guildId, guildId)))
+      .limit(1);
 
-    // Guild-wide stats (no project links needed)
-    const [[chRow], [userRow], [projRow], [linkedRow]] = await Promise.all([
-      db.select({ n: sql<number>`cast(count(*) as integer)` }).from(discordChannels).where(eq(discordChannels.guildId, guildId)),
-      db.select({ n: sql<number>`cast(count(*) as integer)` }).from(discordUsers),
-      db.select({ n: sql<number>`cast(count(*) as integer)` }).from(projects),
-      db.select({ n: sql<number>`cast(count(distinct ${projectDiscordLinks.projectId}) as integer)` }).from(projectDiscordLinks).where(eq(projectDiscordLinks.guildId, guildId)),
-    ]);
-    const channelCount = chRow?.n ?? 0;
-    const userCount = userRow?.n ?? 0;
-    const projectCount = projRow?.n ?? 0;
-    const linkedCount = linkedRow?.n ?? 0;
-    const unlinked = projectCount - linkedCount;
-
-    // Message activity across ALL channels (last N days)
-    const activityRows = await db
-      .select({
-        channelName: discordChannels.name,
-        parentName: discordChannels.parentName,
-        total: sql<number>`cast(sum(${discordMessageActivityDaily.messageCount}) as integer)`,
-      })
-      .from(discordMessageActivityDaily)
-      .leftJoin(discordChannels, eq(discordMessageActivityDaily.channelId, discordChannels.id))
-      .where(gte(discordMessageActivityDaily.day, dayStr))
-      .groupBy(discordMessageActivityDaily.channelId, discordChannels.name, discordChannels.parentName)
-      .orderBy(desc(sql`sum(${discordMessageActivityDaily.messageCount})`))
-      .limit(10);
-    const totalMessages = activityRows.reduce((s, r) => s + Number(r.total), 0);
-
-    // AI extraction totals (from linked channels)
-    type ExMeta = { extraction?: { decisions?: unknown[]; action_items?: unknown[]; blockers?: unknown[]; budget_mentions?: unknown[]; hiring_needs?: unknown[] } };
-    const extractionWhere = [
-      eq(projectActivityLog.eventType, "ai_ops_extraction"),
-      gte(projectActivityLog.createdAt, cutoff),
-      ...(projectFilter ? [ilike(projects.name, `%${projectFilter}%`)] : []),
-    ];
-    const exRows = await db
-      .select({ metadata: projectActivityLog.metadata })
-      .from(projectActivityLog)
-      .innerJoin(projects, eq(projectActivityLog.projectId, projects.id))
-      .where(and(...extractionWhere))
-      .limit(100);
-    const exTotals = { decisions: 0, actions: 0, blockers: 0, budget: 0, hiring: 0 };
-    for (const r of exRows) {
-      const e = (r.metadata as ExMeta)?.extraction;
-      if (!e) continue;
-      exTotals.decisions += e.decisions?.length ?? 0;
-      exTotals.actions += e.action_items?.length ?? 0;
-      exTotals.blockers += e.blockers?.length ?? 0;
-      exTotals.budget += e.budget_mentions?.length ?? 0;
-      exTotals.hiring += e.hiring_needs?.length ?? 0;
+    if (!summaryRow) {
+      return {
+        content: "**No ops summary yet.** The worker generates this on startup by scanning all channels with Ollama. Restart the worker (`npm run discord:worker`) to generate one.",
+        flags: EPHEMERAL,
+      };
     }
 
-    const embeds: DiscordEmbed[] = [makeEmbed(ctx, {
-      title: `📊  Ops Summary · last ${days}d`,
-      description: unlinked > 0
-        ? `${unlinked} project${unlinked === 1 ? "" : "s"} not yet linked — run \`/ops autosync\` to map them · ${relTs(new Date())}`
-        : `All ${projectCount} projects linked · ${relTs(new Date())}`,
-      color: unlinked > 0 ? COLOR_GOLD : (exTotals.blockers > 0 ? COLOR_DANGER : COLOR_FOREST),
-      fields: [
-        { name: "Channels", value: heroNumber(String(channelCount), "in guild", ANSI.BOLD_CYAN), inline: true },
-        { name: "Users", value: heroNumber(String(userCount), "tracked", ANSI.BOLD_GREEN), inline: true },
-        { name: "Projects", value: heroNumber(`${linkedCount}/${projectCount}`, "linked", unlinked > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN), inline: true },
-        { name: "Messages", value: heroNumber(String(totalMessages), `last ${days}d`, ANSI.BOLD_CYAN), inline: true },
-        { name: "AI Extractions", value: heroNumber(String(exRows.length), `last ${days}d`, exRows.length > 0 ? ANSI.BOLD_GREEN : ANSI.GRAY), inline: true },
-        { name: "Blockers", value: heroNumber(String(exTotals.blockers), "flagged", exTotals.blockers > 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN), inline: true },
-      ],
-      ...thumbnail(ctx, ASSET_FOREST_MARK),
-    })];
+    type SummaryMeta = { narrative?: string; generatedAt?: string; channelsScanned?: number; channelsWithData?: number };
+    const meta = summaryRow.metadata as SummaryMeta | null;
+    const narrative = meta?.narrative ?? "";
+    const generatedAt = meta?.generatedAt ? new Date(meta.generatedAt) : summaryRow.updatedAt;
+    const scanned = meta?.channelsScanned ?? 0;
+    const withData = meta?.channelsWithData ?? 0;
 
-    if (activityRows.length > 0) {
-      const tableRows = activityRows.map((r) => ({
-        channel: clip(r.channelName ?? "?", 22),
-        parent: clip(r.parentName ?? "", 14),
-        msgs: String(r.total),
-      }));
-      embeds.push(makeEmbed(ctx, {
-        title: `Most active channels · last ${days}d`,
-        color: COLOR_CANOPY,
-        description: ansiBlock(ansiTable(tableRows, [
-          { key: "channel", header: "Channel", width: 22 },
-          { key: "parent", header: "Category", width: 14 },
-          { key: "msgs", header: "Msgs", width: 5, align: "right" },
-        ])),
-      }));
+    if (!narrative) {
+      return {
+        content: "**Ops summary is empty.** Restart the worker to regenerate.",
+        flags: EPHEMERAL,
+      };
     }
 
-    if (exRows.length > 0) {
-      embeds.push(makeEmbed(ctx, {
-        title: "AI Extraction Totals",
-        color: exTotals.blockers > 0 ? COLOR_GOLD : COLOR_AZURE,
-        fields: [
-          { name: "Decisions", value: String(exTotals.decisions), inline: true },
-          { name: "Action Items", value: String(exTotals.actions), inline: true },
-          { name: "Blockers", value: String(exTotals.blockers), inline: true },
-          { name: "Budget Mentions", value: String(exTotals.budget), inline: true },
-          { name: "Hiring Needs", value: String(exTotals.hiring), inline: true },
-          { name: "Chunks", value: String(exRows.length), inline: true },
-        ],
-      }));
+    const header = `**Ops Briefing** · generated ${relTs(generatedAt)} · ${withData}/${scanned} channels had ops data\n\n`;
+    const fullText = header + narrative;
+
+    // Split into chunks of ≤1900 chars at paragraph boundaries to fit Discord message limit
+    const chunks: string[] = [];
+    let remaining = fullText;
+    while (remaining.length > 0) {
+      if (remaining.length <= 1900) {
+        chunks.push(remaining);
+        break;
+      }
+      // Find last paragraph break before 1900
+      const slice = remaining.slice(0, 1900);
+      const lastBreak = slice.lastIndexOf("\n\n");
+      const cutAt = lastBreak > 0 ? lastBreak + 2 : 1900;
+      chunks.push(remaining.slice(0, cutAt));
+      remaining = remaining.slice(cutAt);
     }
 
-    return { embeds };
+    // Return first chunk as content; additional chunks as follow-up embeds
+    if (chunks.length === 1) {
+      return { content: chunks[0] };
+    }
+    return {
+      content: chunks[0],
+      embeds: chunks.slice(1).map((chunk) => ({ description: chunk, color: COLOR_FOREST })),
+    };
   }
 
   if (sub.name === "extract") {
