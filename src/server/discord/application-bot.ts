@@ -357,7 +357,12 @@ export function planApplicationThreadUpdate(input: {
   const role = input.role ? slugTicketPart(input.role) : existing.role;
   const tier = input.action === "tier" || input.action === "review" ? normalizeTier(input.tier) : existing.tier;
   const rating = input.action === "rate" || input.action === "review" ? normalizeRating(input.rating) : existing.rating;
-  const status = input.action === "decline" ? "declined" : input.action === "accept" ? "accepted" : "renamed";
+  const status =
+    input.action === "decline"
+      ? "declined"
+      : input.action === "accept"
+        ? "accepted"
+        : inferStatusFromThreadName(input.currentThreadName);
 
   return {
     newName: buildApplicationThreadName({ status, displayName: input.displayName, role, tier, rating }),
@@ -413,6 +418,13 @@ function normalizeRating(value: number | null | undefined): number | null {
 
 function stripThreadPrefix(threadName: string): string {
   return threadName.trim().replace(/^(?:✅|❌|🔵|💎|⭐|🟠|x|X)[-\s]+/, "");
+}
+
+function inferStatusFromThreadName(threadName: string | undefined): ApplicationThreadStatus {
+  const trimmed = (threadName ?? "").trim();
+  if (/^✅[-\s]+/.test(trimmed)) return "accepted";
+  if (/^(?:❌|x|X)[-\s]+/.test(trimmed)) return "declined";
+  return "renamed";
 }
 
 function stripReviewTokens(threadName: string): string {
