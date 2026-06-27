@@ -268,6 +268,19 @@ export function inferRoleFromThreadName(threadName: string | undefined, displayN
   return role;
 }
 
+export function inferDisplayNameFromThreadName(threadName: string | undefined): string | null {
+  const trimmed = (threadName ?? "").trim();
+  const withoutPrefix = stripThreadPrefix(trimmed);
+  const normalizedName = stripReviewTokens(withoutPrefix);
+  if (withoutPrefix === trimmed && normalizedName === withoutPrefix) return null;
+
+  const parts = normalizedName.split("-").filter(Boolean);
+  if (parts.length < 2) return null;
+
+  const candidate = slugApplicantName(parts[0] ?? "");
+  return candidate || null;
+}
+
 export function extractRoleFromApplicationEmbeds(messages: DiscordMessage[]): string | null {
   const gilbertMessages = messages
     .filter((message) => message.author?.id === GILBERT_BOT_ID)
@@ -535,6 +548,9 @@ export async function resolveApplicationRole(input: {
   const explicitRole = input.explicitRole?.trim();
   if (explicitRole) return explicitRole;
 
+  const threadRole = inferRoleFromThreadName(input.currentThreadName, input.displayName);
+  if (threadRole) return threadRole;
+
   const options = { token: input.token, fetcher: input.fetcher };
   const [initialMessages, recentMessages] = await Promise.all([
     fetchDiscordMessages(input.channelId, options, `limit=25&after=${input.channelId}`).catch(() => []),
@@ -543,7 +559,7 @@ export async function resolveApplicationRole(input: {
   const roleFromEmbed = extractRoleFromApplicationEmbeds(dedupeMessages([...initialMessages, ...recentMessages]));
   if (roleFromEmbed) return roleFromEmbed;
 
-  return inferRoleFromThreadName(input.currentThreadName, input.displayName);
+  return null;
 }
 
 export function isThreadChannel(channel: Pick<DiscordChannel, "type">): boolean {

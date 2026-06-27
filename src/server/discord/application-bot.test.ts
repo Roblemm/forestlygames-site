@@ -8,6 +8,7 @@ import {
   buildApplicationThreadName,
   hasApplicationReviewerRole,
   extractRoleFromApplicationEmbeds,
+  inferDisplayNameFromThreadName,
   inferRoleFromThreadName,
   joinApplicationThreads,
   joinThread,
@@ -75,6 +76,13 @@ describe("application bot ticket formatting", () => {
     assert.equal(inferRoleFromThreadName("jath-cool-scripter", "Jath Cool"), "scripter");
     assert.equal(inferRoleFromThreadName("💎-t1-r9-jath-scripter", "Jath"), "scripter");
     assert.equal(inferRoleFromThreadName("jath-439", "Jath"), null);
+  });
+
+  it("infers the applicant display name from formatted review thread names", () => {
+    assert.equal(inferDisplayNameFromThreadName("💎-t1-r9-strangesyt-scripter"), "strangesyt");
+    assert.equal(inferDisplayNameFromThreadName("⭐-t2-jathcool-builder"), "jathcool");
+    assert.equal(inferDisplayNameFromThreadName("🔵-jath-scripter"), "jath");
+    assert.equal(inferDisplayNameFromThreadName("old-thread-name"), null);
   });
 
   it("parses existing tier/rating/role from review thread names", () => {
@@ -214,6 +222,23 @@ describe("application applicant detection", () => {
     });
 
     assert.equal(role, "Scripter");
+  });
+
+  it("uses the current thread role without fetching messages again", async () => {
+    let fetchCalls = 0;
+    const role = await resolveApplicationRole({
+      channelId: "thread-1",
+      currentThreadName: "💎-t1-r9-strangesyt-scripter",
+      displayName: "STRANGES_YT",
+      token: "test-token",
+      fetcher: async () => {
+        fetchCalls += 1;
+        throw new Error("message fetch should not run when the thread already has a role");
+      },
+    });
+
+    assert.equal(role, "scripter");
+    assert.equal(fetchCalls, 0);
   });
 
   it("prefers the user mentioned in the initial ticket system message when they have an applicant role", async () => {
