@@ -12,6 +12,7 @@ import {
   inferRoleFromThreadName,
   joinApplicationThreads,
   joinThread,
+  planApplicationThreadUpdateFromCurrentName,
   planApplicationThreadUpdate,
   parseReviewFromThreadName,
   resolveApplicationRole,
@@ -125,16 +126,64 @@ describe("application bot ticket formatting", () => {
   });
 
   it("plans accept as a rename-only action with the check mark prefix", () => {
-    const plan = planApplicationThreadUpdate({
+    const plan = planApplicationThreadUpdateFromCurrentName({
+      action: "accept",
+      currentThreadName: "🔵-larapauley-ui",
+    });
+
+    assert.equal(plan.newName, "✅-larapauley-ui");
+    assert.equal(plan.sendDeclineMessage, false);
+    assert.equal(plan.archiveThread, false);
+  });
+
+  it("plans accept by only replacing the current status prefix", () => {
+    const plan = planApplicationThreadUpdateFromCurrentName({
       action: "accept",
       currentThreadName: "💎-t1-r9-jath-scripter",
-      displayName: "Jath",
-      role: null,
     });
 
     assert.equal(plan.newName, "✅-t1-r9-jath-scripter");
     assert.equal(plan.sendDeclineMessage, false);
     assert.equal(plan.archiveThread, false);
+  });
+
+  it("plans rating, tier, review, and decline directly from the current thread name", () => {
+    assert.equal(
+      planApplicationThreadUpdateFromCurrentName({
+        action: "rate",
+        currentThreadName: "🔵-larapauley-ui",
+        rating: 8,
+      }).newName,
+      "🔵-r8-larapauley-ui",
+    );
+    assert.equal(
+      planApplicationThreadUpdateFromCurrentName({
+        action: "tier",
+        currentThreadName: "🔵-r8-larapauley-ui",
+        tier: 1,
+      }).newName,
+      "💎-t1-r8-larapauley-ui",
+    );
+    assert.equal(
+      planApplicationThreadUpdateFromCurrentName({
+        action: "review",
+        currentThreadName: "🔵-larapauley-ui",
+        tier: 2,
+        rating: 7,
+      }).newName,
+      "⭐-t2-r7-larapauley-ui",
+    );
+    assert.deepEqual(
+      planApplicationThreadUpdateFromCurrentName({
+        action: "decline",
+        currentThreadName: "⭐-t2-r7-larapauley-ui",
+      }),
+      {
+        newName: "❌-t2-r7-larapauley-ui",
+        sendDeclineMessage: true,
+        archiveThread: false,
+      },
+    );
   });
 
   it("uses the fixed decline message", () => {
