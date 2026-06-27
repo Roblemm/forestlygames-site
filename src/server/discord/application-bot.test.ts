@@ -125,6 +125,28 @@ describe("application bot ticket formatting", () => {
     assert.equal(plan.archiveThread, false);
   });
 
+  it("preserves accepted or declined status when renaming applicant and role", () => {
+    assert.equal(
+      planApplicationThreadUpdate({
+        action: "rename",
+        currentThreadName: "✅-t1-r9-oldname-scripter",
+        displayName: "New Name",
+        role: "Builder",
+      }).newName,
+      "✅-t1-r9-newname-builder",
+    );
+
+    assert.equal(
+      planApplicationThreadUpdate({
+        action: "rename",
+        currentThreadName: "❌-r4-oldname-scripter",
+        displayName: "New Name",
+        role: "UI Artist",
+      }).newName,
+      "❌-r4-newname-ui-artist",
+    );
+  });
+
   it("plans accept as a rename-only action with the check mark prefix", () => {
     const plan = planApplicationThreadUpdateFromCurrentName({
       action: "accept",
