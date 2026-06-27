@@ -245,7 +245,7 @@ export function buildApplicationThreadName(input: {
 }): string {
   const tier = normalizeTier(input.tier);
   const rating = normalizeRating(input.rating);
-  const prefix = input.status === "declined" ? "❌" : tierEmoji(tier) ?? (rating ? "" : "🔵");
+  const prefix = input.status === "declined" ? "❌" : tierEmoji(tier) ?? "🔵";
   const displayName = slugApplicantName(input.displayName) || "applicant";
   const role = input.role ? slugTicketPart(input.role) : "";
   const reviewParts = [tier ? `t${tier}` : "", rating ? `r${rating}` : ""].filter(Boolean);

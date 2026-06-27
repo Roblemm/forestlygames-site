@@ -62,7 +62,7 @@ describe("application bot ticket formatting", () => {
     );
     assert.equal(
       buildApplicationThreadName({ status: "renamed", displayName: "Jath", role: "Scripter", rating: 8 }),
-      "r8-jath-scripter",
+      "🔵-r8-jath-scripter",
     );
   });
 
@@ -91,7 +91,7 @@ describe("application bot ticket formatting", () => {
       rating: 9,
       role: "scripter",
     });
-    assert.deepEqual(parseReviewFromThreadName("r8-jath-scripter", "Jath"), {
+    assert.deepEqual(parseReviewFromThreadName("🔵-r8-jath-scripter", "Jath"), {
       tier: null,
       rating: 8,
       role: "scripter",
