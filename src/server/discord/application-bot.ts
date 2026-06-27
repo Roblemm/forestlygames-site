@@ -13,6 +13,7 @@ Thank you again for your interest in the project, and we wish you the best movin
 — ForestlyGames' Hiring Team`;
 
 const DISCORD_API = "https://discord.com/api/v10";
+const APPLICANT_ROLE_IDS = new Set(["1456524665370710159", "1475079845934272624"]);
 
 type ApplicationCommandOption = {
   name: string;
@@ -44,12 +45,14 @@ type DiscordUser = {
 type DiscordMember = {
   nick?: string | null;
   user?: DiscordUser;
+  roles?: string[];
 };
 
 type DiscordMessage = {
   id: string;
   author?: DiscordUser;
   member?: DiscordMember;
+  mentions?: DiscordUser[];
   timestamp?: string;
 };
 
@@ -59,7 +62,7 @@ type DiscordChannel = {
   name?: string;
   owner_id?: string | null;
   parent_id?: string | null;
-  thread_metadata?: { archived?: boolean; locked?: boolean };
+  thread_metadata?: { archived?: boolean; locked?: boolean; archive_timestamp?: string };
 };
 
 type DiscordThreadList = {
@@ -69,50 +72,59 @@ type DiscordThreadList = {
 
 type RequestOptions = {
   token: string;
+  guildId?: string;
   fetcher?: typeof fetch;
+};
+
+type JoinApplicationThreadsOptions = RequestOptions & {
+  includeArchived?: boolean;
+  onProgress?: (progress: { scanned: number; attempted: number; joined: number; failed: number }) => void;
 };
 
 export const applicationCommands: ApplicationCommand[] = [
   {
-    name: "application",
-    description: "Manage application threads",
+    name: "rename",
+    description: "Rename this application thread",
     type: 1,
     default_member_permissions: "0",
     options: [
       {
-        name: "rename",
-        description: "Rename this application thread with the applicant name and role",
-        type: 1,
-        options: [
-          {
-            name: "role",
-            description: "Role the applicant is applying for, such as Scripter",
-            type: 3,
-            required: true,
-            min_length: 1,
-            max_length: 60,
-          },
-        ],
+        name: "role",
+        description: "Optional role, such as Scripter. If omitted, I try the current thread name.",
+        type: 3,
+        required: false,
+        min_length: 1,
+        max_length: 60,
       },
+    ],
+  },
+  {
+    name: "decline",
+    description: "Send the decline message, rename this thread, and close it",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
       {
-        name: "decline",
-        description: "Send the decline message, rename this thread, and close it",
-        type: 1,
-        options: [
-          {
-            name: "role",
-            description: "Role the applicant is applying for, such as Scripter",
-            type: 3,
-            required: true,
-            min_length: 1,
-            max_length: 60,
-          },
-        ],
+        name: "role",
+        description: "Optional role, such as Scripter. If omitted, I try the current thread name.",
+        type: 3,
+        required: false,
+        min_length: 1,
+        max_length: 60,
       },
+    ],
+  },
+  {
+    name: "join_threads",
+    description: "Join application threads in the configured channel",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
       {
-        name: "join_threads",
-        description: "Join active and recent archived application threads in the configured channel",
-        type: 1,
+        name: "include_archived",
+        description: "Also attempt archived threads. Best for terminal runs; may be slow in Discord.",
+        type: 5,
+        required: false,
       },
     ],
   },
@@ -129,15 +141,41 @@ export function slugTicketPart(value: string): string {
     .slice(0, 80);
 }
 
+export function slugApplicantName(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .slice(0, 80);
+}
+
 export function buildApplicationThreadName(input: {
   status: ApplicationThreadStatus;
   displayName: string;
-  role: string;
+  role?: string | null;
 }): string {
   const prefix = input.status === "declined" ? "❌" : "🔵";
-  const displayName = slugTicketPart(input.displayName) || "applicant";
-  const role = slugTicketPart(input.role) || "role";
-  return `${prefix}-${displayName}-${role}`.slice(0, 100);
+  const displayName = slugApplicantName(input.displayName) || "applicant";
+  const role = input.role ? slugTicketPart(input.role) : "";
+  return `${prefix}-${displayName}${role ? `-${role}` : ""}`.slice(0, 100);
+}
+
+export function inferRoleFromThreadName(threadName: string | undefined, displayName: string): string | null {
+  const trimmed = (threadName ?? "").trim();
+  if (!trimmed) return null;
+
+  const normalizedName = trimmed.replace(/^(?:❌|🔵|x|X)[-\s]+/, "");
+  const lowerName = normalizedName.toLowerCase();
+  const applicantSlugs = [slugApplicantName(displayName), slugTicketPart(displayName)].filter(Boolean);
+  const matchedApplicantSlug = applicantSlugs.find((slug) => lowerName.startsWith(`${slug}-`));
+  const roleCandidate = matchedApplicantSlug
+    ? normalizedName.slice(matchedApplicantSlug.length + 1)
+    : normalizedName.split("-").slice(1).join("-");
+  const role = slugTicketPart(roleCandidate);
+
+  if (!role || /^\d+$/.test(role)) return null;
+  return role;
 }
 
 export function getApplicationBotEnv() {
@@ -168,15 +206,19 @@ export async function registerApplicationCommands(): Promise<void> {
     { token },
   );
 
-  console.log("Registered", applicationCommands.length, "application bot guild command group.");
+  console.log("Registered", applicationCommands.length, "application bot guild commands.");
 }
 
 export async function fetchDiscordChannel(channelId: string, options: RequestOptions): Promise<DiscordChannel> {
   return discordFetch<DiscordChannel>(`/channels/${channelId}`, { method: "GET" }, options);
 }
 
-export async function fetchDiscordMessages(channelId: string, options: RequestOptions): Promise<DiscordMessage[]> {
-  return discordFetch<DiscordMessage[]>(`/channels/${channelId}/messages?limit=25`, { method: "GET" }, options);
+export async function fetchDiscordMessages(
+  channelId: string,
+  options: RequestOptions,
+  query = "limit=25",
+): Promise<DiscordMessage[]> {
+  return discordFetch<DiscordMessage[]>(`/channels/${channelId}/messages?${query}`, { method: "GET" }, options);
 }
 
 export async function fetchDiscordGuildMember(
@@ -219,24 +261,30 @@ export async function joinThread(threadId: string, options: RequestOptions): Pro
   }
 }
 
-export async function joinApplicationThreads(channelId: string, options: RequestOptions): Promise<{
+export async function joinApplicationThreads(channelId: string, options: JoinApplicationThreadsOptions): Promise<{
   scanned: number;
   joined: number;
+  failed: number;
 }> {
-  const lists = await Promise.all([
-    fetchThreadList(`/channels/${channelId}/threads/active`, options),
-    fetchThreadList(`/channels/${channelId}/threads/archived/public?limit=100`, options),
-    fetchThreadList(`/channels/${channelId}/threads/archived/private?limit=100`, options),
+  const includeArchived = options.includeArchived ?? true;
+  const [active, archivedPublic, archivedPrivate] = await Promise.all([
+    fetchActiveThreads(channelId, options),
+    includeArchived ? fetchArchivedThreads(channelId, `/channels/${channelId}/threads/archived/public`, options) : [],
+    includeArchived ? fetchArchivedThreads(channelId, `/channels/${channelId}/threads/archived/private`, options) : [],
   ]);
-  const threads = dedupeThreads(lists.flatMap((list) => list.threads ?? []));
+  const threads = dedupeThreads([...active, ...archivedPublic, ...archivedPrivate]);
   let joined = 0;
+  let failed = 0;
 
-  for (const thread of threads) {
+  for (let i = 0; i < threads.length; i += 1) {
+    const thread = threads[i];
     const ok = await joinThread(thread.id, options);
     if (ok) joined += 1;
+    else failed += 1;
+    options.onProgress?.({ scanned: threads.length, attempted: i + 1, joined, failed });
   }
 
-  return { scanned: threads.length, joined };
+  return { scanned: threads.length, joined, failed };
 }
 
 export async function resolveApplicantDisplayName(input: {
@@ -244,12 +292,18 @@ export async function resolveApplicantDisplayName(input: {
   channelId: string;
   commandMember?: DiscordMember | null;
   token: string;
+  fetcher?: typeof fetch;
 }): Promise<string> {
-  const options = { token: input.token };
-  const [channel, messages] = await Promise.all([
-    fetchDiscordChannel(input.channelId, options),
+  const options = { token: input.token, fetcher: input.fetcher };
+  const channel = await fetchDiscordChannel(input.channelId, options);
+  const [initialMessages, recentMessages] = await Promise.all([
+    fetchDiscordMessages(input.channelId, options, `limit=25&after=${input.channelId}`).catch(() => []),
     fetchDiscordMessages(input.channelId, options).catch(() => []),
   ]);
+  const messages = dedupeMessages([...initialMessages, ...recentMessages]);
+
+  const mentionedApplicant = await applicantFromMentions(input.guildId, messages, options);
+  if (mentionedApplicant) return mentionedApplicant;
 
   const humanMessages = messages
     .filter((message) => message.author && !message.author.bot)
@@ -282,10 +336,75 @@ async function fetchThreadList(path: string, options: RequestOptions): Promise<D
   }
 }
 
+async function fetchActiveThreads(channelId: string, options: RequestOptions): Promise<DiscordChannel[]> {
+  if (!options.guildId) return [];
+  const list = await fetchThreadList(`/guilds/${options.guildId}/threads/active`, options);
+  return (list.threads ?? []).filter((thread) => thread.parent_id === channelId);
+}
+
+async function fetchArchivedThreads(channelId: string, path: string, options: RequestOptions): Promise<DiscordChannel[]> {
+  const threads: DiscordChannel[] = [];
+  let before: string | null = null;
+
+  for (let page = 0; page < 25; page += 1) {
+    const query = before ? `?limit=100&before=${encodeURIComponent(before)}` : "?limit=100";
+    const list = await fetchThreadList(`${path}${query}`, options);
+    const pageThreads = list.threads ?? [];
+    threads.push(...pageThreads);
+
+    if (!list.has_more || pageThreads.length === 0) break;
+
+    const nextBefore = pageThreads[pageThreads.length - 1]?.thread_metadata?.archive_timestamp;
+    if (!nextBefore || nextBefore === before) break;
+    before = nextBefore;
+  }
+
+  return threads.filter((thread) => thread.parent_id === channelId);
+}
+
 function displayNameFromMember(member?: DiscordMember | null, user?: DiscordUser | null): string | null {
   const value = member?.nick ?? member?.user?.global_name ?? user?.global_name ?? member?.user?.username ?? user?.username ?? "";
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+async function applicantFromMentions(
+  guildId: string,
+  messages: DiscordMessage[],
+  options: RequestOptions,
+): Promise<string | null> {
+  const mentionedUsers = messages
+    .slice()
+    .sort((a, b) => String(a.timestamp ?? a.id).localeCompare(String(b.timestamp ?? b.id)))
+    .flatMap((message) => message.mentions ?? [])
+    .filter((user) => !user.bot);
+
+  let firstMentionName: string | null = null;
+  for (const user of mentionedUsers) {
+    if (!firstMentionName) firstMentionName = displayNameFromMember(null, user);
+
+    const member = await fetchDiscordGuildMember(guildId, user.id, options);
+    if (member && hasApplicantRole(member)) {
+      return displayNameFromMember(member, user);
+    }
+  }
+
+  return firstMentionName;
+}
+
+function hasApplicantRole(member: DiscordMember): boolean {
+  return (member.roles ?? []).some((roleId) => APPLICANT_ROLE_IDS.has(roleId));
+}
+
+function dedupeMessages(messages: DiscordMessage[]): DiscordMessage[] {
+  const seen = new Set<string>();
+  const result: DiscordMessage[] = [];
+  for (const message of messages) {
+    if (seen.has(message.id)) continue;
+    seen.add(message.id);
+    result.push(message);
+  }
+  return result;
 }
 
 function displayNameFromThreadName(name?: string): string | null {
@@ -313,20 +432,53 @@ async function discordFetch<T = unknown>(
   options: RequestOptions,
 ): Promise<T> {
   const fetcher = options.fetcher ?? fetch;
-  const res = await fetcher(`${DISCORD_API}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bot ${options.token}`,
-      ...(init.headers ?? {}),
-    },
-  });
+  const url = `${DISCORD_API}${path}`;
+  let lastError = "";
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Discord API ${res.status}: ${text}`);
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const res = await fetcher(url, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bot ${options.token}`,
+        ...(init.headers ?? {}),
+      },
+    });
+
+    if (res.status === 429 && attempt < 5) {
+      const text = await res.text().catch(() => "");
+      lastError = text;
+      const retryAfter = retryAfterMs(text, res.headers.get("retry-after"));
+      await sleep(retryAfter);
+      continue;
+    }
+
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new Error(`Discord API ${res.status}: ${text}`);
+    }
+
+    if (res.status === 204) return undefined as T;
+    return (await res.json()) as T;
   }
 
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  throw new Error(`Discord API 429: ${lastError}`);
+}
+
+function retryAfterMs(bodyText: string, retryAfterHeader: string | null): number {
+  try {
+    const body = JSON.parse(bodyText) as { retry_after?: number };
+    if (typeof body.retry_after === "number") return Math.max(0, Math.ceil(body.retry_after * 1000));
+  } catch {
+    // Fall through to the header/default handling below.
+  }
+
+  const headerSeconds = Number(retryAfterHeader);
+  if (Number.isFinite(headerSeconds)) return Math.max(0, Math.ceil(headerSeconds * 1000));
+
+  return 1_000;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
