@@ -14,6 +14,12 @@ Thank you again for your interest in the project, and we wish you the best movin
 
 const DISCORD_API = "https://discord.com/api/v10";
 const APPLICANT_ROLE_IDS = new Set(["1456524665370710159", "1475079845934272624"]);
+export const APPLICATION_REVIEWER_ROLE_IDS = new Set([
+  "1520203769315463361",
+  "1510283500765446294",
+  "1458398607664349322",
+  "1458806178078265346",
+]);
 
 type ApplicationCommandOption = {
   name: string;
@@ -22,6 +28,8 @@ type ApplicationCommandOption = {
   required?: boolean;
   min_length?: number;
   max_length?: number;
+  min_value?: number;
+  max_value?: number;
   options?: ApplicationCommandOption[];
 };
 
@@ -29,11 +37,13 @@ type ApplicationCommand = {
   name: string;
   description: string;
   type: number;
-  default_member_permissions: string;
+  default_member_permissions?: string;
   options?: ApplicationCommandOption[];
 };
 
 export type ApplicationThreadStatus = "renamed" | "declined";
+export type ApplicationTier = 1 | 2 | 3;
+export type ApplicationAction = "rename" | "decline" | "rate" | "tier" | "review";
 
 type DiscordUser = {
   id: string;
@@ -86,7 +96,6 @@ export const applicationCommands: ApplicationCommand[] = [
     name: "rename",
     description: "Rename this application thread",
     type: 1,
-    default_member_permissions: "0",
     options: [
       {
         name: "role",
@@ -102,7 +111,6 @@ export const applicationCommands: ApplicationCommand[] = [
     name: "decline",
     description: "Send the decline message, rename this thread, and close it",
     type: 1,
-    default_member_permissions: "0",
     options: [
       {
         name: "role",
@@ -115,10 +123,67 @@ export const applicationCommands: ApplicationCommand[] = [
     ],
   },
   {
+    name: "rate",
+    description: "Rate this applicant from 1 to 10",
+    type: 1,
+    options: [
+      {
+        name: "score",
+        description: "Rating from 1 to 10",
+        type: 4,
+        required: true,
+        min_value: 1,
+        max_value: 10,
+      },
+    ],
+  },
+  {
+    name: "tier",
+    description: "Set this applicant tier",
+    type: 1,
+    options: [
+      {
+        name: "tier",
+        description: "Tier from 1 to 3",
+        type: 4,
+        required: true,
+        min_value: 1,
+        max_value: 3,
+      },
+    ],
+  },
+  {
+    name: "review",
+    description: "Set both tier and rating for this applicant",
+    type: 1,
+    options: [
+      {
+        name: "tier",
+        description: "Tier from 1 to 3",
+        type: 4,
+        required: true,
+        min_value: 1,
+        max_value: 3,
+      },
+      {
+        name: "score",
+        description: "Rating from 1 to 10",
+        type: 4,
+        required: true,
+        min_value: 1,
+        max_value: 10,
+      },
+    ],
+  },
+  {
+    name: "panel",
+    description: "Show application review buttons for this thread",
+    type: 1,
+  },
+  {
     name: "join_threads",
     description: "Join application threads in the configured channel",
     type: 1,
-    default_member_permissions: "0",
     options: [
       {
         name: "include_archived",
@@ -154,28 +219,123 @@ export function buildApplicationThreadName(input: {
   status: ApplicationThreadStatus;
   displayName: string;
   role?: string | null;
+  tier?: number | null;
+  rating?: number | null;
 }): string {
-  const prefix = input.status === "declined" ? "❌" : "🔵";
+  const tier = normalizeTier(input.tier);
+  const rating = normalizeRating(input.rating);
+  const prefix = input.status === "declined" ? "❌" : tierEmoji(tier) ?? (rating ? "" : "🔵");
   const displayName = slugApplicantName(input.displayName) || "applicant";
   const role = input.role ? slugTicketPart(input.role) : "";
-  return `${prefix}-${displayName}${role ? `-${role}` : ""}`.slice(0, 100);
+  const reviewParts = [tier ? `t${tier}` : "", rating ? `r${rating}` : ""].filter(Boolean);
+  const body = [...reviewParts, displayName, ...(role ? [role] : [])].join("-");
+  return `${prefix ? `${prefix}-` : ""}${body}`.slice(0, 100);
 }
 
 export function inferRoleFromThreadName(threadName: string | undefined, displayName: string): string | null {
-  const trimmed = (threadName ?? "").trim();
-  if (!trimmed) return null;
+  const review = parseReviewFromThreadName(threadName, displayName);
+  if (review.role) return review.role;
 
-  const normalizedName = trimmed.replace(/^(?:❌|🔵|x|X)[-\s]+/, "");
-  const lowerName = normalizedName.toLowerCase();
+  const normalizedName = stripThreadPrefix(threadName ?? "");
+  const lowerName = stripReviewTokens(normalizedName).toLowerCase();
   const applicantSlugs = [slugApplicantName(displayName), slugTicketPart(displayName)].filter(Boolean);
   const matchedApplicantSlug = applicantSlugs.find((slug) => lowerName.startsWith(`${slug}-`));
-  const roleCandidate = matchedApplicantSlug
-    ? normalizedName.slice(matchedApplicantSlug.length + 1)
-    : normalizedName.split("-").slice(1).join("-");
+  const roleCandidate = matchedApplicantSlug ? lowerName.slice(matchedApplicantSlug.length + 1) : lowerName.split("-").slice(1).join("-");
   const role = slugTicketPart(roleCandidate);
 
   if (!role || /^\d+$/.test(role)) return null;
   return role;
+}
+
+export function parseReviewFromThreadName(threadName: string | undefined, displayName: string): {
+  tier: ApplicationTier | null;
+  rating: number | null;
+  role: string | null;
+} {
+  const normalizedName = stripThreadPrefix(threadName ?? "");
+  const parts = normalizedName.split("-").filter(Boolean);
+  let tier: ApplicationTier | null = null;
+  let rating: number | null = null;
+
+  while (parts.length > 0) {
+    const token = parts[0].toLowerCase();
+    const tierMatch = /^t([123])$/.exec(token);
+    const ratingMatch = /^r(10|[1-9])$/.exec(token);
+    if (tierMatch) {
+      tier = Number(tierMatch[1]) as ApplicationTier;
+      parts.shift();
+      continue;
+    }
+    if (ratingMatch) {
+      rating = Number(ratingMatch[1]);
+      parts.shift();
+      continue;
+    }
+    break;
+  }
+
+  const remaining = parts.join("-");
+  const applicantSlugs = [slugApplicantName(displayName), slugTicketPart(displayName)].filter(Boolean);
+  const matchedApplicantSlug = applicantSlugs.find((slug) => remaining.toLowerCase().startsWith(`${slug}-`));
+  const roleCandidate = matchedApplicantSlug ? remaining.slice(matchedApplicantSlug.length + 1) : remaining.split("-").slice(1).join("-");
+  const role = slugTicketPart(roleCandidate);
+
+  return { tier, rating, role: role && !/^\d+$/.test(role) ? role : null };
+}
+
+export function planApplicationThreadUpdate(input: {
+  action: ApplicationAction;
+  currentThreadName?: string;
+  displayName: string;
+  role?: string | null;
+  tier?: number | null;
+  rating?: number | null;
+}): {
+  newName: string;
+  sendDeclineMessage: boolean;
+  archiveThread: boolean;
+} {
+  const existing = parseReviewFromThreadName(input.currentThreadName, input.displayName);
+  const role = input.role ? slugTicketPart(input.role) : existing.role;
+  const tier = input.action === "tier" || input.action === "review" ? normalizeTier(input.tier) : existing.tier;
+  const rating = input.action === "rate" || input.action === "review" ? normalizeRating(input.rating) : existing.rating;
+  const status = input.action === "decline" ? "declined" : "renamed";
+
+  return {
+    newName: buildApplicationThreadName({ status, displayName: input.displayName, role, tier, rating }),
+    sendDeclineMessage: input.action === "decline",
+    archiveThread: false,
+  };
+}
+
+export function hasApplicationReviewerRole(roleIds: string[] | undefined): boolean {
+  return (roleIds ?? []).some((roleId) => APPLICATION_REVIEWER_ROLE_IDS.has(roleId));
+}
+
+function tierEmoji(tier: ApplicationTier | null): string | null {
+  if (tier === 1) return "💎";
+  if (tier === 2) return "⭐";
+  if (tier === 3) return "🟠";
+  return null;
+}
+
+function normalizeTier(value: number | null | undefined): ApplicationTier | null {
+  return value === 1 || value === 2 || value === 3 ? value : null;
+}
+
+function normalizeRating(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 10 ? value : null;
+}
+
+function stripThreadPrefix(threadName: string): string {
+  return threadName.trim().replace(/^(?:❌|🔵|💎|⭐|🟠|x|X)[-\s]+/, "");
+}
+
+function stripReviewTokens(threadName: string): string {
+  return threadName
+    .split("-")
+    .filter((part) => !/^t[123]$/i.test(part) && !/^r(?:10|[1-9])$/i.test(part))
+    .join("-");
 }
 
 export function getApplicationBotEnv() {

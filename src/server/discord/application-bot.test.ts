@@ -3,11 +3,15 @@ import { describe, it } from "node:test";
 
 import {
   APPLICATION_DECLINE_MESSAGE,
+  APPLICATION_REVIEWER_ROLE_IDS,
   applicationCommands,
   buildApplicationThreadName,
+  hasApplicationReviewerRole,
   inferRoleFromThreadName,
   joinApplicationThreads,
   joinThread,
+  planApplicationThreadUpdate,
+  parseReviewFromThreadName,
   resolveApplicantDisplayName,
   slugApplicantName,
   slugTicketPart,
@@ -36,6 +40,29 @@ describe("application bot ticket formatting", () => {
     );
   });
 
+  it("builds tier and rating review thread names", () => {
+    assert.equal(
+      buildApplicationThreadName({ status: "renamed", displayName: "Jath", role: "Scripter", tier: 1, rating: 9 }),
+      "💎-t1-r9-jath-scripter",
+    );
+    assert.equal(
+      buildApplicationThreadName({ status: "renamed", displayName: "Jath", role: "Builder", tier: 2, rating: 7 }),
+      "⭐-t2-r7-jath-builder",
+    );
+    assert.equal(
+      buildApplicationThreadName({ status: "renamed", displayName: "Jath", role: "UI", tier: 3, rating: 5 }),
+      "🟠-t3-r5-jath-ui",
+    );
+    assert.equal(
+      buildApplicationThreadName({ status: "declined", displayName: "Jath", role: "Scripter", tier: 3, rating: 4 }),
+      "❌-t3-r4-jath-scripter",
+    );
+    assert.equal(
+      buildApplicationThreadName({ status: "renamed", displayName: "Jath", role: "Scripter", rating: 8 }),
+      "r8-jath-scripter",
+    );
+  });
+
   it("omits the role when no role was provided or inferred", () => {
     assert.equal(buildApplicationThreadName({ status: "renamed", displayName: "Jath Cool", role: null }), "🔵-jathcool");
   });
@@ -44,7 +71,39 @@ describe("application bot ticket formatting", () => {
     assert.equal(inferRoleFromThreadName("jath-scripter", "Jath"), "scripter");
     assert.equal(inferRoleFromThreadName("🔵-jath-lead-scripter", "Jath"), "lead-scripter");
     assert.equal(inferRoleFromThreadName("jath-cool-scripter", "Jath Cool"), "scripter");
+    assert.equal(inferRoleFromThreadName("💎-t1-r9-jath-scripter", "Jath"), "scripter");
     assert.equal(inferRoleFromThreadName("jath-439", "Jath"), null);
+  });
+
+  it("parses existing tier/rating/role from review thread names", () => {
+    assert.deepEqual(parseReviewFromThreadName("💎-t1-r9-jath-scripter", "Jath"), {
+      tier: 1,
+      rating: 9,
+      role: "scripter",
+    });
+    assert.deepEqual(parseReviewFromThreadName("r8-jath-scripter", "Jath"), {
+      tier: null,
+      rating: 8,
+      role: "scripter",
+    });
+    assert.deepEqual(parseReviewFromThreadName("jath-439", "Jath"), {
+      tier: null,
+      rating: null,
+      role: null,
+    });
+  });
+
+  it("plans decline as a rename/message action without closing the thread", () => {
+    const plan = planApplicationThreadUpdate({
+      action: "decline",
+      currentThreadName: "jath-scripter",
+      displayName: "Jath",
+      role: null,
+    });
+
+    assert.equal(plan.newName, "❌-jath-scripter");
+    assert.equal(plan.sendDeclineMessage, true);
+    assert.equal(plan.archiveThread, false);
   });
 
   it("uses the fixed decline message", () => {
@@ -56,9 +115,9 @@ describe("application bot ticket formatting", () => {
 describe("application bot command definitions", () => {
   it("registers short top-level application commands", () => {
     const commandNames = new Set(applicationCommands.map((entry) => entry.name));
-    assert.deepEqual(commandNames, new Set(["rename", "decline", "join_threads"]));
+    assert.deepEqual(commandNames, new Set(["rename", "decline", "rate", "tier", "review", "panel", "join_threads"]));
     assert.ok(applicationCommands.every((entry) => entry.type === 1));
-    assert.ok(applicationCommands.every((entry) => entry.default_member_permissions === "0"));
+    assert.ok(applicationCommands.every((entry) => entry.default_member_permissions == null));
   });
 
   it("keeps role optional for rename and decline", () => {
@@ -67,6 +126,25 @@ describe("application bot command definitions", () => {
 
     assert.equal(rename?.options?.find((option) => option.name === "role")?.required, false);
     assert.equal(decline?.options?.find((option) => option.name === "role")?.required, false);
+  });
+
+  it("registers rating, tier, review, and panel commands", () => {
+    const rate = applicationCommands.find((entry) => entry.name === "rate");
+    const tier = applicationCommands.find((entry) => entry.name === "tier");
+    const review = applicationCommands.find((entry) => entry.name === "review");
+    const panel = applicationCommands.find((entry) => entry.name === "panel");
+
+    assert.equal(rate?.options?.find((option) => option.name === "score")?.required, true);
+    assert.equal(tier?.options?.find((option) => option.name === "tier")?.required, true);
+    assert.equal(review?.options?.find((option) => option.name === "score")?.required, true);
+    assert.equal(review?.options?.find((option) => option.name === "tier")?.required, true);
+    assert.ok(panel);
+  });
+
+  it("allows the configured reviewer roles", () => {
+    assert.equal(APPLICATION_REVIEWER_ROLE_IDS.has("1520203769315463361"), true);
+    assert.equal(hasApplicationReviewerRole(["1510283500765446294"]), true);
+    assert.equal(hasApplicationReviewerRole(["unknown-role"]), false);
   });
 });
 
