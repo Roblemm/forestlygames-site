@@ -7,6 +7,7 @@ import {
   buildApplicationThreadName,
   fetchDiscordChannel,
   getApplicationBotEnv,
+  inferRoleFromThreadName,
   isThreadChannel,
   joinApplicationThreads,
   joinThread,
@@ -55,7 +56,7 @@ type DiscordInteraction = {
 type DiscordCommandOption = {
   name: string;
   type: number;
-  value?: string | number;
+  value?: string | number | boolean;
   options?: DiscordCommandOption[];
 };
 
@@ -76,13 +77,30 @@ function userId(interaction: DiscordInteraction): string | null {
 
 function optionSubcommand(interaction: DiscordInteraction): {
   name: string;
-  options: Record<string, string | number | undefined>;
+  options: Record<string, string | number | boolean | undefined>;
 } {
   const sub = interaction.data?.options?.[0];
   const options = Array.isArray(sub?.options)
     ? Object.fromEntries(sub.options.map((option) => [option.name, option.value]))
     : {};
   return { name: sub?.name ?? "", options };
+}
+
+function optionMap(interaction: DiscordInteraction): Record<string, string | number | boolean | undefined> {
+  return Object.fromEntries((interaction.data?.options ?? []).map((option) => [option.name, option.value]));
+}
+
+function commandIntent(interaction: DiscordInteraction): {
+  name: string;
+  options: Record<string, string | number | boolean | undefined>;
+} {
+  const commandName = interaction.data?.name ?? "";
+  if (commandName === "application") return optionSubcommand(interaction);
+  return { name: commandName, options: optionMap(interaction) };
+}
+
+function optionBoolean(value: string | number | boolean | undefined): boolean {
+  return value === true || value === "true" || value === 1 || value === "1";
 }
 
 function plainResponse(content: string): DiscordPayload {
@@ -109,26 +127,26 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
 
   const guildId = interaction.guild_id ?? env.guildId;
   const channelId = interaction.channel_id;
-  const sub = optionSubcommand(interaction);
+  const command = commandIntent(interaction);
 
-  if (sub.name === "join_threads") {
-    const result = await joinApplicationThreads(env.threadsChannelId, { token: env.token });
+  if (command.name === "join_threads") {
+    const includeArchived = optionBoolean(command.options.include_archived);
+    const result = await joinApplicationThreads(env.threadsChannelId, {
+      token: env.token,
+      guildId: env.guildId,
+      includeArchived,
+    });
     return plainResponse(
-      `Joined application threads in <#${env.threadsChannelId}>.\nScanned: ${result.scanned}\nJoined or already accessible: ${result.joined}`,
+      `Joined application threads in <#${env.threadsChannelId}>.\nScope: ${includeArchived ? "active and archived" : "active only"}\nScanned: ${result.scanned}\nJoined: ${result.joined}\nFailed: ${result.failed}`,
     );
   }
 
-  if (sub.name !== "rename" && sub.name !== "decline") {
-    return plainResponse("Unknown `/application` subcommand. Use `rename`, `decline`, or `join_threads`.");
+  if (command.name !== "rename" && command.name !== "decline") {
+    return plainResponse("Unknown application command. Use `/rename`, `/decline`, or `/join_threads`.");
   }
 
   if (!channelId) {
     return plainResponse("Discord did not include a channel id for this command.");
-  }
-
-  const role = String(sub.options.role ?? "").trim();
-  if (!role) {
-    return plainResponse("Please provide the role the applicant is applying for.");
   }
 
   const channel = await fetchDiscordChannel(channelId, { token: env.token });
@@ -144,13 +162,15 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     commandMember: interaction.member ?? null,
     token: env.token,
   });
+  const providedRole = String(command.options.role ?? "").trim();
+  const role = providedRole || inferRoleFromThreadName(channel.name, displayName);
   const newName = buildApplicationThreadName({
-    status: sub.name === "decline" ? "declined" : "renamed",
+    status: command.name === "decline" ? "declined" : "renamed",
     displayName,
     role,
   });
 
-  if (sub.name === "decline") {
+  if (command.name === "decline") {
     await sendThreadMessage(channelId, APPLICATION_DECLINE_MESSAGE, { token: env.token });
     await renameThread(channelId, newName, { token: env.token });
     await archiveThread(channelId, { token: env.token });
@@ -195,10 +215,10 @@ export async function POST(request: Request) {
     });
   }
 
-  if (interaction.type !== 2 || interaction.data?.name !== "application") {
+  if (interaction.type !== 2 || !["application", "rename", "decline", "join_threads"].includes(interaction.data?.name ?? "")) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,
-      data: plainResponse("This endpoint only handles `/application` slash commands."),
+      data: plainResponse("This endpoint only handles `/rename`, `/decline`, and `/join_threads`."),
     });
   }
 
