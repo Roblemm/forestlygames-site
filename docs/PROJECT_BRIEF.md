@@ -1,167 +1,134 @@
 # PROJECT BRIEF
 
 ## Project Name
-ForestlyGames Website Redesign
+
+ForestlyGames Website and Operations Dashboard
 
 ## Project Type
-Marketing website for a game studio, not a web app.
+
+Production website and private operations dashboard for a Roblox game studio.
 
 ## Purpose
-This website exists to present ForestlyGames as a polished, credible, modern game studio.
 
-It should:
-- Make a strong first impression.
-- Communicate studio identity.
-- Attract talent and collaborators.
-- Build trust with partners and investors.
-- Showcase games clearly as proof of creative and technical capability.
-- Create interest in contacting the studio.
+This project presents ForestlyGames publicly while supporting the studio's internal operating work. It combines a polished studio website with authenticated admin tools for project tracking, budgets, commitments, payments, roles, activity, Discord workflows, and operational summaries.
 
-It is a brand and credibility showcase first, not a product application.
+The public surface should make ForestlyGames feel credible, modern, game-native, and high-standard. The private surface should help the studio run day-to-day work without leaking internal data into the public site.
 
-## What This Website Is
-- A game studio marketing website.
-- A showcase for games, studio identity, and credibility.
-- A visually polished, motion-driven experience.
-- Mobile-friendly and performance-aware.
-- Built for strong UX and strong presentation.
+## Product Surfaces
 
-## What This Website Is Not
-- Not a dashboard.
-- Not a SaaS product site.
-- Not a login-based application.
-- Not a backend-heavy platform.
-- Not a CMS-heavy system in this phase.
-- Not a place for complex user accounts, profiles, or personalized features.
+### Public Website
 
-## Target Audience
+- Home, games, about, and contact pages.
+- Game showcase content and media.
+- Studio identity, credibility, and collaboration pathways.
+- Motion-forward presentation with strong mobile readability.
 
-### 1) Talent
-Potential hires, contributors, and future team members.
+### Admin Dashboard
 
-They should feel:
-- This is a high-standard creative environment.
-- The studio has vision and momentum.
-- The work looks exciting and polished.
+- Discord-authenticated access under `/admin`.
+- Project, budget, commitment, payment, role, resource, account, analytics, and activity views.
+- Operational UI for tracking active and planned games.
+- Internal-only surfaces protected by authentication and an allowlist.
 
-### 2) Collaborators
-Potential creative and technical collaborators, including developers, artists, contractors, and partner-builders.
+### Discord Integrations
 
-They should feel:
-- This studio is serious.
-- This studio ships.
-- This studio has a clear aesthetic and direction.
-- Working with this team would strengthen their craft and shipped work.
+- HTTP interaction endpoint for slash commands, buttons, and modals.
+- Local Gateway worker for Discord sync, thread handling, activity extraction, and ops summaries.
+- Budget digest cron endpoint for scheduled updates.
 
-### 3) Partners and Investors
-Potential business partners, sponsors, organizations, and investors.
+## Target Audiences
 
-They should see:
-- Professionalism.
-- Credibility.
-- Quality of output.
-- Strong presentation and brand presence.
-- Evidence of execution, momentum, and long-term potential.
+### Players and Public Visitors
 
-### 4) Players (Secondary Audience)
-People discovering ForestlyGames and its games.
+They should quickly understand what ForestlyGames makes, what looks fun, and why the studio is worth following.
 
-They should quickly understand:
-- What kinds of games are made.
-- What looks fun or interesting.
-- Why ForestlyGames is worth paying attention to.
+### Collaborators and Contributors
+
+They should see a serious creative environment with clear standards, shipped work, and a strong game-development identity.
+
+### Partners and Business Contacts
+
+They should see professionalism, execution quality, and a studio that can present its work clearly.
+
+### Internal Staff
+
+They should be able to use the admin dashboard and Discord tooling to understand current work, commitments, spending, open roles, and operational follow-up.
 
 ## Primary Goals
 
-### 1) Impressive First Impression
-The homepage should immediately feel premium, modern, and game-native.
+1. Present ForestlyGames as a polished, credible, game-native studio.
+2. Keep the public website visually strong without exposing private operations details.
+3. Maintain a private admin dashboard for studio operations.
+4. Keep Discord workflows connected to the operations data model.
+5. Preserve clean project boundaries so future backend services can integrate without turning this repo into a catch-all.
 
-### 2) Game Discovery
-Users should be able to quickly notice and explore featured games.
+## Non-Goals
 
-### 3) Credibility and Perception
-The site should communicate that ForestlyGames is capable, quality-focused, and operating with serious standards, even as the studio continues growing.
+The current repository should not become:
 
-### 4) Strong Brand Identity
-The website should reflect a cinematic, polished, motion-forward style, not a generic template look.
+- A standalone Java backend service.
+- A long-running bot host on Vercel.
+- A general community platform.
+- A CMS-heavy publishing system.
+- A public analytics product.
+- A dumping ground for unrelated experiments or local planning notes.
 
-### 5) Smooth Mobile Experience
-The website should feel good on phones, not just desktop.
+Backend-heavy live-ops telemetry and application-management work may become separate services that integrate with this project.
 
-## UX Priorities
-- Scroll-driven motion is a major part of the experience.
-- Motion should feel cinematic and layered.
-- Motion should not make the site feel laggy or hard to use.
-- Navigation should be clear and fast.
-- The site should feel visually impressive without becoming cluttered.
+## Pages and Routes In Scope
 
-## Non-Goals (Current Phase)
-The following are explicitly out of scope for this phase unless later approved:
-- Login or authentication.
-- User accounts.
-- Complex backend systems.
-- Admin panels.
-- E-commerce checkout.
-- Large database-driven features.
-- Community or social platform features.
-- Heavy CMS architecture.
-- Over-engineered infrastructure for future hypothetical features.
-
-## Pages In Scope (Phase 1)
-- `/` (Home)
+- `/`
 - `/games`
 - `/about`
 - `/contact`
-
-## Possible Future Pages (Not In Scope Right Now)
-These may be added later, but are not part of Phase 1:
-- Individual game detail pages.
-- Careers / Work With Us.
-- Studio news / blog.
-- Partner company site or backend-heavy product site.
-- Talent / hiring portal.
+- `/admin`
+- `/api/auth/*`
+- `/api/discord/interactions`
+- `/api/cron/budget-digest`
 
 ## Success Criteria
 
-### UX and Visual Quality
+### Public Website
+
 - Strong first impression within the first few seconds.
-- Premium-feeling visual design.
-- Scroll-based motion feels intentional and impressive.
-- Motion enhances the experience instead of distracting from it.
+- Premium, cinematic, game-native visual direction.
+- Clear game discovery and studio positioning.
+- Smooth mobile experience.
+- Motion supports the content instead of distracting from it.
 
-### Mobile Experience
-- Layout works cleanly on mobile.
-- Motion is still smooth and readable on mobile.
-- Interactions are touch-friendly.
-- No major mobile layout breakage.
+### Admin Dashboard
 
-### Performance and Smoothness
-- The site feels smooth during scrolling.
-- Motion does not noticeably stutter on common phones and laptops.
-- Page navigation feels quick.
-- Visual richness does not come at the cost of usability.
+- Clear operational views for projects, budgets, commitments, payments, and activity.
+- Protected access through Discord authentication and allowlisted users.
+- Internal data remains private.
+- Admin workflows stay practical and easy to scan.
 
-### Content and Clarity
-- Users can understand what ForestlyGames is.
-- Talent and collaborators can quickly understand the studio's quality bar and direction.
-- Partners and investors can quickly understand the studio's professionalism and potential.
-- Users can find games easily.
-- Users can reach contact and collaboration info easily.
-- The website feels credible and professional.
+### Discord Operations
 
-## Build Constraints (Current Phase)
-- Code-first website, not Wix page builder.
-- Focus on frontend and UX polish.
-- Keep architecture clean for steady iteration.
-- Avoid unnecessary complexity that makes future changes unstable.
-- Prefer clear structure and scoped changes over giant rewrites.
+- Slash commands and interaction flows update the correct records.
+- Local worker sync is separated from Vercel-hosted request/response routes.
+- Missing optional Discord settings fail safely instead of posting to the wrong channel.
+
+### Repository Health
+
+- Environment values stay out of Git.
+- Public documentation describes the real product without exposing private planning details.
+- The codebase keeps public pages, admin tools, data access, and Discord integrations separated by responsibility.
+- Future Java/Spring Boot services are kept in separate repositories unless there is a strong reason to merge them.
+
+## Build Constraints
+
+- Keep this repo focused on the Next.js website, admin dashboard, API routes, Drizzle schema, and local Discord worker.
+- Use Vercel for the request/response web app and cron route.
+- Keep long-running Gateway work outside Vercel.
+- Keep real secrets in local or host environment variables only.
+- Prefer scoped changes over broad rewrites.
 
 ## Implementation Guidance
-This brief exists to keep features, pages, and product direction aligned with the current project scope.
 
-Changes should align to:
-- Marketing site goals.
-- Motion-forward UX goals.
-- Mobile-friendly design.
-- Phase 1 page scope.
-- Simplicity over speculative backend features.
+Changes should be evaluated against four questions:
+
+1. Does this improve the public studio site, the private admin dashboard, or the Discord operations workflow?
+2. Does it keep internal data private?
+3. Does it fit the existing folder and responsibility boundaries?
+4. Would the Java ops API be a cleaner home for this work later?

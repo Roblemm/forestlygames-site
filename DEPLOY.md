@@ -1,173 +1,173 @@
-# Production deployment (Vercel + Neon + Discord)
+# Production Deployment
 
-This app is a **Next.js** project: deploy the repo to **Vercel** (or any host that runs `next build` / `next start` with Node). Budget admin, Discord interactions, and cron all run **in this same deployment**—there is no separate bot server unless you add one later.
+This app is a Next.js project designed for Vercel, Neon-compatible PostgreSQL, Auth.js with Discord OAuth, Discord interactions, and Vercel Cron.
 
----
+The Vercel deployment owns request/response web traffic:
 
-## What you do vs what the repo already has
+- Public website routes.
+- Admin dashboard routes.
+- Auth callback routes.
+- Discord HTTP interaction endpoint.
+- Budget digest cron endpoint.
 
-| Already in the repo | You do manually |
-|---------------------|-----------------|
-| `vercel.json` cron schedule for `/api/cron/budget-digest` | Create Vercel project, connect Git, paste env vars |
-| `npm run build` / `npm start` | Create Neon (or other Postgres) DB; point `DATABASE_URL` at it |
-| `npm run db:migrate` (Drizzle) | Run migrations **against production** when schema changes |
-| `npm run discord:register` | Run after you change slash commands; needs bot token + app id + guild id |
-| Auth + Discord route code | Discord Developer Portal: redirect URL, Interactions URL, OAuth scopes |
+The local Discord worker is not a Vercel process. Run it separately when Gateway listening, channel/thread sync, and ops-summary ingestion are needed.
 
----
+## Deployment Responsibilities
 
-## 1. Push code
+| Already in the repo | Configure manually |
+| --- | --- |
+| `vercel.json` cron schedule for `/api/cron/budget-digest` | Create Vercel project and set environment variables |
+| `npm run build` / `npm start` | Create Postgres database and set `DATABASE_URL` |
+| Drizzle migrations | Run migrations against the intended database |
+| Discord interaction route | Configure Discord Developer Portal URLs and public key |
+| Discord command registration script | Re-run registration after command changes |
 
-1. Commit and push to the branch Vercel will deploy (usually `main`).
-2. Open [Vercel](https://vercel.com) → **Add New** → **Project** → import your Git repo.
-3. Framework: **Next.js** (auto-detected). Run **Deploy** once with env vars still empty if you only want a smoke build—or add env vars first (recommended below).
+## 1. Push Code
 
----
+1. Commit and push to the branch Vercel deploys, usually `main`.
+2. In Vercel, add a new project and import the Git repository.
+3. Confirm the framework is detected as Next.js.
+4. Add production environment variables before relying on the deployment.
 
-## 2. Database (Neon)
+## 2. Database
 
-1. Create a project/database at [Neon](https://neon.tech) (or any Postgres provider compatible with `@neondatabase/serverless`).
-2. Copy the connection string → **`DATABASE_URL`** in Vercel **Environment Variables** (Production).
-3. From your machine (with the **same** `DATABASE_URL` in `.env` or `.env.local` for safety, or using Neon’s SQL editor only for one-offs), run migrations against **production**:
+1. Create a PostgreSQL database with Neon or another compatible provider.
+2. Set `DATABASE_URL` in Vercel environment variables.
+3. Run migrations against the target database when schema changes are ready:
 
-   ```bash
-   npm run db:migrate
-   ```
+```bash
+npm run db:migrate
+```
 
-   Use a production URL only when you intend to migrate prod. Do **not** point a local `.env.local` at prod unless you understand every script you run.
+Use a production database URL only when you intentionally want to migrate production.
 
-4. Optional: `npm run db:seed` is for **demo** data—usually **skip** on production unless you want that.
+`npm run db:seed` is for demo/local data. Do not run it against production unless that is intentional.
 
----
+## 3. Vercel Environment Variables
 
-## 3. Vercel environment variables
-
-In the Vercel project → **Settings** → **Environment Variables**, add at least these for **Production** (and Preview if you test previews with real Discord/DB).
+Add these in Vercel project settings.
 
 | Name | Required | Notes |
-|------|----------|--------|
-| `DATABASE_URL` | Yes | Neon Postgres URL (`?sslmode=require` as Neon suggests). |
-| `AUTH_SECRET` | Yes | Long random string (e.g. `openssl rand -base64 32`). Never commit it. |
-| `AUTH_URL` | Yes | Your **canonical** public URL, e.g. `https://forestlygames.com` — **no trailing slash**. Used for OAuth and some Discord links; see also `PUBLIC_SITE_URL`. |
-| `PUBLIC_SITE_URL` | Optional | Same idea as `AUTH_URL` if you want Discord/embeds to use a different public base; falls back to `AUTH_URL` in code. |
-| `DISCORD_CLIENT_ID` | Yes (admin) | OAuth app client id. |
-| `DISCORD_CLIENT_SECRET` | Yes (admin) | OAuth client secret. |
-| `DISCORD_ADMIN_USER_IDS` | Yes (admin) | Comma-separated Discord user IDs allowed into `/admin`. |
-| `DISCORD_PUBLIC_KEY` | Yes (slash / buttons) | Application **public key** (hex) for verifying `POST /api/discord/interactions`. |
-| `DISCORD_BOT_TOKEN` | For `discord:register` + some flows | Bot token from the Portal. |
-| `DISCORD_APPLICATION_ID` | For `discord:register` | Same as Application ID in Portal (often same as OAuth client id). |
-| `DISCORD_GUILD_ID` | For `discord:register` | Your Discord server id (Developer Mode → Copy Server ID). |
-| `DISCORD_DEV_LOG_CHANNEL_ID` | Yes for public bot output during development | All non-ephemeral bot messages are routed here and suppressed if missing. |
-| `DISCORD_CATCHUP_DAYS` | No | Local worker startup catch-up window; default `14`. |
-| `DISCORD_CATCHUP_MESSAGE_LIMIT` | No | Local worker per-channel catch-up message limit; default `500`. |
-| `DISCORD_WORKER_ENABLE_MEMBER_INTENT` | No | Set `true` only after enabling **Server Members Intent** in Discord Developer Portal. Needed for full member/role catch-up. Default `false`. |
-| `DISCORD_WORKER_ENABLE_MESSAGE_CONTENT_INTENT` | No | Set `true` only after enabling **Message Content Intent** in Discord Developer Portal. Default `false`; message counts still work without reading content. |
-| `CRON_SECRET` | Yes (secured cron) | Random string; Vercel Cron will send `Authorization: Bearer <CRON_SECRET>` to your digest route. |
-| `DISCORD_WEBHOOK_URL` | Yes (digest) | Channel webhook URL for the daily digest. |
-| `BUDGET_DIGEST_DAYS` | No | Default `7` if unset. |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | PostgreSQL connection string. |
+| `AUTH_SECRET` | Yes | Long random Auth.js secret. Never commit it. |
+| `AUTH_URL` | Yes | Canonical public URL, with no trailing slash. |
+| `PUBLIC_SITE_URL` | Optional | Public base URL for links and embeds; falls back to `AUTH_URL`. |
+| `DISCORD_CLIENT_ID` | Yes for admin | OAuth client ID. |
+| `DISCORD_CLIENT_SECRET` | Yes for admin | OAuth client secret. |
+| `DISCORD_ADMIN_USER_IDS` | Yes for admin | Comma-separated Discord user IDs allowed into `/admin`. |
+| `DISCORD_PUBLIC_KEY` | Yes for interactions | Discord application public key for verifying interaction requests. |
+| `DISCORD_BOT_TOKEN` | Commands and worker | Bot token from the Discord Developer Portal. |
+| `DISCORD_APPLICATION_ID` | Commands | Discord application ID. |
+| `DISCORD_GUILD_ID` | Commands and worker | Discord server ID. |
+| `DISCORD_DEV_LOG_CHANNEL_ID` | Worker output | Channel for public worker summaries and announcements. |
+| `DISCORD_CATCHUP_DAYS` | No | Local worker startup catch-up window. Default: `14`. |
+| `DISCORD_CATCHUP_MESSAGE_LIMIT` | No | Local worker per-channel catch-up limit. Default: `500`. |
+| `DISCORD_WORKER_ENABLE_MEMBER_INTENT` | No | Set `true` only after enabling Server Members Intent. |
+| `DISCORD_WORKER_ENABLE_MESSAGE_CONTENT_INTENT` | No | Set `true` only after enabling Message Content Intent. |
+| `CRON_SECRET` | Yes for cron | Random string checked by the cron route. |
+| `DISCORD_WEBHOOK_URL` | Yes for digest | Channel webhook URL for the daily digest. |
+| `BUDGET_DIGEST_DAYS` | No | Default: `7`. |
 
-**Preview deployments:** If you use real `DATABASE_URL` on Preview, previews hit **prod data**—avoid unless intentional. `AUTH_URL` fixed to production can make **Preview** OAuth callbacks wrong; for real admin tests on Preview you may need a second Vercel env or a staging domain—start with **Production only** until that’s sorted.
+Preview deployments can hit production data if they use the same `DATABASE_URL`. Keep preview environments separate unless intentional.
 
----
+## 4. Discord Developer Portal
 
-## 4. Discord Developer Portal (your clicks)
+Use the same Discord application for OAuth, the bot, and interactions.
 
-Use the **same** Discord application for OAuth (admin sign-in) and the bot / interactions.
+1. OAuth2 Redirects:
 
-1. **OAuth2 → Redirects**  
-   Add (replace with your real domain):
+```text
+https://YOUR_DOMAIN/api/auth/callback/discord
+```
 
-   - `https://YOUR_DOMAIN/api/auth/callback/discord`
+2. General information:
 
-2. **OAuth2 → URL Generator** (for reference)  
-   Scopes typically include `identify` (and whatever your NextAuth Discord provider expects—defaults usually work).
+- Copy the public key into `DISCORD_PUBLIC_KEY`.
+- Set the Interactions Endpoint URL:
 
-3. **General → Public Key**  
-   Copy into **`DISCORD_PUBLIC_KEY`** on Vercel.
+```text
+https://YOUR_DOMAIN/api/discord/interactions
+```
 
-4. **General → Interactions Endpoint URL**  
-   Set to:
+3. Bot:
 
-   - `https://YOUR_DOMAIN/api/discord/interactions`
+- Create or reset the bot token and store it as `DISCORD_BOT_TOKEN`.
+- Invite the bot to the guild with the permissions required for the configured slash commands.
 
-   Discord will **POST** verification payloads; deployment must be live and return valid responses.
+## 5. Register Slash Commands
 
-5. **Bot**  
-   Create/reset bot token → **`DISCORD_BOT_TOKEN`**. Invite bot to your guild with permissions your team needs (slash commands, etc., per Discord docs).
-
----
-
-## 5. Register slash commands (after env is set locally or in CI)
-
-Guild commands are registered by the script (not by deploying alone):
+Run this after environment values are available locally and whenever command definitions change:
 
 ```bash
 npm run discord:register
 ```
 
-Requires **`DISCORD_BOT_TOKEN`**, **`DISCORD_APPLICATION_ID`**, and **`DISCORD_GUILD_ID`** in `.env` / `.env.local`. The command loads local environment values before registering commands.
+Required local values:
 
-Re-run whenever you change command definitions in `scripts/register-discord-commands.ts`.
+- `DISCORD_BOT_TOKEN`
+- `DISCORD_APPLICATION_ID`
+- `DISCORD_GUILD_ID`
 
----
+The command loads local environment values before registering commands.
 
-## Local Discord worker
+## 6. Local Discord Worker
 
-Studio ops ingestion is local-first. Run the worker when you want Discord Gateway listening and startup catch-up:
+Run the worker when Discord Gateway listening and startup catch-up are needed:
 
 ```bash
 npm run discord:worker
 ```
 
-It requires `DATABASE_URL`, `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID`, and `DISCORD_DEV_LOG_CHANNEL_ID`. If `DISCORD_DEV_LOG_CHANNEL_ID` is missing, public worker summaries and announcements are suppressed instead of posting elsewhere.
+Required values:
 
-By default, the worker avoids privileged Gateway intents so it can boot while the Discord application is still being configured. For full reconciliation:
+- `DATABASE_URL`
+- `DISCORD_BOT_TOKEN`
+- `DISCORD_GUILD_ID`
+- `DISCORD_DEV_LOG_CHANNEL_ID`
 
-1. Open Discord Developer Portal → your app → Bot → Privileged Gateway Intents.
-2. Enable **Server Members Intent**.
-3. Optionally enable **Message Content Intent** if future detectors need to inspect message text, not just count activity.
-4. Set:
+If `DISCORD_DEV_LOG_CHANNEL_ID` is missing, public worker summaries and announcements are suppressed instead of posting elsewhere.
+
+For full reconciliation, enable the required privileged Gateway intents in the Discord Developer Portal and set:
 
 ```env
 DISCORD_WORKER_ENABLE_MEMBER_INTENT=true
 DISCORD_WORKER_ENABLE_MESSAGE_CONTENT_INTENT=true
 ```
 
-Without member intent, member/role catch-up is skipped. Without message content intent, message counting still works but text-based detectors should not rely on content.
+Without member intent, member/role catch-up is skipped. Without message content intent, message counting can still work, but text-based detectors should not rely on message content.
 
----
+## 7. Cron
 
-## 6. Cron (already wired)
+`vercel.json` runs `/api/cron/budget-digest` daily at `14:00 UTC`.
 
-[`vercel.json`](vercel.json) runs **`/api/cron/budget-digest`** daily at **14:00 UTC** (`0 14 * * *`).
+Set these production values:
 
-- Set **`CRON_SECRET`** and **`DISCORD_WEBHOOK_URL`** on Vercel.
-- Vercel sends `Authorization: Bearer <CRON_SECRET>`; the route checks that in [`src/app/api/cron/budget-digest/route.ts`](src/app/api/cron/budget-digest/route.ts).
+- `CRON_SECRET`
+- `DISCORD_WEBHOOK_URL`
 
-To test manually:
+Vercel sends `Authorization: Bearer <CRON_SECRET>`, and the route verifies it.
+
+Manual test:
 
 ```bash
 curl -sS -H "Authorization: Bearer YOUR_CRON_SECRET" "https://YOUR_DOMAIN/api/cron/budget-digest"
 ```
 
----
+## 8. First Deployment Checks
 
-## 7. After first successful deploy
+1. Open `https://YOUR_DOMAIN/admin/sign-in` and confirm Discord login works for allowlisted users.
+2. Run a Discord slash command that hits the interaction endpoint.
+3. Trigger the cron route or wait for the scheduled digest.
+4. Confirm the dashboard can read and write expected database records.
 
-1. Open `https://YOUR_DOMAIN/admin/sign-in` — Discord login should work for allowlisted IDs only.
-2. In Discord, run a slash command that hits the API — confirms **Interactions URL** + **public key** + deployment.
-3. Wait for cron or trigger digest with `curl` as above.
-4. Optional: enable **Vercel Analytics** or monitoring as you prefer.
-
----
-
-## 8. Ongoing workflow
+## 9. Ongoing Workflow
 
 | Change | Action |
-|--------|--------|
-| App code | Push → Vercel redeploys |
-| DB schema | `npm run db:generate` locally, commit migration, then `npm run db:migrate` against prod when you deploy |
-| Slash commands / descriptions | Edit `scripts/register-discord-commands.ts`, then `npm run discord:register` |
-| New env var | Add in Vercel → Redeploy |
+| --- | --- |
+| App code | Push to the deployment branch and let Vercel redeploy. |
+| Database schema | Generate and commit migrations, then migrate the target database. |
+| Slash commands | Edit command definitions, deploy if needed, then run `npm run discord:register`. |
+| New environment variable | Add it locally and in Vercel, then redeploy. |
 
-If anything fails (401 on cron, 401 Discord interactions, OAuth redirect mismatch), compare **exact URLs** (https, no trailing slash, correct path) with what’s set in Vercel and the Discord Portal.
+If deployment fails, compare the exact URLs and environment values in Vercel, Discord Developer Portal, and `.env.local`.
