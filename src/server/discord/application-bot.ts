@@ -13,6 +13,7 @@ Thank you again for your interest in the project, and we wish you the best movin
 — ForestlyGames' Hiring Team`;
 
 const DISCORD_API = "https://discord.com/api/v10";
+const GILBERT_BOT_ID = "1325579039888511056";
 const APPLICANT_ROLE_IDS = new Set(["1456524665370710159", "1475079845934272624"]);
 export const APPLICATION_REVIEWER_ROLE_IDS = new Set([
   "1520203769315463361",
@@ -63,6 +64,11 @@ type DiscordMessage = {
   author?: DiscordUser;
   member?: DiscordMember;
   mentions?: DiscordUser[];
+  embeds?: Array<{
+    title?: string;
+    description?: string;
+    fields?: Array<{ name?: string; value?: string; inline?: boolean }>;
+  }>;
   timestamp?: string;
 };
 
@@ -99,7 +105,22 @@ export const applicationCommands: ApplicationCommand[] = [
     options: [
       {
         name: "role",
-        description: "Optional role, such as Scripter. If omitted, I try the current thread name.",
+        description: "Optional role, such as Scripter. If omitted, I try the Gilbert form and current thread name.",
+        type: 3,
+        required: false,
+        min_length: 1,
+        max_length: 60,
+      },
+    ],
+  },
+  {
+    name: "rn",
+    description: "Short alias for /rename",
+    type: 1,
+    options: [
+      {
+        name: "role",
+        description: "Optional role, such as Scripter. If omitted, I try the Gilbert form and current thread name.",
         type: 3,
         required: false,
         min_length: 1,
@@ -109,12 +130,12 @@ export const applicationCommands: ApplicationCommand[] = [
   },
   {
     name: "decline",
-    description: "Send the decline message, rename this thread, and close it",
+    description: "Send the decline message and rename this thread without closing it",
     type: 1,
     options: [
       {
         name: "role",
-        description: "Optional role, such as Scripter. If omitted, I try the current thread name.",
+        description: "Optional role, such as Scripter. If omitted, I try the Gilbert form and current thread name.",
         type: 3,
         required: false,
         min_length: 1,
@@ -245,6 +266,25 @@ export function inferRoleFromThreadName(threadName: string | undefined, displayN
 
   if (!role || /^\d+$/.test(role)) return null;
   return role;
+}
+
+export function extractRoleFromApplicationEmbeds(messages: DiscordMessage[]): string | null {
+  const gilbertMessages = messages
+    .filter((message) => message.author?.id === GILBERT_BOT_ID)
+    .sort((a, b) => String(a.timestamp ?? a.id).localeCompare(String(b.timestamp ?? b.id)));
+
+  for (const message of gilbertMessages) {
+    for (const embed of message.embeds ?? []) {
+      for (const field of embed.fields ?? []) {
+        if (!isApplicationRoleField(field.name ?? "")) continue;
+
+        const role = cleanApplicationRoleValue(field.value ?? "");
+        if (role) return role;
+      }
+    }
+  }
+
+  return null;
 }
 
 export function parseReviewFromThreadName(threadName: string | undefined, displayName: string): {
@@ -484,6 +524,28 @@ export async function resolveApplicantDisplayName(input: {
   return displayNameFromMember(input.commandMember, input.commandMember?.user) ?? "applicant";
 }
 
+export async function resolveApplicationRole(input: {
+  channelId: string;
+  currentThreadName?: string;
+  displayName: string;
+  explicitRole?: string | null;
+  token: string;
+  fetcher?: typeof fetch;
+}): Promise<string | null> {
+  const explicitRole = input.explicitRole?.trim();
+  if (explicitRole) return explicitRole;
+
+  const options = { token: input.token, fetcher: input.fetcher };
+  const [initialMessages, recentMessages] = await Promise.all([
+    fetchDiscordMessages(input.channelId, options, `limit=25&after=${input.channelId}`).catch(() => []),
+    fetchDiscordMessages(input.channelId, options).catch(() => []),
+  ]);
+  const roleFromEmbed = extractRoleFromApplicationEmbeds(dedupeMessages([...initialMessages, ...recentMessages]));
+  if (roleFromEmbed) return roleFromEmbed;
+
+  return inferRoleFromThreadName(input.currentThreadName, input.displayName);
+}
+
 export function isThreadChannel(channel: Pick<DiscordChannel, "type">): boolean {
   return channel.type === 10 || channel.type === 11 || channel.type === 12;
 }
@@ -554,6 +616,27 @@ async function applicantFromMentions(
 
 function hasApplicantRole(member: DiscordMember): boolean {
   return (member.roles ?? []).some((roleId) => APPLICANT_ROLE_IDS.has(roleId));
+}
+
+function isApplicationRoleField(fieldName: string): boolean {
+  const normalized = fieldName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return normalized === "what type of role are you interested in" || (normalized.includes("role") && normalized.includes("interested"));
+}
+
+function cleanApplicationRoleValue(value: string): string | null {
+  const firstLine = value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  if (!firstLine) return null;
+
+  const cleaned = firstLine
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[*_`~|>]/g, "")
+    .trim()
+    .slice(0, 60);
+
+  return cleaned || null;
 }
 
 function dedupeMessages(messages: DiscordMessage[]): DiscordMessage[] {

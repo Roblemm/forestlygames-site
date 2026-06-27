@@ -6,12 +6,12 @@ import {
   fetchDiscordChannel,
   getApplicationBotEnv,
   hasApplicationReviewerRole,
-  inferRoleFromThreadName,
   isThreadChannel,
   joinApplicationThreads,
   joinThread,
   planApplicationThreadUpdate,
   renameThread,
+  resolveApplicationRole,
   resolveApplicantDisplayName,
   sendThreadMessage,
 } from "@/server/discord/application-bot";
@@ -232,8 +232,8 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     );
   }
 
-  if (!["rename", "decline", "rate", "tier", "review"].includes(command.name)) {
-    return plainResponse("Unknown application command. Use `/rename`, `/decline`, `/rate`, `/tier`, `/review`, `/panel`, or `/join_threads`.");
+  if (!["rename", "rn", "decline", "rate", "tier", "review"].includes(command.name)) {
+    return plainResponse("Unknown application command. Use `/rename`, `/rn`, `/decline`, `/rate`, `/tier`, `/review`, `/panel`, or `/join_threads`.");
   }
 
   if (!channelId) {
@@ -253,11 +253,19 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     commandMember: interaction.member ?? null,
     token: env.token,
   });
-  const plan = planApplicationThreadUpdate({
-    action: command.name as "rename" | "decline" | "rate" | "tier" | "review",
+  const actionName = command.name === "rn" ? "rename" : command.name;
+  const role = await resolveApplicationRole({
+    channelId,
     currentThreadName: channel.name,
     displayName,
-    role: String(command.options.role ?? "").trim() || inferRoleFromThreadName(channel.name, displayName),
+    explicitRole: String(command.options.role ?? "").trim(),
+    token: env.token,
+  });
+  const plan = planApplicationThreadUpdate({
+    action: actionName as "rename" | "decline" | "rate" | "tier" | "review",
+    currentThreadName: channel.name,
+    displayName,
+    role,
     rating: optionNumber(command.options.score),
     tier: optionNumber(command.options.tier),
   });
@@ -267,7 +275,7 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
   }
 
   await renameThread(channelId, plan.newName, { token: env.token });
-  if (command.name === "decline") return plainResponse(`Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
+  if (actionName === "decline") return plainResponse(`Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
   return plainResponse(`Updated this thread to \`${plan.newName}\`.`);
 }
 
@@ -343,7 +351,7 @@ export async function POST(request: Request) {
 
   if (
     interaction.type !== 2 ||
-    !["application", "rename", "decline", "rate", "tier", "review", "panel", "join_threads"].includes(interaction.data?.name ?? "")
+    !["application", "rename", "rn", "decline", "rate", "tier", "review", "panel", "join_threads"].includes(interaction.data?.name ?? "")
   ) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,
