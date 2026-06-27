@@ -42,9 +42,9 @@ type ApplicationCommand = {
   options?: ApplicationCommandOption[];
 };
 
-export type ApplicationThreadStatus = "renamed" | "declined";
+export type ApplicationThreadStatus = "renamed" | "accepted" | "declined";
 export type ApplicationTier = 1 | 2 | 3;
-export type ApplicationAction = "rename" | "decline" | "rate" | "tier" | "review";
+export type ApplicationAction = "rename" | "accept" | "decline" | "rate" | "tier" | "review";
 
 type DiscordUser = {
   id: string;
@@ -142,6 +142,11 @@ export const applicationCommands: ApplicationCommand[] = [
         max_length: 60,
       },
     ],
+  },
+  {
+    name: "accept",
+    description: "Mark this application thread as accepted",
+    type: 1,
   },
   {
     name: "rate",
@@ -245,7 +250,7 @@ export function buildApplicationThreadName(input: {
 }): string {
   const tier = normalizeTier(input.tier);
   const rating = normalizeRating(input.rating);
-  const prefix = input.status === "declined" ? "❌" : tierEmoji(tier) ?? "🔵";
+  const prefix = input.status === "declined" ? "❌" : input.status === "accepted" ? "✅" : tierEmoji(tier) ?? "🔵";
   const displayName = slugApplicantName(input.displayName) || "applicant";
   const role = input.role ? slugTicketPart(input.role) : "";
   const reviewParts = [tier ? `t${tier}` : "", rating ? `r${rating}` : ""].filter(Boolean);
@@ -352,7 +357,7 @@ export function planApplicationThreadUpdate(input: {
   const role = input.role ? slugTicketPart(input.role) : existing.role;
   const tier = input.action === "tier" || input.action === "review" ? normalizeTier(input.tier) : existing.tier;
   const rating = input.action === "rate" || input.action === "review" ? normalizeRating(input.rating) : existing.rating;
-  const status = input.action === "decline" ? "declined" : "renamed";
+  const status = input.action === "decline" ? "declined" : input.action === "accept" ? "accepted" : "renamed";
 
   return {
     newName: buildApplicationThreadName({ status, displayName: input.displayName, role, tier, rating }),
@@ -381,7 +386,7 @@ function normalizeRating(value: number | null | undefined): number | null {
 }
 
 function stripThreadPrefix(threadName: string): string {
-  return threadName.trim().replace(/^(?:❌|🔵|💎|⭐|🟠|x|X)[-\s]+/, "");
+  return threadName.trim().replace(/^(?:✅|❌|🔵|💎|⭐|🟠|x|X)[-\s]+/, "");
 }
 
 function stripReviewTokens(threadName: string): string {

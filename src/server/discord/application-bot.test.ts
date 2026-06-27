@@ -38,6 +38,10 @@ describe("application bot ticket formatting", () => {
       "🔵-jath-scripter",
     );
     assert.equal(
+      buildApplicationThreadName({ status: "accepted", displayName: "Jath", role: "Scripter" }),
+      "✅-jath-scripter",
+    );
+    assert.equal(
       buildApplicationThreadName({ status: "declined", displayName: "Jath", role: "Scripter" }),
       "❌-jath-scripter",
     );
@@ -59,6 +63,10 @@ describe("application bot ticket formatting", () => {
     assert.equal(
       buildApplicationThreadName({ status: "declined", displayName: "Jath", role: "Scripter", tier: 3, rating: 4 }),
       "❌-t3-r4-jath-scripter",
+    );
+    assert.equal(
+      buildApplicationThreadName({ status: "accepted", displayName: "Jath", role: "Scripter", tier: 1, rating: 9 }),
+      "✅-t1-r9-jath-scripter",
     );
     assert.equal(
       buildApplicationThreadName({ status: "renamed", displayName: "Jath", role: "Scripter", rating: 8 }),
@@ -116,6 +124,19 @@ describe("application bot ticket formatting", () => {
     assert.equal(plan.archiveThread, false);
   });
 
+  it("plans accept as a rename-only action with the check mark prefix", () => {
+    const plan = planApplicationThreadUpdate({
+      action: "accept",
+      currentThreadName: "💎-t1-r9-jath-scripter",
+      displayName: "Jath",
+      role: null,
+    });
+
+    assert.equal(plan.newName, "✅-t1-r9-jath-scripter");
+    assert.equal(plan.sendDeclineMessage, false);
+    assert.equal(plan.archiveThread, false);
+  });
+
   it("uses the fixed decline message", () => {
     assert.match(APPLICATION_DECLINE_MESSAGE, /^Hello,/);
     assert.match(APPLICATION_DECLINE_MESSAGE, /ForestlyGames' Hiring Team$/);
@@ -125,7 +146,7 @@ describe("application bot ticket formatting", () => {
 describe("application bot command definitions", () => {
   it("registers short top-level application commands", () => {
     const commandNames = new Set(applicationCommands.map((entry) => entry.name));
-    assert.deepEqual(commandNames, new Set(["rename", "rn", "decline", "rate", "tier", "review", "panel", "join_threads"]));
+    assert.deepEqual(commandNames, new Set(["rename", "rn", "accept", "decline", "rate", "tier", "review", "panel", "join_threads"]));
     assert.ok(applicationCommands.every((entry) => entry.type === 1));
     assert.ok(applicationCommands.every((entry) => entry.default_member_permissions == null));
   });

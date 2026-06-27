@@ -24,6 +24,7 @@ const RESPONSE_CHANNEL_MESSAGE = 4;
 const RESPONSE_DEFERRED_CHANNEL_MESSAGE = 5;
 
 const BTN_SECONDARY = 2;
+const BTN_SUCCESS = 3;
 const BTN_DANGER = 4;
 
 type DiscordPayload = {
@@ -164,6 +165,7 @@ function reviewPanelPayload(): DiscordPayload {
         fields: [
           { name: "Tier", value: "💎 Tier 1 · ⭐ Tier 2 · 🟠 Tier 3" },
           { name: "Rating", value: "Rate 1-10. Rating and tier preserve the applicant and role already in the thread name." },
+          { name: "Accept", value: "Renames with ✅. It does not send a message or close the thread." },
           { name: "Decline", value: "Sends the decline message and renames with ❌. It does not close the thread." },
         ],
       },
@@ -174,7 +176,7 @@ function reviewPanelPayload(): DiscordPayload {
         button({ id: "app:tier:2", label: "Tier 2", emoji: "⭐" }),
         button({ id: "app:tier:3", label: "Tier 3", emoji: "🟠" }),
         button({ id: "app:rename", label: "Rename", emoji: "🔵" }),
-        button({ id: "app:decline", label: "Decline", emoji: "❌", style: BTN_DANGER }),
+        button({ id: "app:accept", label: "Accept", emoji: "✅", style: BTN_SUCCESS }),
       ),
       row(
         button({ id: "app:rate:1", label: "1" }),
@@ -190,6 +192,7 @@ function reviewPanelPayload(): DiscordPayload {
         button({ id: "app:rate:9", label: "9" }),
         button({ id: "app:rate:10", label: "10" }),
       ),
+      row(button({ id: "app:decline", label: "Decline", emoji: "❌", style: BTN_DANGER })),
     ],
     flags: EPHEMERAL,
   };
@@ -233,8 +236,8 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     );
   }
 
-  if (!["rename", "rn", "decline", "rate", "tier", "review"].includes(command.name)) {
-    return plainResponse("Unknown application command. Use `/rename`, `/rn`, `/decline`, `/rate`, `/tier`, `/review`, `/panel`, or `/join_threads`.");
+  if (!["rename", "rn", "accept", "decline", "rate", "tier", "review"].includes(command.name)) {
+    return plainResponse("Unknown application command. Use `/rename`, `/rn`, `/accept`, `/decline`, `/rate`, `/tier`, `/review`, `/panel`, or `/join_threads`.");
   }
 
   if (!channelId) {
@@ -250,7 +253,7 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
 
   const actionName = command.name === "rn" ? "rename" : command.name;
   const displayName =
-    (["rate", "tier", "review"].includes(actionName) ? inferDisplayNameFromThreadName(channel.name) : null) ??
+    (["accept", "rate", "tier", "review"].includes(actionName) ? inferDisplayNameFromThreadName(channel.name) : null) ??
     (await resolveApplicantDisplayName({
       guildId,
       channelId,
@@ -265,7 +268,7 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     token: env.token,
   });
   const plan = planApplicationThreadUpdate({
-    action: actionName as "rename" | "decline" | "rate" | "tier" | "review",
+    action: actionName as "rename" | "accept" | "decline" | "rate" | "tier" | "review",
     currentThreadName: channel.name,
     displayName,
     role,
@@ -278,6 +281,7 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
   }
 
   await renameThread(channelId, plan.newName, { token: env.token });
+  if (actionName === "accept") return plainResponse(`Accepted and renamed this thread as \`${plan.newName}\`.`);
   if (actionName === "decline") return plainResponse(`Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
   return plainResponse(`Updated this thread to \`${plan.newName}\`.`);
 }
@@ -354,7 +358,7 @@ export async function POST(request: Request) {
 
   if (
     interaction.type !== 2 ||
-    !["application", "rename", "rn", "decline", "rate", "tier", "review", "panel", "join_threads"].includes(interaction.data?.name ?? "")
+    !["application", "rename", "rn", "accept", "decline", "rate", "tier", "review", "panel", "join_threads"].includes(interaction.data?.name ?? "")
   ) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,
