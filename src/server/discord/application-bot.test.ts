@@ -7,11 +7,13 @@ import {
   applicationCommands,
   buildApplicationThreadName,
   hasApplicationReviewerRole,
+  extractRoleFromApplicationEmbeds,
   inferRoleFromThreadName,
   joinApplicationThreads,
   joinThread,
   planApplicationThreadUpdate,
   parseReviewFromThreadName,
+  resolveApplicationRole,
   resolveApplicantDisplayName,
   slugApplicantName,
   slugTicketPart,
@@ -115,16 +117,18 @@ describe("application bot ticket formatting", () => {
 describe("application bot command definitions", () => {
   it("registers short top-level application commands", () => {
     const commandNames = new Set(applicationCommands.map((entry) => entry.name));
-    assert.deepEqual(commandNames, new Set(["rename", "decline", "rate", "tier", "review", "panel", "join_threads"]));
+    assert.deepEqual(commandNames, new Set(["rename", "rn", "decline", "rate", "tier", "review", "panel", "join_threads"]));
     assert.ok(applicationCommands.every((entry) => entry.type === 1));
     assert.ok(applicationCommands.every((entry) => entry.default_member_permissions == null));
   });
 
   it("keeps role optional for rename and decline", () => {
     const rename = applicationCommands.find((entry) => entry.name === "rename");
+    const rn = applicationCommands.find((entry) => entry.name === "rn");
     const decline = applicationCommands.find((entry) => entry.name === "decline");
 
     assert.equal(rename?.options?.find((option) => option.name === "role")?.required, false);
+    assert.equal(rn?.options?.find((option) => option.name === "role")?.required, false);
     assert.equal(decline?.options?.find((option) => option.name === "role")?.required, false);
   });
 
@@ -149,6 +153,69 @@ describe("application bot command definitions", () => {
 });
 
 describe("application applicant detection", () => {
+  it("extracts the application role from Gilbert's embedded role field", () => {
+    const role = extractRoleFromApplicationEmbeds([
+      {
+        id: "message-1",
+        author: { id: "1325579039888511056", username: "Tickets v2", bot: true },
+        embeds: [
+          {
+            fields: [
+              { name: "Portfolio or Examples of Work", value: "https://example.com" },
+              { name: "What type of role are you interested in?", value: "Scripter" },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    assert.equal(role, "Scripter");
+  });
+
+  it("ignores role-looking embed fields from non-Gilbert messages", () => {
+    const role = extractRoleFromApplicationEmbeds([
+      {
+        id: "message-1",
+        author: { id: "not-gilbert", username: "Someone", bot: false },
+        embeds: [{ fields: [{ name: "What type of role are you interested in?", value: "Builder" }] }],
+      },
+    ]);
+
+    assert.equal(role, null);
+  });
+
+  it("resolves an omitted role from Gilbert's initial embed before falling back to the thread name", async () => {
+    const fetcher = async (url: string | URL | Request): Promise<Response> => {
+      const fullUrl = String(url);
+
+      if (fullUrl.endsWith("/channels/thread-1/messages?limit=25&after=thread-1")) {
+        return Response.json([
+          {
+            id: "message-1",
+            author: { id: "1325579039888511056", username: "Tickets v2", bot: true },
+            embeds: [{ fields: [{ name: "What type of role are you interested in?", value: "Scripter" }] }],
+          },
+        ]);
+      }
+
+      if (fullUrl.endsWith("/channels/thread-1/messages?limit=25")) {
+        return Response.json([]);
+      }
+
+      return Response.json({ message: "unexpected test url" }, { status: 500 });
+    };
+
+    const role = await resolveApplicationRole({
+      channelId: "thread-1",
+      currentThreadName: "strangesyt",
+      displayName: "STRANGES_YT",
+      token: "test-token",
+      fetcher,
+    });
+
+    assert.equal(role, "Scripter");
+  });
+
   it("prefers the user mentioned in the initial ticket system message when they have an applicant role", async () => {
     const fetcher = async (url: string | URL | Request): Promise<Response> => {
       const fullUrl = String(url);
