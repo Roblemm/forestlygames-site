@@ -10,6 +10,7 @@ This project is organized as a production web application with a public studio s
 - Keep environment values out of Git.
 - Run lint and build checks before merging changes.
 - Update documentation when setup, deployment, or architecture changes.
+- Keep public documentation product-facing and operational. Avoid personal process notes or audience-specific framing.
 
 ## Code Organization
 

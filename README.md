@@ -130,6 +130,7 @@ The site is designed for Vercel with a Neon-compatible Postgres database. See [D
 - [Deployment Guide](./DEPLOY.md)
 - [Project Documentation](./docs/README.md)
 - [Architecture Notes](./docs/ARCHITECTURE.md)
+- [Repository Boundaries](./docs/REPOSITORY_BOUNDARIES.md)
 - [Design System](./docs/DESIGN_SYSTEM.md)
 - [Motion Spec](./docs/MOTION_SPEC.md)
 - [UX Direction](./docs/UX_DIRECTION.md)

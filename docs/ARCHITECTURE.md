@@ -35,19 +35,23 @@ Without architecture rules, the codebase can:
 
 This website needs strong visual polish and motion, so the codebase must stay clean.
 
-## Stack (Locked for Phase 1)
+## Stack
 
 - **Next.js (App Router)**, application framework and routing
 - **TypeScript**, type safety and maintainability
 - **Tailwind CSS**, styling and responsive layout system
 - **GSAP + ScrollTrigger**, scroll choreography and major motion scenes
+- **Auth.js / NextAuth**, Discord-authenticated admin access
+- **Drizzle ORM**, database schema, migrations, and typed queries
+- **PostgreSQL**, operations dashboard data store
+- **Discord.js**, local Gateway worker and command support
 - **Vercel**, deployment and preview environments
 
 ## Architecture Principles
 
-### 1) Marketing Site First
+### 1) Clear Product Surfaces
 
-Build this like a premium marketing site, not a dashboard app.
+The public website, private admin dashboard, API routes, database layer, and local Discord worker should stay separated by responsibility.
 
 ### 2) Motion is Scene-Based
 
@@ -67,7 +71,7 @@ Extend approved primitives and patterns before creating new variants.
 
 ## High-Level App Structure
 
-The site should be organized into clear layers:
+The project should be organized into clear layers:
 
 1. **App Layer**
 
@@ -89,7 +93,15 @@ The site should be organized into clear layers:
 
    - typed content objects for games, stats, links, and page content
 
-6. **Utility Layer**
+6. **Admin and Domain Layer**
+
+   - project, budget, payment, commitment, analytics, and activity logic
+
+7. **Integration Layer**
+
+   - auth, database, Discord interactions, cron, worker, and external services
+
+8. **Utility Layer**
 
    - helpers, constants, hooks, motion config, type definitions
 
@@ -98,15 +110,24 @@ The site should be organized into clear layers:
 ```text
 src/
   app/
+    (marketing)/
+      page.tsx
+      games/
+        page.tsx
+      about/
+        page.tsx
+      contact/
+        page.tsx
+    admin/
+      page.tsx
+      sign-in/
+        page.tsx
+    api/
+      auth/
+      cron/
+      discord/
     layout.tsx
-    page.tsx
     globals.css
-    games/
-      page.tsx
-    about/
-      page.tsx
-    contact/
-      page.tsx
 
   components/
     layout/
@@ -155,11 +176,23 @@ src/
     contact.ts
 
   lib/
+    admin/
+    analytics/
+    budget/
+    ops/
     gsap/
       register.ts
       media.ts
     utils/
       cn.ts
+
+  server/
+    discord/
+    env/
+
+  db/
+    index.ts
+    schema.ts
 
   hooks/
     usePrefersReducedMotion.ts
