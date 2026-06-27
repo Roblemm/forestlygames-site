@@ -366,6 +366,32 @@ export function planApplicationThreadUpdate(input: {
   };
 }
 
+export function planApplicationThreadUpdateFromCurrentName(input: {
+  action: Exclude<ApplicationAction, "rename">;
+  currentThreadName?: string;
+  tier?: number | null;
+  rating?: number | null;
+}): {
+  newName: string;
+  sendDeclineMessage: boolean;
+  archiveThread: boolean;
+} {
+  const strippedName = stripThreadPrefix(input.currentThreadName ?? "");
+  const existing = parseLeadingReviewTokens(strippedName);
+  const tier = input.action === "tier" || input.action === "review" ? normalizeTier(input.tier) : existing.tier;
+  const rating = input.action === "rate" || input.action === "review" ? normalizeRating(input.rating) : existing.rating;
+  const body = existing.body || slugTicketPart(strippedName) || "application";
+  const reviewParts = [tier ? `t${tier}` : "", rating ? `r${rating}` : ""].filter(Boolean);
+  const prefix = input.action === "decline" ? "❌" : input.action === "accept" ? "✅" : tierEmoji(tier) ?? "🔵";
+  const newName = `${prefix}-${[...reviewParts, body].join("-")}`.slice(0, 100);
+
+  return {
+    newName,
+    sendDeclineMessage: input.action === "decline",
+    archiveThread: false,
+  };
+}
+
 export function hasApplicationReviewerRole(roleIds: string[] | undefined): boolean {
   return (roleIds ?? []).some((roleId) => APPLICATION_REVIEWER_ROLE_IDS.has(roleId));
 }
@@ -394,6 +420,35 @@ function stripReviewTokens(threadName: string): string {
     .split("-")
     .filter((part) => !/^t[123]$/i.test(part) && !/^r(?:10|[1-9])$/i.test(part))
     .join("-");
+}
+
+function parseLeadingReviewTokens(threadName: string): {
+  tier: ApplicationTier | null;
+  rating: number | null;
+  body: string;
+} {
+  const parts = threadName.split("-").filter(Boolean);
+  let tier: ApplicationTier | null = null;
+  let rating: number | null = null;
+
+  while (parts.length > 0) {
+    const token = parts[0].toLowerCase();
+    const tierMatch = /^t([123])$/.exec(token);
+    const ratingMatch = /^r(10|[1-9])$/.exec(token);
+    if (tierMatch) {
+      tier = Number(tierMatch[1]) as ApplicationTier;
+      parts.shift();
+      continue;
+    }
+    if (ratingMatch) {
+      rating = Number(ratingMatch[1]);
+      parts.shift();
+      continue;
+    }
+    break;
+  }
+
+  return { tier, rating, body: parts.join("-") };
 }
 
 export function getApplicationBotEnv() {

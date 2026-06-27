@@ -6,10 +6,10 @@ import {
   fetchDiscordChannel,
   getApplicationBotEnv,
   hasApplicationReviewerRole,
-  inferDisplayNameFromThreadName,
   isThreadChannel,
   joinApplicationThreads,
   joinThread,
+  planApplicationThreadUpdateFromCurrentName,
   planApplicationThreadUpdate,
   renameThread,
   resolveApplicationRole,
@@ -252,14 +252,31 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
   await joinThread(channelId, { token: env.token });
 
   const actionName = command.name === "rn" ? "rename" : command.name;
+  if (["accept", "decline", "rate", "tier", "review"].includes(actionName)) {
+    const plan = planApplicationThreadUpdateFromCurrentName({
+      action: actionName as "accept" | "decline" | "rate" | "tier" | "review",
+      currentThreadName: channel.name,
+      rating: optionNumber(command.options.score),
+      tier: optionNumber(command.options.tier),
+    });
+
+    if (plan.sendDeclineMessage) {
+      await sendThreadMessage(channelId, APPLICATION_DECLINE_MESSAGE, { token: env.token });
+    }
+
+    await renameThread(channelId, plan.newName, { token: env.token });
+    if (actionName === "accept") return plainResponse(`Accepted and renamed this thread as \`${plan.newName}\`.`);
+    if (actionName === "decline") return plainResponse(`Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
+    return plainResponse(`Updated this thread to \`${plan.newName}\`.`);
+  }
+
   const displayName =
-    (["accept", "rate", "tier", "review"].includes(actionName) ? inferDisplayNameFromThreadName(channel.name) : null) ??
-    (await resolveApplicantDisplayName({
+    await resolveApplicantDisplayName({
       guildId,
       channelId,
       commandMember: interaction.member ?? null,
       token: env.token,
-    }));
+    });
   const role = await resolveApplicationRole({
     channelId,
     currentThreadName: channel.name,
