@@ -6,6 +6,7 @@ import {
   fetchDiscordChannel,
   getApplicationBotEnv,
   hasApplicationReviewerRole,
+  inferDisplayNameFromThreadName,
   isThreadChannel,
   joinApplicationThreads,
   joinThread,
@@ -247,13 +248,15 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
 
   await joinThread(channelId, { token: env.token });
 
-  const displayName = await resolveApplicantDisplayName({
-    guildId,
-    channelId,
-    commandMember: interaction.member ?? null,
-    token: env.token,
-  });
   const actionName = command.name === "rn" ? "rename" : command.name;
+  const displayName =
+    (["rate", "tier", "review"].includes(actionName) ? inferDisplayNameFromThreadName(channel.name) : null) ??
+    (await resolveApplicantDisplayName({
+      guildId,
+      channelId,
+      commandMember: interaction.member ?? null,
+      token: env.token,
+    }));
   const role = await resolveApplicationRole({
     channelId,
     currentThreadName: channel.name,
