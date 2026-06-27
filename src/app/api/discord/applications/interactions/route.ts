@@ -3,14 +3,14 @@ import nacl from "tweetnacl";
 
 import {
   APPLICATION_DECLINE_MESSAGE,
-  archiveThread,
-  buildApplicationThreadName,
   fetchDiscordChannel,
   getApplicationBotEnv,
+  hasApplicationReviewerRole,
   inferRoleFromThreadName,
   isThreadChannel,
   joinApplicationThreads,
   joinThread,
+  planApplicationThreadUpdate,
   renameThread,
   resolveApplicantDisplayName,
   sendThreadMessage,
@@ -22,9 +22,34 @@ const EPHEMERAL = 64;
 const RESPONSE_CHANNEL_MESSAGE = 4;
 const RESPONSE_DEFERRED_CHANNEL_MESSAGE = 5;
 
+const BTN_SECONDARY = 2;
+const BTN_DANGER = 4;
+
 type DiscordPayload = {
   content?: string;
+  embeds?: DiscordEmbed[];
+  components?: DiscordActionRow[];
   flags?: number;
+};
+
+type DiscordEmbed = {
+  title?: string;
+  description?: string;
+  color?: number;
+  fields?: Array<{ name: string; value: string; inline?: boolean }>;
+};
+
+type DiscordButton = {
+  type: 2;
+  style: number;
+  label: string;
+  custom_id: string;
+  emoji?: { name: string };
+};
+
+type DiscordActionRow = {
+  type: 1;
+  components: DiscordButton[];
 };
 
 type DiscordInteraction = {
@@ -34,6 +59,7 @@ type DiscordInteraction = {
   channel_id?: string;
   member?: {
     nick?: string | null;
+    roles?: string[];
     user?: {
       id: string;
       username?: string;
@@ -49,6 +75,7 @@ type DiscordInteraction = {
   };
   data?: {
     name?: string;
+    custom_id?: string;
     options?: DiscordCommandOption[];
   };
 };
@@ -103,8 +130,68 @@ function optionBoolean(value: string | number | boolean | undefined): boolean {
   return value === true || value === "true" || value === 1 || value === "1";
 }
 
+function optionNumber(value: string | number | boolean | undefined): number | null {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(parsed) ? parsed : null;
+}
+
 function plainResponse(content: string): DiscordPayload {
   return { content, flags: EPHEMERAL };
+}
+
+function button(opts: { id: string; label: string; emoji?: string; style?: number }): DiscordButton {
+  return {
+    type: 2,
+    style: opts.style ?? BTN_SECONDARY,
+    label: opts.label,
+    custom_id: opts.id,
+    ...(opts.emoji ? { emoji: { name: opts.emoji } } : {}),
+  };
+}
+
+function row(...components: DiscordButton[]): DiscordActionRow {
+  return { type: 1, components };
+}
+
+function reviewPanelPayload(): DiscordPayload {
+  return {
+    embeds: [
+      {
+        title: "Application Review",
+        description: "Use these buttons inside an applicant thread to update its thread name.",
+        color: 0x5fca94,
+        fields: [
+          { name: "Tier", value: "💎 Tier 1 · ⭐ Tier 2 · 🟠 Tier 3" },
+          { name: "Rating", value: "Rate 1-10. Rating and tier preserve the applicant and role already in the thread name." },
+          { name: "Decline", value: "Sends the decline message and renames with ❌. It does not close the thread." },
+        ],
+      },
+    ],
+    components: [
+      row(
+        button({ id: "app:tier:1", label: "Tier 1", emoji: "💎" }),
+        button({ id: "app:tier:2", label: "Tier 2", emoji: "⭐" }),
+        button({ id: "app:tier:3", label: "Tier 3", emoji: "🟠" }),
+        button({ id: "app:rename", label: "Rename", emoji: "🔵" }),
+        button({ id: "app:decline", label: "Decline", emoji: "❌", style: BTN_DANGER }),
+      ),
+      row(
+        button({ id: "app:rate:1", label: "1" }),
+        button({ id: "app:rate:2", label: "2" }),
+        button({ id: "app:rate:3", label: "3" }),
+        button({ id: "app:rate:4", label: "4" }),
+        button({ id: "app:rate:5", label: "5" }),
+      ),
+      row(
+        button({ id: "app:rate:6", label: "6" }),
+        button({ id: "app:rate:7", label: "7" }),
+        button({ id: "app:rate:8", label: "8" }),
+        button({ id: "app:rate:9", label: "9" }),
+        button({ id: "app:rate:10", label: "10" }),
+      ),
+    ],
+    flags: EPHEMERAL,
+  };
 }
 
 async function sendFollowup(applicationId: string, token: string, payload: DiscordPayload): Promise<void> {
@@ -129,6 +216,10 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
   const channelId = interaction.channel_id;
   const command = commandIntent(interaction);
 
+  if (command.name === "panel") {
+    return reviewPanelPayload();
+  }
+
   if (command.name === "join_threads") {
     const includeArchived = optionBoolean(command.options.include_archived);
     const result = await joinApplicationThreads(env.threadsChannelId, {
@@ -141,8 +232,8 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     );
   }
 
-  if (command.name !== "rename" && command.name !== "decline") {
-    return plainResponse("Unknown application command. Use `/rename`, `/decline`, or `/join_threads`.");
+  if (!["rename", "decline", "rate", "tier", "review"].includes(command.name)) {
+    return plainResponse("Unknown application command. Use `/rename`, `/decline`, `/rate`, `/tier`, `/review`, `/panel`, or `/join_threads`.");
   }
 
   if (!channelId) {
@@ -162,23 +253,44 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     commandMember: interaction.member ?? null,
     token: env.token,
   });
-  const providedRole = String(command.options.role ?? "").trim();
-  const role = providedRole || inferRoleFromThreadName(channel.name, displayName);
-  const newName = buildApplicationThreadName({
-    status: command.name === "decline" ? "declined" : "renamed",
+  const plan = planApplicationThreadUpdate({
+    action: command.name as "rename" | "decline" | "rate" | "tier" | "review",
+    currentThreadName: channel.name,
     displayName,
-    role,
+    role: String(command.options.role ?? "").trim() || inferRoleFromThreadName(channel.name, displayName),
+    rating: optionNumber(command.options.score),
+    tier: optionNumber(command.options.tier),
   });
 
-  if (command.name === "decline") {
+  if (plan.sendDeclineMessage) {
     await sendThreadMessage(channelId, APPLICATION_DECLINE_MESSAGE, { token: env.token });
-    await renameThread(channelId, newName, { token: env.token });
-    await archiveThread(channelId, { token: env.token });
-    return plainResponse(`Declined, renamed, and closed this thread as \`${newName}\`.`);
   }
 
-  await renameThread(channelId, newName, { token: env.token });
-  return plainResponse(`Renamed this thread to \`${newName}\`.`);
+  await renameThread(channelId, plan.newName, { token: env.token });
+  if (command.name === "decline") return plainResponse(`Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
+  return plainResponse(`Updated this thread to \`${plan.newName}\`.`);
+}
+
+async function handleApplicationButton(interaction: DiscordInteraction): Promise<DiscordPayload> {
+  const raw = interaction.data?.custom_id ?? "";
+  const [, action, value] = raw.split(":");
+  if (!raw.startsWith("app:")) return plainResponse("That button is not recognized.");
+
+  const options: Record<string, string | number | boolean | undefined> = {};
+  if (action === "rate") options.score = Number(value);
+  if (action === "tier") options.tier = Number(value);
+
+  return handleApplicationCommand({
+    ...interaction,
+    type: 2,
+    data: { name: action, options: Object.entries(options).map(([name, optionValue]) => ({ name, type: 4, value: optionValue })) },
+  });
+}
+
+function isAuthorizedReviewer(interaction: DiscordInteraction, adminUserIds: Set<string>): boolean {
+  const uid = userId(interaction);
+  if (uid && adminUserIds.has(uid)) return true;
+  return hasApplicationReviewerRole(interaction.member?.roles);
 }
 
 export async function POST(request: Request) {
@@ -207,18 +319,35 @@ export async function POST(request: Request) {
     return Response.json({ type: 1 });
   }
 
-  const uid = userId(interaction);
-  if (env.adminUserIds.size > 0 && (!uid || !env.adminUserIds.has(uid))) {
+  if (!isAuthorizedReviewer(interaction, env.adminUserIds)) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,
-      data: plainResponse("You are not on the application bot admin allowlist."),
+      data: plainResponse("You do not have permission to use the application review bot."),
     });
   }
 
-  if (interaction.type !== 2 || !["application", "rename", "decline", "join_threads"].includes(interaction.data?.name ?? "")) {
+  if (interaction.type === 3) {
+    after(async () => {
+      let payload: DiscordPayload;
+      try {
+        payload = await handleApplicationButton(interaction);
+      } catch (error) {
+        console.error("[application bot button]", error);
+        payload = plainResponse("The application button failed. Check the app server logs for details.");
+      }
+      await sendFollowup(env.applicationId, interaction.token, payload);
+    });
+
+    return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+  }
+
+  if (
+    interaction.type !== 2 ||
+    !["application", "rename", "decline", "rate", "tier", "review", "panel", "join_threads"].includes(interaction.data?.name ?? "")
+  ) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,
-      data: plainResponse("This endpoint only handles `/rename`, `/decline`, and `/join_threads`."),
+      data: plainResponse("This endpoint only handles application review commands."),
     });
   }
 
