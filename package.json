@@ -12,6 +12,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:seed": "tsx scripts/seed.ts",
+    "discord:application:join-threads": "tsx scripts/join-application-threads.ts",
+    "discord:application:register": "tsx scripts/register-application-commands.ts",
     "discord:register": "tsx scripts/register-discord-commands.ts",
     "discord:worker": "tsx scripts/discord-worker.ts",
     "rotrends:fetch": "tsx scripts/rotrends-fetch.ts"
