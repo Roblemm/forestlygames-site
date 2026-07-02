@@ -49,7 +49,7 @@ export async function getHomeCommandStats(): Promise<HomeCommandStats> {
       paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
     })
     .from(payments)
-    .where(inArray(payments.commitmentId, ids))
+    .where(and(inArray(payments.commitmentId, ids), eq(payments.status, "Recorded")))
     .groupBy(payments.commitmentId);
 
   const paidMap = Object.fromEntries(paidRows.map((r) => [r.commitmentId, toNumber(r.paid)]));

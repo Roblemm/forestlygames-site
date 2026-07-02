@@ -10,6 +10,7 @@ import { syncCommitmentPaidStatusFromLedger } from "@/lib/budget/payment-ledger"
 import { paymentSnapshotForActivity, summarizePaymentChanges } from "@/lib/ops/activity-display";
 import { recordProjectActivity } from "@/lib/ops/project-activity";
 import { formatUsd } from "@/lib/format-money";
+import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { eq } from "drizzle-orm";
 
 export async function createPaymentAction(commitmentId: string, projectId: string, formData: FormData) {
@@ -19,6 +20,7 @@ export async function createPaymentAction(commitmentId: string, projectId: strin
   const method = String(formData.get("method") ?? "").trim() || null;
   const reference = String(formData.get("reference") ?? "").trim() || null;
   const notes = String(formData.get("notes") ?? "").trim() || null;
+  const status = parsePaymentStatus(String(formData.get("status") ?? "Recorded"));
 
   const db = getDb();
   const [commitmentRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
@@ -35,6 +37,7 @@ export async function createPaymentAction(commitmentId: string, projectId: strin
     method,
     reference,
     notes,
+    status,
   });
   await syncCommitmentPaidStatusFromLedger(db, commitmentId);
 
@@ -44,6 +47,7 @@ export async function createPaymentAction(commitmentId: string, projectId: strin
     method,
     reference,
     notes,
+    status,
     personLabel: commitmentRow.personLabel,
   });
 
@@ -73,6 +77,7 @@ export async function updatePaymentAction(paymentId: string, formData: FormData)
   const method = String(formData.get("method") ?? "").trim() || null;
   const reference = String(formData.get("reference") ?? "").trim() || null;
   const notes = String(formData.get("notes") ?? "").trim() || null;
+  const status = parsePaymentStatus(String(formData.get("status") ?? "Recorded"));
 
   const db = getDb();
   const [row] = await db.select().from(payments).where(eq(payments.id, paymentId)).limit(1);
@@ -89,6 +94,7 @@ export async function updatePaymentAction(paymentId: string, formData: FormData)
       method,
       reference,
       notes,
+      status,
     })
     .where(eq(payments.id, paymentId));
 
@@ -102,6 +108,7 @@ export async function updatePaymentAction(paymentId: string, formData: FormData)
       method,
       reference,
       notes,
+      status,
     });
     const [proj] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, c.projectId)).limit(1);
     const actor = activityActor(session);

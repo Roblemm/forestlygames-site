@@ -83,6 +83,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
       method: p.method,
       reference: p.reference,
       notes: p.notes,
+      status: p.status,
     })),
   }));
 

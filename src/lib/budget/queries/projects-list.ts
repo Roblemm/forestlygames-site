@@ -45,7 +45,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
-      .where(inArray(commitments.projectId, projectIds))
+      .where(and(inArray(commitments.projectId, projectIds), eq(payments.status, "Recorded")))
       .groupBy(commitments.projectId),
     db
       .select({
@@ -72,7 +72,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
             paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
           })
           .from(payments)
-          .where(inArray(payments.commitmentId, activeIds))
+          .where(and(inArray(payments.commitmentId, activeIds), eq(payments.status, "Recorded")))
           .groupBy(payments.commitmentId)
       : [];
 

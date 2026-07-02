@@ -123,6 +123,13 @@ export function RecordPaymentModal({
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
+            Status
+            <select name="status" defaultValue="Recorded" className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100">
+              <option value="Recorded">Recorded</option>
+              <option value="Pending">Pending</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-zinc-400">
             {FORM_LABELS.reference}
             <input name="reference" className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100" />
           </label>

@@ -24,6 +24,7 @@ export type PaymentHistorySerializable = {
   personLabel: string;
   projectId: string;
   projectName: string;
+  status: string;
   studioSlug: string;
   studioName: string;
 };
@@ -83,13 +84,14 @@ export function PaymentsPanel({
               <th className="px-3 py-3">
                 <ColumnHint helpKey="paymentMethod">{COLUMN_LABELS.paidFrom}</ColumnHint>
               </th>
+              <th className="px-3 py-3">Status</th>
               <th className="px-3 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-800/80">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-3 py-10 text-center text-zinc-500">
+                <td colSpan={8} className="px-3 py-10 text-center text-zinc-500">
                   {EMPTY_STATES.noPayments}
                 </td>
               </tr>
@@ -114,6 +116,9 @@ export function PaymentsPanel({
                   </td>
                   <td className="max-w-40 truncate px-3 py-2.5 text-zinc-500" title={r.method ?? ""}>
                     {r.method ?? "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-zinc-400" title={r.status}>
+                    {r.status}
                   </td>
                   <td className="space-x-2 px-3 py-2.5 text-right whitespace-nowrap">
                     <button

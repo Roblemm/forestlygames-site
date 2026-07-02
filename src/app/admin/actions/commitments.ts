@@ -106,7 +106,7 @@ export async function updateCommitmentAction(commitmentId: string, projectId: st
         total: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
       })
       .from(payments)
-      .where(eq(payments.commitmentId, commitmentId));
+      .where(and(eq(payments.commitmentId, commitmentId), eq(payments.status, "Recorded")));
     const paid = toNumber(total);
     if (paid + 0.005 < toNumber(amount)) {
       throw new Error(

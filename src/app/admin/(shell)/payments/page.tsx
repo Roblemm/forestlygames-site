@@ -34,6 +34,7 @@ export default async function AdminPaymentsPage({ searchParams }: PageProps) {
     personLabel: r.personLabel,
     projectId: r.projectId,
     projectName: r.projectName,
+    status: r.status,
     studioSlug: r.studioSlug,
     studioName: r.studioName,
   }));

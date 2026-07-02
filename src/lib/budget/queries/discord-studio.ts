@@ -96,7 +96,13 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
-      .where(and(inArray(commitments.projectId, projectIds), ne(commitments.status, "CANCELLED")))
+      .where(
+        and(
+          inArray(commitments.projectId, projectIds),
+          ne(commitments.status, "CANCELLED"),
+          eq(payments.status, "Recorded"),
+        ),
+      )
       .groupBy(commitments.projectId),
     db
       .select({
@@ -144,7 +150,10 @@ export async function getPayableProjectsForStudio(slug: string): Promise<WizardP
     })
     .from(projects)
     .innerJoin(commitments, eq(commitments.projectId, projects.id))
-    .leftJoin(payments, eq(payments.commitmentId, commitments.id))
+    .leftJoin(
+      payments,
+      and(eq(payments.commitmentId, commitments.id), eq(payments.status, "Recorded")),
+    )
     .where(and(eq(projects.owningStudioId, studio.id), eq(commitments.status, "APPROVED")))
     .groupBy(projects.id, projects.name, projects.status, projects.isOverhead, commitments.id, commitments.amount)
     .orderBy(asc(projects.isOverhead), asc(projects.name));
@@ -217,13 +226,13 @@ export async function getOpenCommitmentsForProject(
 
   const ids = rows.map((r) => r.id);
   const paidRows = await db
-    .select({
-      commitmentId: payments.commitmentId,
-      paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
-    })
-    .from(payments)
-    .where(inArray(payments.commitmentId, ids))
-    .groupBy(payments.commitmentId);
+      .select({
+        commitmentId: payments.commitmentId,
+        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+      })
+      .from(payments)
+      .where(and(inArray(payments.commitmentId, ids), eq(payments.status, "Recorded")))
+      .groupBy(payments.commitmentId);
 
   const paidMap = new Map<string, number>();
   for (const r of paidRows) paidMap.set(r.commitmentId, toNumber(r.paid));
@@ -294,7 +303,7 @@ export async function getStudioOverviews(slug?: string): Promise<StudioOverview[
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
-      .where(inArray(commitments.projectId, allProjectIds))
+      .where(and(inArray(commitments.projectId, allProjectIds), eq(payments.status, "Recorded")))
       .groupBy(commitments.projectId);
     for (const r of paidRows) paidMap[r.projectId] = toNumber(r.paid);
 
@@ -403,7 +412,7 @@ export async function getStudioDetail(slug: string): Promise<StudioDetail | null
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
-      .where(inArray(commitments.projectId, projectIds))
+      .where(and(inArray(commitments.projectId, projectIds), eq(payments.status, "Recorded")))
       .groupBy(commitments.projectId);
     for (const r of paidRows) paidMap[r.projectId] = toNumber(r.paid);
 
@@ -458,7 +467,13 @@ export async function getLedgerAccountUtilization(): Promise<Record<string, Ledg
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
-      .where(and(sql`${payments.method} is not null`, ne(commitments.status, "CANCELLED")))
+      .where(
+        and(
+          sql`${payments.method} is not null`,
+          ne(commitments.status, "CANCELLED"),
+          eq(payments.status, "Recorded"),
+        ),
+      )
       .groupBy(payments.method),
     db
       .select({

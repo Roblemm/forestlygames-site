@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { updatePaymentAction } from "@/app/admin/actions/payments";
 import { toMoneyInputString } from "@/lib/format-money";
 import { FORM_LABELS } from "@/lib/ops/ui-copy";
+import type { PaymentStatus } from "@/lib/budget/payment-status";
 
 export type EditablePaymentRow = {
   id: string;
@@ -14,6 +15,7 @@ export type EditablePaymentRow = {
   method: string | null;
   reference: string | null;
   notes: string | null;
+  status: PaymentStatus;
 };
 
 function toDatetimeLocalValue(iso: string): string {
@@ -111,6 +113,13 @@ export function EditPaymentModal({
                   {n}
                 </option>
               ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-zinc-400">
+            Status
+            <select name="status" defaultValue={row.status ?? "Recorded"} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100">
+              <option value="Recorded">Recorded</option>
+              <option value="Pending">Pending</option>
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm text-zinc-400">

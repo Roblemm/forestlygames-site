@@ -137,6 +137,7 @@ export const payments = pgTable("payments", {
   method: text("method"),
   reference: text("reference"),
   notes: text("notes"),
+  status: text("status").notNull().default("Recorded"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

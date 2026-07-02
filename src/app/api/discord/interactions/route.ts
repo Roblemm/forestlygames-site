@@ -2379,10 +2379,11 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
     if (!c) {
       return errorPayload(ctx, "Commitment not found", "That payment line could not be found.", COLOR_GOLD);
     }
-    await db.insert(payments).values({
+  await db.insert(payments).values({
       commitmentId: c.id,
       amount: amountStr,
       paidAt: new Date(),
+      status: "Recorded",
     });
     await syncCommitmentPaidStatusFromLedger(db, c.id);
     revalidatePath("/admin");
@@ -2955,6 +2956,7 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
     commitmentId: commitment.id,
     amount: storedAmountUsd.toFixed(2),
     paidAt: new Date(),
+    status: "Recorded",
     method: finalMethod.length > 0 ? finalMethod : null,
     reference: reference.length > 0 ? reference : null,
     notes: notes.length > 0 ? notes : null,
