@@ -128,6 +128,7 @@ export async function getMonthlySpendByProject(year: number): Promise<MonthlySpe
     .where(
       and(
         gameAnalyticsFilter(),
+        eq(payments.status, "Recorded"),
         gte(payments.paidAt, yearStart(year)),
         lt(payments.paidAt, yearEndExclusive(year)),
       ),

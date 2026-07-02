@@ -46,7 +46,7 @@ export async function getGmgKpis(): Promise<GmgKpis | null> {
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
     .innerJoin(projects, eq(commitments.projectId, projects.id))
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(gmgPaymentProjectFilter());
+    .where(and(gmgPaymentProjectFilter(), eq(payments.status, "Recorded")));
 
   let coffeePaidTotal = "0";
   if (coffeePaidSourceConfigured) {
@@ -58,7 +58,9 @@ export async function getGmgKpis(): Promise<GmgKpis | null> {
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
       .innerJoin(projects, eq(commitments.projectId, projects.id))
       .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-      .where(and(gmgPaymentProjectFilter(), eq(payments.method, coffeeAccount)));
+      .where(
+        and(gmgPaymentProjectFilter(), eq(payments.status, "Recorded"), eq(payments.method, coffeeAccount)),
+      );
     coffeePaidTotal = row?.coffeePaid ?? "0";
   }
 
@@ -165,13 +167,13 @@ export async function getDueSoon(days: number): Promise<DueObligation[]> {
   let paidMap: Record<string, number> = {};
   if (ids.length > 0) {
     const paidRows = await db
-      .select({
+    .select({
         commitmentId: payments.commitmentId,
         paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
       })
-      .from(payments)
-      .where(inArray(payments.commitmentId, ids))
-      .groupBy(payments.commitmentId);
+    .from(payments)
+    .where(and(inArray(payments.commitmentId, ids), eq(payments.status, "Recorded")))
+    .groupBy(payments.commitmentId);
     paidMap = Object.fromEntries(paidRows.map((r) => [r.commitmentId, toNumber(r.paid)]));
   }
 
@@ -247,12 +249,14 @@ async function computeProjectPressure(whereCond: SQL): Promise<ProjectPressure[]
 
   const paidRows = await db
     .select({
-      projectId: commitments.projectId,
-      paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
-    })
+        projectId: commitments.projectId,
+        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+      })
     .from(payments)
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
-    .where(and(inArray(commitments.projectId, projectIds), ne(commitments.status, "CANCELLED")))
+    .where(
+      and(inArray(commitments.projectId, projectIds), ne(commitments.status, "CANCELLED"), eq(payments.status, "Recorded")),
+    )
     .groupBy(commitments.projectId);
 
   const detailedRows = await db
@@ -329,12 +333,12 @@ export async function getStudioProjectGrid(): Promise<StudioProjectRow[]> {
 
   const paidRows = await db
     .select({
-      projectId: commitments.projectId,
-      paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
-    })
+        projectId: commitments.projectId,
+        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+      })
     .from(payments)
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
-    .where(inArray(commitments.projectId, projectIds))
+    .where(and(inArray(commitments.projectId, projectIds), eq(payments.status, "Recorded")))
     .groupBy(commitments.projectId);
 
   const detailedRows = await db

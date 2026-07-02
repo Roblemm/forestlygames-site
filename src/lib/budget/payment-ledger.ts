@@ -19,7 +19,7 @@ export async function syncCommitmentPaidStatusFromLedger(db: Db, commitmentId: s
       total: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
     })
     .from(payments)
-    .where(eq(payments.commitmentId, commitmentId));
+    .where(and(eq(payments.commitmentId, commitmentId), eq(payments.status, "Recorded")));
 
   const paid = toNumber(total);
   const owed = toNumber(c.amount);

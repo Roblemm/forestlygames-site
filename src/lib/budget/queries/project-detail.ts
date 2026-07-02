@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { commitments, payments, projects, studios } from "@/db/schema";
@@ -24,7 +24,7 @@ export async function getCommitmentsWithPaymentsForProject(projectId: string) {
   const pays = await db
     .select()
     .from(payments)
-    .where(inArray(payments.commitmentId, ids))
+    .where(and(inArray(payments.commitmentId, ids), eq(payments.status, "Recorded")))
     .orderBy(payments.paidAt);
   const byC = new Map<string, (typeof pays)[number][]>();
   for (const p of pays) {

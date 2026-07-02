@@ -38,7 +38,7 @@ export async function getCommitmentsAdminList(projectId?: string | null) {
       lastPaidAt: sql<Date | null>`max(${payments.paidAt})`,
     })
     .from(payments)
-    .where(inArray(payments.commitmentId, ids))
+    .where(and(inArray(payments.commitmentId, ids), eq(payments.status, "Recorded")))
     .groupBy(payments.commitmentId);
 
   const payMap = new Map(

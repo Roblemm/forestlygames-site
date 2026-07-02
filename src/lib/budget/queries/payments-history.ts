@@ -13,6 +13,7 @@ export async function getPaymentsHistory(limit = 400, projectId?: string | null)
       method: payments.method,
       reference: payments.reference,
       notes: payments.notes,
+      status: payments.status,
       commitmentId: commitments.id,
       personLabel: commitments.personLabel,
       projectId: projects.id,

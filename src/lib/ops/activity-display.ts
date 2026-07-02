@@ -275,7 +275,7 @@ export function describeCommitmentCreated(after: Record<string, unknown>): strin
   return `${parts.join(", ")}.`;
 }
 
-const TRACKED_PAYMENT_FIELDS = ["amount", "paidAt", "method", "reference", "notes"] as const;
+const TRACKED_PAYMENT_FIELDS = ["amount", "paidAt", "method", "reference", "notes", "status"] as const;
 
 type TrackedPaymentField = (typeof TRACKED_PAYMENT_FIELDS)[number];
 
@@ -346,6 +346,11 @@ export function describePaymentFieldChanges(
   }
   if (paymentFieldChanged(before, after, "notes")) {
     sentences.push(`Updated payment notes for ${label}.`);
+  }
+  if (paymentFieldChanged(before, after, "status")) {
+    const statusFrom = formatTextField(before.status);
+    const statusTo = formatTextField(after.status);
+    sentences.push(`Changed payment status for ${label} from ${statusFrom} to ${statusTo}.`);
   }
 
   return sentences;
