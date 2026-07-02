@@ -4,6 +4,7 @@ import type { PaymentHistorySerializable } from "@/components/admin/PaymentsPane
 import { getCachedPaymentsHistory } from "@/lib/admin/cached/payments";
 import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
 import { getCachedLedgerAccounts } from "@/lib/admin/cached/reference";
+import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { toIsoTimestamp } from "@/lib/format-admin";
 import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
@@ -34,7 +35,7 @@ export default async function AdminPaymentsPage({ searchParams }: PageProps) {
     personLabel: r.personLabel,
     projectId: r.projectId,
     projectName: r.projectName,
-    status: r.status,
+    status: parsePaymentStatus(r.status),
     studioSlug: r.studioSlug,
     studioName: r.studioName,
   }));

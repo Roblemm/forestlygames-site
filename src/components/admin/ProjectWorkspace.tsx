@@ -154,7 +154,7 @@ function currentProjectOverview(rows: WorkspaceCommitmentRow[]): ProjectOverview
   let nextDueDate: string | null = null;
 
   for (const row of rows) {
-    const linePaid = row.payments.reduce((sum, p) => sum + moneyToNumber(p.amount), 0);
+    const linePaid = row.payments.reduce((sum, p) => sum + (p.status === "Recorded" ? moneyToNumber(p.amount) : 0), 0);
     paidUsd += linePaid;
     const status = parseCommitmentStatus(row.commitment.status);
     if (status !== "APPROVED" && status !== "PLANNED") continue;

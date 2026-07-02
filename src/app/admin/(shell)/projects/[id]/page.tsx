@@ -9,6 +9,7 @@ import type { WorkspaceCommitmentRow } from "@/components/admin/ProjectWorkspace
 import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
 import { getCachedProjectsForFilter } from "@/lib/admin/cached/reference";
 import { getCachedStudios } from "@/lib/admin/cached/projects";
+import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { toIsoTimestamp } from "@/lib/format-admin";
 import { describeAdminActivityEntry } from "@/lib/ops/activity-display";
 
@@ -83,7 +84,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
       method: p.method,
       reference: p.reference,
       notes: p.notes,
-      status: p.status,
+      status: parsePaymentStatus(p.status),
     })),
   }));
 
