@@ -11,6 +11,7 @@ import { ProjectPill } from "@/components/admin/ProjectPill";
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import { formatAdminDate, formatCommitmentPersonLabel, studioShorthandFromSlug } from "@/lib/format-admin";
 import { formatUsd, moneyToNumber } from "@/lib/format-money";
+import type { PaymentStatus } from "@/lib/budget/payment-status";
 import { COLUMN_LABELS, EMPTY_STATES, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export type PaymentHistorySerializable = {
@@ -24,7 +25,7 @@ export type PaymentHistorySerializable = {
   personLabel: string;
   projectId: string;
   projectName: string;
-  status: string;
+  status: PaymentStatus;
   studioSlug: string;
   studioName: string;
 };

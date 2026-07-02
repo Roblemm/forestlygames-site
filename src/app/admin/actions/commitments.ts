@@ -15,7 +15,7 @@ import {
   summarizeCommitmentChanges,
 } from "@/lib/ops/activity-display";
 import { recordProjectActivity } from "@/lib/ops/project-activity";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 function checkboxValue(formData: FormData, name: string, defaultValue: boolean): boolean {
   const values = formData.getAll(name).map((value) => String(value));
