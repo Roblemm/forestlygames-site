@@ -97,6 +97,10 @@ type JoinApplicationThreadsOptions = RequestOptions & {
   onProgress?: (progress: { scanned: number; attempted: number; joined: number; failed: number }) => void;
 };
 
+type AddUserToOpenThreadsOptions = RequestOptions & {
+  onProgress?: (progress: { scanned: number; attempted: number; added: number; failed: number }) => void;
+};
+
 export const applicationCommands: ApplicationCommand[] = [
   {
     name: "rename",
@@ -216,6 +220,19 @@ export const applicationCommands: ApplicationCommand[] = [
         description: "Also attempt archived threads. Best for terminal runs; may be slow in Discord.",
         type: 5,
         required: false,
+      },
+    ],
+  },
+  {
+    name: "add_to_open_threads",
+    description: "Add a user to all open application threads",
+    type: 1,
+    options: [
+      {
+        name: "user",
+        description: "User to add to every open application thread",
+        type: 6,
+        required: true,
       },
     ],
   },
@@ -544,6 +561,39 @@ export async function joinThread(threadId: string, options: RequestOptions): Pro
   } catch {
     return false;
   }
+}
+
+export async function addUserToThread(threadId: string, userId: string, options: RequestOptions): Promise<boolean> {
+  try {
+    await discordFetch(`/channels/${threadId}/thread-members/${userId}`, { method: "PUT" }, options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function addUserToOpenApplicationThreads(
+  channelId: string,
+  userId: string,
+  options: AddUserToOpenThreadsOptions,
+): Promise<{
+  scanned: number;
+  added: number;
+  failed: number;
+}> {
+  const threads = await fetchActiveThreads(channelId, options);
+  let added = 0;
+  let failed = 0;
+
+  for (let i = 0; i < threads.length; i += 1) {
+    const thread = threads[i];
+    const ok = await addUserToThread(thread.id, userId, options);
+    if (ok) added += 1;
+    else failed += 1;
+    options.onProgress?.({ scanned: threads.length, attempted: i + 1, added, failed });
+  }
+
+  return { scanned: threads.length, added, failed };
 }
 
 export async function joinApplicationThreads(channelId: string, options: JoinApplicationThreadsOptions): Promise<{
