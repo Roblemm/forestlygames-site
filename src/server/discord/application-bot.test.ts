@@ -5,6 +5,7 @@ import {
   APPLICATION_DECLINE_MESSAGE,
   APPLICATION_REVIEWER_ROLE_IDS,
   applicationCommands,
+  addUserToOpenApplicationThreads,
   buildApplicationThreadName,
   hasApplicationReviewerRole,
   extractRoleFromApplicationEmbeds,
@@ -217,7 +218,10 @@ describe("application bot ticket formatting", () => {
 describe("application bot command definitions", () => {
   it("registers short top-level application commands", () => {
     const commandNames = new Set(applicationCommands.map((entry) => entry.name));
-    assert.deepEqual(commandNames, new Set(["rename", "rn", "accept", "decline", "rate", "tier", "review", "panel", "join_threads"]));
+    assert.deepEqual(
+      commandNames,
+      new Set(["rename", "rn", "accept", "decline", "rate", "tier", "review", "panel", "join_threads", "add_to_open_threads"]),
+    );
     assert.ok(applicationCommands.every((entry) => entry.type === 1));
     assert.ok(applicationCommands.every((entry) => entry.default_member_permissions == null));
   });
@@ -243,6 +247,14 @@ describe("application bot command definitions", () => {
     assert.equal(review?.options?.find((option) => option.name === "score")?.required, true);
     assert.equal(review?.options?.find((option) => option.name === "tier")?.required, true);
     assert.ok(panel);
+  });
+
+  it("registers a required user option for adding someone to open threads", () => {
+    const addToOpenThreads = applicationCommands.find((entry) => entry.name === "add_to_open_threads");
+    const user = addToOpenThreads?.options?.find((option) => option.name === "user");
+
+    assert.equal(user?.type, 6);
+    assert.equal(user?.required, true);
   });
 
   it("allows the configured reviewer roles", () => {
@@ -464,5 +476,46 @@ describe("application thread joining", () => {
     assert.ok(calls.some((call) => call.url.includes("before=")));
     assert.ok(calls.some((call) => call.url.endsWith("/channels/active-1/thread-members/@me")));
     assert.ok(!calls.some((call) => call.url.endsWith("/channels/active-other/thread-members/@me")));
+  });
+
+  it("adds a selected user to active application threads only", async () => {
+    const calls: Array<{ method: string; url: string }> = [];
+    const fetcher = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const fullUrl = String(url);
+      calls.push({ method: init?.method ?? "GET", url: fullUrl });
+
+      if (fullUrl.endsWith("/guilds/guild-1/threads/active")) {
+        return Response.json({
+          threads: [
+            { id: "active-1", parent_id: "applications-channel", type: 12, thread_metadata: { archived: false } },
+            { id: "active-2", parent_id: "applications-channel", type: 12, thread_metadata: { archived: false } },
+            { id: "active-other", parent_id: "other-channel", type: 12, thread_metadata: { archived: false } },
+          ],
+        });
+      }
+
+      if (fullUrl.endsWith("/channels/active-1/thread-members/user-1")) {
+        return new Response(null, { status: 204 });
+      }
+
+      if (fullUrl.endsWith("/channels/active-2/thread-members/user-1")) {
+        return new Response(null, { status: 204 });
+      }
+
+      return Response.json({ message: "unexpected test url" }, { status: 500 });
+    };
+
+    const result = await addUserToOpenApplicationThreads("applications-channel", "user-1", {
+      token: "test-token",
+      guildId: "guild-1",
+      fetcher,
+    });
+
+    assert.deepEqual(result, { scanned: 2, added: 2, failed: 0 });
+    assert.ok(calls.some((call) => call.url.endsWith("/guilds/guild-1/threads/active")));
+    assert.ok(calls.some((call) => call.url.endsWith("/channels/active-1/thread-members/user-1")));
+    assert.ok(calls.some((call) => call.url.endsWith("/channels/active-2/thread-members/user-1")));
+    assert.ok(!calls.some((call) => call.url.endsWith("/channels/active-other/thread-members/user-1")));
+    assert.ok(!calls.some((call) => call.url.includes("/archived/")));
   });
 });

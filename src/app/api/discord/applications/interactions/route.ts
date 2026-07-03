@@ -3,6 +3,7 @@ import nacl from "tweetnacl";
 
 import {
   APPLICATION_DECLINE_MESSAGE,
+  addUserToOpenApplicationThreads,
   fetchDiscordChannel,
   getApplicationBotEnv,
   hasApplicationReviewerRole,
@@ -236,8 +237,25 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     );
   }
 
+  if (command.name === "add_to_open_threads") {
+    const selectedUserId = String(command.options.user ?? "").trim();
+    if (!selectedUserId) {
+      return plainResponse("Choose a user to add to the open application threads.");
+    }
+
+    const result = await addUserToOpenApplicationThreads(env.threadsChannelId, selectedUserId, {
+      token: env.token,
+      guildId: env.guildId,
+    });
+    return plainResponse(
+      `Added <@${selectedUserId}> to open application threads in <#${env.threadsChannelId}>.\nScanned: ${result.scanned}\nAdded: ${result.added}\nFailed: ${result.failed}`,
+    );
+  }
+
   if (!["rename", "rn", "accept", "decline", "rate", "tier", "review"].includes(command.name)) {
-    return plainResponse("Unknown application command. Use `/rename`, `/rn`, `/accept`, `/decline`, `/rate`, `/tier`, `/review`, `/panel`, or `/join_threads`.");
+    return plainResponse(
+      "Unknown application command. Use `/rename`, `/rn`, `/accept`, `/decline`, `/rate`, `/tier`, `/review`, `/panel`, `/join_threads`, or `/add_to_open_threads`.",
+    );
   }
 
   if (!channelId) {
@@ -375,7 +393,9 @@ export async function POST(request: Request) {
 
   if (
     interaction.type !== 2 ||
-    !["application", "rename", "rn", "accept", "decline", "rate", "tier", "review", "panel", "join_threads"].includes(interaction.data?.name ?? "")
+    !["application", "rename", "rn", "accept", "decline", "rate", "tier", "review", "panel", "join_threads", "add_to_open_threads"].includes(
+      interaction.data?.name ?? "",
+    )
   ) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,
