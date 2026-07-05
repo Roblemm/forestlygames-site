@@ -7,8 +7,8 @@ import {
   paginateDiscordProjects,
   sortDiscordProjects,
   summarizePendingPayments,
-  type DiscordCommitmentListItem,
   type DiscordBudgetProject,
+  type DiscordCommitmentListItem,
   type DiscordPendingPayment,
 } from "./budget-commands";
 import { guildCommands } from "./register-commands";
@@ -44,6 +44,17 @@ describe("budget command names", () => {
 
     assert.deepEqual(names, BUDGET_COMMAND_NAMES);
     assert.equal(names.some((name) => name.startsWith("fg_")), false);
+  });
+
+  it("does not ask users for internal commitment codes", () => {
+    const publicCommands = guildCommands.filter((command) =>
+      ["commitments", "commitment", "status", "pending", "paid"].includes(command.name),
+    );
+    const serialized = JSON.stringify(publicCommands).toLowerCase();
+
+    assert.equal(serialized.includes('"code"'), false);
+    assert.equal(serialized.includes("commitment code"), false);
+    assert.equal(serialized.includes("c034"), false);
   });
 });
 
@@ -113,7 +124,7 @@ describe("pending payment summaries", () => {
 });
 
 describe("stacked commitment rows", () => {
-  it("formats commitments without table columns so Discord wrapping stays readable", () => {
+  it("formats commitments without exposing internal public codes", () => {
     const item: DiscordCommitmentListItem = {
       id: "commitment-1",
       publicCode: "C034",
@@ -128,13 +139,13 @@ describe("stacked commitment rows", () => {
       dueDate: null,
     };
 
-    assert.equal(
-      formatCommitmentListItem(item),
-      [
-        "**C034** · **PAID** · **$300**",
-        "GhostLegend - Scripter",
-        "Squeeze Lemons Till Mad Rich Clicker · Paid $300 · Pending $0 · Left $0 · Review done",
-      ].join("\n"),
-    );
+    const formatted = formatCommitmentListItem(item);
+
+    assert.equal(formatted.includes("C034"), false);
+    assert.equal(formatted.includes("commitment-1"), false);
+    assert.match(formatted, /\*\*PAID\*\*/);
+    assert.match(formatted, /\*\*\$300\*\*/);
+    assert.match(formatted, /GhostLegend - Scripter/);
+    assert.match(formatted, /Squeeze Lemons Till Mad Rich Clicker/);
   });
 });
