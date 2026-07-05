@@ -22,6 +22,11 @@ import {
   slugTicketPart,
 } from "./application-bot";
 
+const CHECK = "\u2705";
+const FOLDER = "\uD83D\uDCC1";
+const BLUE = "\uD83D\uDD35";
+const DIAMOND = "\uD83D\uDC8E";
+
 describe("application bot ticket formatting", () => {
   it("formats role text as lowercase dash ticket parts", () => {
     assert.equal(slugTicketPart("Jath"), "jath");
@@ -170,6 +175,40 @@ describe("application bot ticket formatting", () => {
     assert.equal(plan.archiveThread, false);
   });
 
+  it("plans queue by adding a folder after the current front icon", () => {
+    assert.equal(
+      planApplicationThreadUpdateFromCurrentName({
+        action: "queue",
+        currentThreadName: `${BLUE}-jath-scripter`,
+      }).newName,
+      `${BLUE}-${FOLDER}-jath-scripter`,
+    );
+    assert.equal(
+      planApplicationThreadUpdateFromCurrentName({
+        action: "queue",
+        currentThreadName: `${DIAMOND}-t1-r9-jath-scripter`,
+      }).newName,
+      `${DIAMOND}-${FOLDER}-t1-r9-jath-scripter`,
+    );
+    assert.equal(
+      planApplicationThreadUpdateFromCurrentName({
+        action: "queue",
+        currentThreadName: `${CHECK}-jath-scripter`,
+      }).newName,
+      `${CHECK}-${FOLDER}-jath-scripter`,
+    );
+  });
+
+  it("preserves a queued folder behind the accepted checkmark", () => {
+    assert.equal(
+      planApplicationThreadUpdateFromCurrentName({
+        action: "accept",
+        currentThreadName: `${BLUE}-${FOLDER}-jath-scripter`,
+      }).newName,
+      `${CHECK}-${FOLDER}-jath-scripter`,
+    );
+  });
+
   it("plans rating, tier, review, and decline directly from the current thread name", () => {
     assert.equal(
       planApplicationThreadUpdateFromCurrentName({
@@ -222,7 +261,7 @@ describe("application bot command definitions", () => {
     const commandNames = new Set(applicationCommands.map((entry) => entry.name));
     assert.deepEqual(
       commandNames,
-      new Set(["rename", "rn", "accept", "decline", "rate", "tier", "review", "panel", "join_threads", "add_to_open_threads"]),
+      new Set(["rename", "rn", "accept", "decline", "queue", "rate", "tier", "review", "panel", "join_threads", "add_to_open_threads"]),
     );
     assert.ok(applicationCommands.every((entry) => entry.type === 1));
     assert.ok(applicationCommands.every((entry) => entry.default_member_permissions == null));
