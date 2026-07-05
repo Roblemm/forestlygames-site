@@ -2487,10 +2487,9 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
   const visibleRows = summary.rows.slice(0, 10);
   const queue = visibleRows
     .map((payment) => {
-      const code = "publicCode" in payment && payment.publicCode ? String(payment.publicCode) : payment.id.slice(0, 8);
       const method = payment.method ? ` via ${payment.method}` : "";
       return [
-        `**${code}** - **Pending** - **${fmtCompactUsd(payment.amount)}**${method}`,
+        `**Pending** - **${fmtCompactUsd(payment.amount)}**${method}`,
         commitmentDisplayName(payment.personLabel, 80),
         clip(payment.projectName, 90),
       ].join("\n");
@@ -2557,9 +2556,9 @@ function sortCommitmentRows(rows: DiscordCommitmentListRow[]): DiscordCommitment
 
 function commitmentSelectOptions(rows: DiscordCommitmentListRow[]): DiscordSelectOption[] {
   return rows.slice(0, 25).map((row) => ({
-    label: clipLabel(`${row.publicCode ?? row.id.slice(0, 8)} · ${row.personLabel}`, 90),
+    label: clipLabel(commitmentDisplayName(row.personLabel, 90), 90),
     value: row.id,
-    description: clipLabel(`${row.status} · ${row.projectName} · left ${fmtCompactUsd(row.remaining)}`, 95),
+    description: clipLabel(`${row.status} - ${row.projectName} - left ${fmtCompactUsd(row.remaining)}`, 95),
   }));
 }
 
@@ -2623,7 +2622,7 @@ async function commitmentPanelView(commitmentId: string, ctx: ViewCtx): Promise<
   return {
     embeds: [
       makeEmbed(ctx, {
-        title: `${item.publicCode ?? item.id.slice(0, 8)} · ${commitmentDisplayName(item.personLabel, 70)}`,
+        title: commitmentDisplayName(item.personLabel, 80),
         description: formatCommitmentListItem(asCommitmentListItem(item)),
         color: item.agreementNeedsReview ? COLOR_GOLD : item.status === "PAID" ? COLOR_CANOPY : COLOR_FOREST,
         fields: [
@@ -2703,6 +2702,109 @@ async function createCommitmentPayment(opts: {
   revalidatePath("/admin/commitments");
   revalidatePath(`/admin/projects/${item.projectId}`);
   return commitmentPanelView(item.id, ctx);
+}
+
+type CommitmentQuickAction =
+  | { kind: "panel" }
+  | { kind: "pending"; amount?: number | null; method?: string | null }
+  | { kind: "paid"; amount?: number | null; method?: string | null; reference?: string | null }
+  | { kind: "status"; status: "APPROVED" | "PLANNED" | "CANCELLED" }
+  | { kind: "review"; needsReview: boolean };
+
+function commitmentActionSelectId(action: CommitmentQuickAction): string {
+  if (action.kind === "status") return `commitment:pick:status:${action.status}`;
+  if (action.kind === "review") return `commitment:pick:review:${action.needsReview ? "1" : "0"}`;
+  return `commitment:pick:${action.kind}`;
+}
+
+function commitmentActionLabel(action: CommitmentQuickAction): string {
+  if (action.kind === "panel") return "Open commitment";
+  if (action.kind === "pending") return "Mark pending";
+  if (action.kind === "paid") return "Mark paid";
+  if (action.kind === "status") return `Set ${action.status.toLowerCase()}`;
+  return action.needsReview ? "Mark needs review" : "Mark review done";
+}
+
+function parseCommitmentPickAction(parts: string[]): CommitmentQuickAction | null {
+  const action = parts[2] ?? "";
+  if (action === "panel") return { kind: "panel" };
+  if (action === "pending") return { kind: "pending" };
+  if (action === "paid") return { kind: "paid" };
+  if (action === "review") return { kind: "review", needsReview: parts[3] === "1" };
+  if (action === "status") {
+    const status = parts[3];
+    if (status === "APPROVED" || status === "PLANNED" || status === "CANCELLED") return { kind: "status", status };
+  }
+  return null;
+}
+
+async function applyCommitmentQuickAction(commitmentId: string, action: CommitmentQuickAction, ctx: ViewCtx): Promise<DiscordPayload> {
+  if (action.kind === "panel") return commitmentPanelView(commitmentId, ctx);
+  if (action.kind === "status") return setCommitmentStatus(commitmentId, action.status, ctx);
+  if (action.kind === "review") return setCommitmentReview(commitmentId, action.needsReview, ctx);
+  if (action.kind === "pending") {
+    return createCommitmentPayment({
+      commitmentId,
+      status: "Pending",
+      amount: action.amount,
+      method: action.method,
+    }, ctx);
+  }
+  return createCommitmentPayment({
+    commitmentId,
+    status: "Recorded",
+    amount: action.amount,
+    method: action.method,
+    reference: action.reference,
+  }, ctx);
+}
+
+function actionCanTarget(action: CommitmentQuickAction, row: DiscordCommitmentListRow): boolean {
+  if (action.kind === "pending" || action.kind === "paid") return row.remaining > 0.005 && row.status !== "CANCELLED";
+  return true;
+}
+
+async function commitmentActionPickerView(
+  ctx: ViewCtx,
+  action: CommitmentQuickAction,
+  rows: DiscordCommitmentListRow[],
+): Promise<DiscordPayload> {
+  const visibleRows = rows.slice(0, 25);
+  const more = rows.length > visibleRows.length ? ` Showing the first ${visibleRows.length}; narrow the search if needed.` : "";
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: commitmentActionLabel(action),
+        description: `Pick the commitment to use.${more}`,
+        color: COLOR_FOREST,
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({
+        id: commitmentActionSelectId(action),
+        placeholder: "Pick a commitment...",
+        options: commitmentSelectOptions(visibleRows),
+      })),
+      viewNavRow("commitments"),
+    ],
+  };
+}
+
+async function runCommitmentSearchAction(
+  ctx: ViewCtx,
+  search: string,
+  action: CommitmentQuickAction,
+): Promise<DiscordPayload> {
+  const rows = sortCommitmentRows(await getDiscordCommitments({ search: search || undefined, limit: 250 }))
+    .filter((row) => actionCanTarget(action, row));
+  if (rows.length === 0) {
+    return errorPayload(ctx, "No matching commitment", "No matching commitment is available for that action.", COLOR_GOLD);
+  }
+  if (search.trim() && rows.length === 1) return applyCommitmentQuickAction(rows[0].id, action, ctx);
+  if ((action.kind === "pending" || action.kind === "paid") && rows.length > 1 && (action.amount || action.method || ("reference" in action && action.reference))) {
+    return errorPayload(ctx, "Too many matches", "That search matched more than one commitment. Refine the search to one person or project before using amount, method, or reference.", COLOR_GOLD);
+  }
+  return commitmentActionPickerView(ctx, action, rows);
 }
 
 async function createProjectFromCommand(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
@@ -2860,48 +2962,37 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
     });
   }
   if (name === "commitment") {
-    const code = optionString(interaction, "code").trim();
     const search = optionString(interaction, "search").trim();
-    if (code) {
-      const item = await findDiscordCommitment(code);
-      return item ? commitmentPanelView(item.id, ctx) : errorPayload(ctx, "Commitment not found", `I could not find \`${code}\`.`, COLOR_GOLD);
-    }
-    return commitmentsView(ctx, { search: search || undefined });
+    return runCommitmentSearchAction(ctx, search, { kind: "panel" });
   }
   if (name === "status") {
-    const code = optionString(interaction, "code").trim();
+    const search = optionString(interaction, "search").trim();
     const next = optionString(interaction, "set").trim();
-    if (!code) return commitmentsView(ctx);
-    const item = await findDiscordCommitment(code);
-    if (!item) return errorPayload(ctx, "Commitment not found", `I could not find \`${code}\`.`, COLOR_GOLD);
-    if (!next) return commitmentPanelView(item.id, ctx);
-    if (next === "NEEDS_REVIEW") return setCommitmentReview(item.id, true, ctx);
-    if (next === "REVIEW_DONE") return setCommitmentReview(item.id, false, ctx);
+    if (!next) return runCommitmentSearchAction(ctx, search, { kind: "panel" });
+    if (next === "NEEDS_REVIEW") return runCommitmentSearchAction(ctx, search, { kind: "review", needsReview: true });
+    if (next === "REVIEW_DONE") return runCommitmentSearchAction(ctx, search, { kind: "review", needsReview: false });
     if (next === "APPROVED" || next === "PLANNED" || next === "CANCELLED") {
-      return setCommitmentStatus(item.id, next, ctx);
+      return runCommitmentSearchAction(ctx, search, { kind: "status", status: next });
     }
     return errorPayload(ctx, "Unsupported status", "Use APPROVED, PLANNED, CANCELLED, NEEDS_REVIEW, or REVIEW_DONE.", COLOR_GOLD);
   }
   if (name === "pending") {
-    const code = optionString(interaction, "code").trim();
-    if (!code) return await pendingPaymentsView(ctx);
-    return createCommitmentPayment({
-      commitmentId: code,
-      status: "Pending",
+    const search = optionString(interaction, "search").trim();
+    if (!search) return await pendingPaymentsView(ctx);
+    return runCommitmentSearchAction(ctx, search, {
+      kind: "pending",
       amount: optionUsd(interaction, "amount"),
       method: optionString(interaction, "method"),
-    }, ctx);
+    });
   }
   if (name === "paid") {
-    const code = optionString(interaction, "code").trim();
-    if (!code) return errorPayload(ctx, "Missing commitment", "Provide a commitment code, like `C034`.", COLOR_GOLD);
-    return createCommitmentPayment({
-      commitmentId: code,
-      status: "Recorded",
+    const search = optionString(interaction, "search").trim();
+    return runCommitmentSearchAction(ctx, search, {
+      kind: "paid",
       amount: optionUsd(interaction, "amount"),
       method: optionString(interaction, "method"),
       reference: optionString(interaction, "reference"),
-    }, ctx);
+    });
   }
   if (name === "project") return createProjectFromCommand(interaction, ctx);
   if (name === "resources" || name === "fg_resources") return resourcesView(ctx);
@@ -3606,7 +3697,7 @@ async function handleProjectEditModal(interaction: DiscordInteraction, ctx: View
   const panel = await projectPanelView(existing.projectId, ctx);
   return {
     ...panel,
-    content: `Updated commitment ${existing.publicCode ?? commitmentId}.`,
+    content: "Updated commitment.",
   };
 }
 
@@ -4077,6 +4168,19 @@ export async function POST(request: Request) {
   if (interaction.type === 3) {
     const raw = interaction.data?.custom_id ?? "";
     if (raw.startsWith("commitment:")) {
+      if (raw.startsWith("commitment:pick:")) {
+        const commitmentId = interactionFirstValue(interaction);
+        const action = parseCommitmentPickAction(raw.split(":"));
+        if (!commitmentId || !action) {
+          return updateMessageResponse(errorPayload(ctx, "No commitment selected", "Pick a commitment to continue.", COLOR_GOLD));
+        }
+        const payload = await safeRender(
+          () => applyCommitmentQuickAction(commitmentId, action, ctx),
+          () => errorPayload(ctx, "Commitment action failed", "Something went wrong updating that commitment."),
+        );
+        return updateMessageResponse(payload);
+      }
+
       if (raw === "commitment:select") {
         const commitmentId = interactionFirstValue(interaction);
         const payload = commitmentId

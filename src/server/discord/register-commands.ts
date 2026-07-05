@@ -34,17 +34,16 @@ export const guildCommands = [
           { name: "Needs review", value: "NEEDS_REVIEW" },
         ],
       },
-      { name: "search", description: "Search project, person, or code", type: 3, required: false },
+      { name: "search", description: "Search by project or person", type: 3, required: false },
     ],
   },
   {
     name: "commitment",
-    description: "Open one commitment panel by code, or pick from a list",
+    description: "Open a commitment panel from a searchable picker",
     type: 1,
     default_member_permissions: "0",
     options: [
-      { name: "code", description: "Commitment code like C034", type: 3, required: false },
-      { name: "search", description: "Search project, person, or code", type: 3, required: false },
+      { name: "search", description: "Search by project or person", type: 3, required: false },
     ],
   },
   {
@@ -53,7 +52,7 @@ export const guildCommands = [
     type: 1,
     default_member_permissions: "0",
     options: [
-      { name: "code", description: "Commitment code like C034", type: 3, required: false },
+      { name: "search", description: "Search by project or person", type: 3, required: false },
       {
         name: "set",
         description: "Status or review state to apply",
@@ -75,7 +74,7 @@ export const guildCommands = [
     type: 1,
     default_member_permissions: "0",
     options: [
-      { name: "code", description: "Commitment code like C034", type: 3, required: false },
+      { name: "search", description: "Search by project or person to mark pending", type: 3, required: false },
       { name: "amount", description: "Amount USD, defaults to remaining balance", type: 3, required: false },
       { name: "method", description: "Payment method/account", type: 3, required: false },
     ],
@@ -86,7 +85,7 @@ export const guildCommands = [
     type: 1,
     default_member_permissions: "0",
     options: [
-      { name: "code", description: "Commitment code like C034", type: 3, required: true },
+      { name: "search", description: "Search by project or person to mark paid", type: 3, required: false },
       { name: "amount", description: "Amount USD, defaults to remaining balance", type: 3, required: false },
       { name: "method", description: "Payment method/account", type: 3, required: false },
       { name: "reference", description: "Payment reference", type: 3, required: false },

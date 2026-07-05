@@ -130,11 +130,12 @@ export function summarizePendingPayments(rows: DiscordPendingPayment[]): Discord
 }
 
 export function formatCommitmentListItem(item: DiscordCommitmentListItem): string {
-  const code = item.publicCode ?? item.id.slice(0, 8);
   const review = item.agreementNeedsReview ? "Needs review" : "Review done";
+  const totals = `Paid ${compactUsd(item.paid)} - Pending ${compactUsd(item.pending)} - Left ${compactUsd(item.remaining)} - ${review}`;
+  const projectPrefix = item.projectName.trim() ? `${item.projectName} - ` : "";
   return [
-    `**${code}** · **${item.status}** · **${compactUsd(item.amount)}**`,
+    `**${item.status}** - **${compactUsd(item.amount)}**`,
     item.personLabel,
-    `${item.projectName} · Paid ${compactUsd(item.paid)} · Pending ${compactUsd(item.pending)} · Left ${compactUsd(item.remaining)} · ${review}`,
+    `${projectPrefix}${totals}`,
   ].join("\n");
 }
