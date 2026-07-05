@@ -27,6 +27,7 @@ const RESPONSE_DEFERRED_CHANNEL_MESSAGE = 5;
 const BTN_SECONDARY = 2;
 const BTN_SUCCESS = 3;
 const BTN_DANGER = 4;
+const PUBLIC_APPLICATION_ACTIONS = new Set(["rename", "rn", "accept", "decline", "queue"]);
 
 type DiscordPayload = {
   content?: string;
@@ -138,8 +139,27 @@ function optionNumber(value: string | number | boolean | undefined): number | nu
   return Number.isInteger(parsed) ? parsed : null;
 }
 
-function plainResponse(content: string): DiscordPayload {
-  return { content, flags: EPHEMERAL };
+function plainResponse(content: string, opts: { public?: boolean } = {}): DiscordPayload {
+  return opts.public ? { content } : { content, flags: EPHEMERAL };
+}
+
+function reviewerAttribution(interaction: DiscordInteraction): string {
+  const uid = userId(interaction);
+  return uid ? `Used by <@${uid}>.` : "Used by a reviewer.";
+}
+
+function publicActionResponse(interaction: DiscordInteraction, content: string): DiscordPayload {
+  return plainResponse(`${content}\n${reviewerAttribution(interaction)}`, { public: true });
+}
+
+function isPublicApplicationAction(interaction: DiscordInteraction): boolean {
+  if (interaction.type === 3) {
+    const [, action] = (interaction.data?.custom_id ?? "").split(":");
+    return PUBLIC_APPLICATION_ACTIONS.has(action);
+  }
+
+  const command = commandIntent(interaction);
+  return PUBLIC_APPLICATION_ACTIONS.has(command.name);
 }
 
 function button(opts: { id: string; label: string; emoji?: string; style?: number }): DiscordButton {
@@ -203,10 +223,15 @@ function reviewPanelPayload(): DiscordPayload {
 }
 
 async function sendFollowup(applicationId: string, token: string, payload: DiscordPayload): Promise<void> {
+  const body: DiscordPayload & { allowed_mentions: { parse: string[] } } = {
+    ...payload,
+    allowed_mentions: { parse: [] },
+  };
+
   const res = await fetch(`https://discord.com/api/v10/webhooks/${applicationId}/${token}/messages/@original`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...payload, flags: payload.flags ?? EPHEMERAL, allowed_mentions: { parse: [] } }),
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {
@@ -286,9 +311,11 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     }
 
     await renameThread(channelId, plan.newName, { token: env.token });
-    if (actionName === "accept") return plainResponse(`Accepted and renamed this thread as \`${plan.newName}\`.`);
-    if (actionName === "decline") return plainResponse(`Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
-    if (actionName === "queue") return plainResponse(`Queued and renamed this thread as \`${plan.newName}\`.`);
+    if (actionName === "accept") return publicActionResponse(interaction, `Accepted and renamed this thread as \`${plan.newName}\`.`);
+    if (actionName === "decline") {
+      return publicActionResponse(interaction, `Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
+    }
+    if (actionName === "queue") return publicActionResponse(interaction, `Queued and renamed this thread as \`${plan.newName}\`.`);
     return plainResponse(`Updated this thread to \`${plan.newName}\`.`);
   }
 
@@ -320,9 +347,10 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
   }
 
   await renameThread(channelId, plan.newName, { token: env.token });
-  if (actionName === "accept") return plainResponse(`Accepted and renamed this thread as \`${plan.newName}\`.`);
-  if (actionName === "decline") return plainResponse(`Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
-  if (actionName === "queue") return plainResponse(`Queued and renamed this thread as \`${plan.newName}\`.`);
+  if (actionName === "rename") return publicActionResponse(interaction, `Renamed this thread as \`${plan.newName}\`.`);
+  if (actionName === "accept") return publicActionResponse(interaction, `Accepted and renamed this thread as \`${plan.newName}\`.`);
+  if (actionName === "decline") return publicActionResponse(interaction, `Declined and renamed this thread as \`${plan.newName}\`. The thread was left open.`);
+  if (actionName === "queue") return publicActionResponse(interaction, `Queued and renamed this thread as \`${plan.newName}\`.`);
   return plainResponse(`Updated this thread to \`${plan.newName}\`.`);
 }
 
@@ -393,7 +421,7 @@ export async function POST(request: Request) {
       await sendFollowup(env.applicationId, interaction.token, payload);
     });
 
-    return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+    return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: isPublicApplicationAction(interaction) ? {} : { flags: EPHEMERAL } });
   }
 
   if (
@@ -419,5 +447,5 @@ export async function POST(request: Request) {
     await sendFollowup(env.applicationId, interaction.token, payload);
   });
 
-  return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+  return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: isPublicApplicationAction(interaction) ? {} : { flags: EPHEMERAL } });
 }
