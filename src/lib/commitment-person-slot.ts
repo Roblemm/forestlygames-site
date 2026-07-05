@@ -73,6 +73,15 @@ export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSl
   };
 }
 
+export function isAgreementReviewablePersonLabel(raw: string): boolean {
+  const parsed = parseCommitmentPersonSlot(raw);
+  if (parsed.person) return true;
+
+  const hyphenParts = raw.split(/\s+-\s+/).map((s) => s.trim()).filter(Boolean);
+  if (hyphenParts.length < 2) return false;
+  return !isPlaceholderPerson(hyphenParts[0] ?? "");
+}
+
 /** Whole-word match for ads / advertisement (case-insensitive) in commitment name fields. */
 const GENERAL_EXPENSE_WORD_RE = /\b(ads|advertisements?)\b/i;
 

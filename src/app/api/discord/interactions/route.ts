@@ -2001,14 +2001,28 @@ function isReleasedStatus(status: string): boolean {
   return status.trim().toLowerCase() === "released";
 }
 
+type AgreementReviewRow = Awaited<ReturnType<typeof getAgreementNeedsReview>>[number];
+
+function reviewProjectName(row: AgreementReviewRow): string {
+  return row.projectIsOverhead ? `${row.projectName} (Overhead)` : row.projectName;
+}
+
+function reviewSelectOptions(rows: AgreementReviewRow[]): DiscordSelectOption[] {
+  return rows.slice(0, 25).map((row) => ({
+    label: clipLabel(commitmentDisplayName(row.personLabel, 90), 90),
+    value: row.id,
+    description: clipLabel(reviewProjectName(row), 95),
+  }));
+}
+
 async function reviewView(ctx: ViewCtx): Promise<DiscordPayload> {
   const rows = await getAgreementNeedsReview();
   if (rows.length === 0) {
     return {
       embeds: [
         makeEmbed(ctx, {
-          title: "🪶  Agreement Review Queue",
-          description: `Nothing to review · ${relTs(new Date())}`,
+          title: "Agreement Review Queue",
+          description: `Nothing to review - ${relTs(new Date())}`,
           color: COLOR_CANOPY,
           fields: [
             { name: "Status", value: "All clear", inline: true },
@@ -2022,65 +2036,50 @@ async function reviewView(ctx: ViewCtx): Promise<DiscordPayload> {
     };
   }
 
-  const byProject = new Map<string, typeof rows>();
+  const byProject = new Map<string, AgreementReviewRow[]>();
   for (const r of rows) {
-    const list = byProject.get(r.projectName) ?? [];
+    const projectName = reviewProjectName(r);
+    const list = byProject.get(projectName) ?? [];
     list.push(r);
-    byProject.set(r.projectName, list);
+    byProject.set(projectName, list);
   }
   const projectCount = byProject.size;
 
-  const headerFields: DiscordEmbed["fields"] = [
-    {
-      name: "Pending",
-      value: heroNumber(String(rows.length), `commitment${rows.length === 1 ? "" : "s"}`, ANSI.BOLD_YELLOW),
-      inline: true,
-    },
-    {
-      name: "Projects",
-      value: heroNumber(String(projectCount), "affected", ANSI.BOLD_CYAN),
-      inline: true,
-    },
-    {
-      name: "Status",
-      value: heroNumber("Open", "awaiting review", ANSI.BOLD_YELLOW),
-      inline: true,
-    },
-  ];
-
-  const tableRows = rows.slice(0, 18).map((r) => ({
-    flag: flag("warn"),
-    project: clip(r.projectName, 18),
-    person: commitmentDisplayName(r.personLabel, 18),
-  }));
-  const queueBlock = ansiBlock(
-    ansiTable(tableRows, [
-      { key: "flag", header: " ", width: 1 },
-      { key: "project", header: "Project", width: 18 },
-      { key: "person", header: "Person", width: 18 },
-    ]),
-  );
-  const more = rows.length - tableRows.length;
+  const visibleRows = rows.slice(0, 12);
+  const queueBlock = visibleRows
+    .map((r) => [
+      `**${commitmentDisplayName(r.personLabel, 90)}**`,
+      reviewProjectName(r),
+    ].join("\n"))
+    .join("\n\n");
+  const more = rows.length - visibleRows.length;
 
   return {
     embeds: [
       makeEmbed(ctx, {
-        title: "🪶  Agreement Review Queue",
-        description: `Commitments flagged for agreement review · ${relTs(new Date())}`,
+        title: "Agreement Review Queue",
+        description: `Commitments flagged for agreement review - ${relTs(new Date())}`,
         color: COLOR_GOLD,
-        fields: headerFields,
+        fields: [
+          { name: "Pending", value: heroNumber(String(rows.length), `commitment${rows.length === 1 ? "" : "s"}`, ANSI.BOLD_YELLOW), inline: true },
+          { name: "Projects", value: heroNumber(String(projectCount), "affected", ANSI.BOLD_CYAN), inline: true },
+          { name: "Status", value: heroNumber("Open", "awaiting review", ANSI.BOLD_YELLOW), inline: true },
+        ],
         ...thumbnail(ctx, ASSET_FOREST_MARK),
       }),
       makeEmbed(ctx, {
         title: "Queue",
         color: COLOR_GOLD,
-        description: more > 0 ? `${queueBlock}\n…and ${more} more` : queueBlock,
+        description: more > 0 ? `${queueBlock}\n\n...and ${more} more` : queueBlock,
       }),
     ],
-    components: [viewNavRow("review"), viewAuxRow("review")],
+    components: [
+      selectRow(stringSelect({ id: "review:select", placeholder: "Open a commitment to review...", options: reviewSelectOptions(rows) })),
+      viewNavRow("review"),
+      viewAuxRow("review"),
+    ],
   };
 }
-
 async function resourcesView(ctx: ViewCtx): Promise<DiscordPayload> {
   const [resourceRows, accountRows, accountUsage] = await Promise.all([
     getResourceLines(),
@@ -2446,12 +2445,12 @@ function projectAddModal(projectId: string): DiscordModalPayload {
   };
 }
 
-async function projectEditModal(commitmentId: string): Promise<DiscordModalPayload | null> {
+async function projectEditModal(commitmentId: string, source?: "review"): Promise<DiscordModalPayload | null> {
   const db = getDb();
   const [commitment] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!commitment) return null;
   return {
-    custom_id: `${MODAL_PROJECT_EDIT_PREFIX}${commitment.id}`,
+    custom_id: `${MODAL_PROJECT_EDIT_PREFIX}${commitment.id}${source ? `:${source}` : ""}`,
     title: "Edit commitment",
     components: [
       textInput({ id: "person", label: "Person / slot", value: commitment.personLabel }),
@@ -2614,7 +2613,7 @@ async function findDiscordCommitment(codeOrId: string): Promise<DiscordCommitmen
   return rows.find((row) => row.id.toLowerCase() === key || row.publicCode?.toLowerCase() === key) ?? null;
 }
 
-async function commitmentPanelView(commitmentId: string, ctx: ViewCtx): Promise<DiscordPayload> {
+async function commitmentPanelView(commitmentId: string, ctx: ViewCtx, opts?: { source?: "review" }): Promise<DiscordPayload> {
   const rows = await getDiscordCommitments({ limit: 500 });
   const item = rows.find((row) => row.id === commitmentId || row.publicCode === commitmentId) ?? null;
   if (!item) return errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD);
@@ -2642,11 +2641,17 @@ async function commitmentPanelView(commitmentId: string, ctx: ViewCtx): Promise<
         button({ id: `commitment:paid:${item.id}`, label: "Paid", style: item.status === "PAID" ? BTN_SUCCESS : BTN_SECONDARY, disabled: !canPay }),
       ),
       row(
-        button({ id: `commitment:review:${item.id}:1`, label: "Needs review", style: item.agreementNeedsReview ? BTN_SUCCESS : BTN_SECONDARY }),
-        button({ id: `commitment:review:${item.id}:0`, label: "Review done", style: !item.agreementNeedsReview ? BTN_SUCCESS : BTN_SECONDARY }),
-        button({ id: `commitment:edit:${item.id}`, label: "Edit", style: BTN_SECONDARY }),
+        button({ id: `commitment:review:${item.id}:1${opts?.source === "review" ? ":review" : ""}`, label: "Needs review", style: item.agreementNeedsReview ? BTN_SUCCESS : BTN_SECONDARY }),
+        button({ id: `commitment:review:${item.id}:0${opts?.source === "review" ? ":review" : ""}`, label: "Review done", style: !item.agreementNeedsReview ? BTN_SUCCESS : BTN_SECONDARY }),
+        button({ id: `commitment:edit:${item.id}${opts?.source === "review" ? ":review" : ""}`, label: "Edit", style: BTN_SECONDARY }),
         button({ id: `commitment:status:${item.id}:CANCELLED`, label: "Cancel", style: BTN_SECONDARY }),
       ),
+      ...(opts?.source === "review"
+        ? [row(
+            button({ id: "v:review", label: "Back to reviews", style: BTN_SECONDARY }),
+            button({ id: "v:commitments:0", label: "Commitments", style: BTN_SECONDARY }),
+          )]
+        : []),
       viewNavRow("commitment"),
     ],
   };
@@ -2664,7 +2669,7 @@ async function setCommitmentStatus(commitmentId: string, status: "APPROVED" | "P
   return commitmentPanelView(commitmentId, ctx);
 }
 
-async function setCommitmentReview(commitmentId: string, needsReview: boolean, ctx: ViewCtx): Promise<DiscordPayload> {
+async function setCommitmentReview(commitmentId: string, needsReview: boolean, ctx: ViewCtx, opts?: { source?: "review" }): Promise<DiscordPayload> {
   const db = getDb();
   const [existing] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!existing) return errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD);
@@ -2672,7 +2677,7 @@ async function setCommitmentReview(commitmentId: string, needsReview: boolean, c
   revalidatePath("/admin");
   revalidatePath("/admin/commitments");
   revalidatePath(`/admin/projects/${existing.projectId}`);
-  return commitmentPanelView(commitmentId, ctx);
+  return commitmentPanelView(commitmentId, ctx, opts);
 }
 
 async function createCommitmentPayment(opts: {
@@ -3658,7 +3663,9 @@ async function handleProjectAddModal(interaction: DiscordInteraction, ctx: ViewC
 }
 
 async function handleProjectEditModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
-  const commitmentId = (interaction.data?.custom_id ?? "").slice(MODAL_PROJECT_EDIT_PREFIX.length).trim();
+  const modalParts = (interaction.data?.custom_id ?? "").slice(MODAL_PROJECT_EDIT_PREFIX.length).split(":");
+  const commitmentId = (modalParts[0] ?? "").trim();
+  const source = modalParts[1] === "review" ? "review" : undefined;
   if (!commitmentId) return errorPayload(ctx, "Missing commitment", "That form lost its commitment id. Open `/view` and try again.", COLOR_GOLD);
 
   const db = getDb();
@@ -3695,7 +3702,9 @@ async function handleProjectEditModal(interaction: DiscordInteraction, ctx: View
   revalidatePath("/admin/payments");
   revalidatePath(`/admin/projects/${existing.projectId}`);
 
-  const panel = await projectPanelView(existing.projectId, ctx);
+  const panel = source === "review"
+    ? await commitmentPanelView(commitmentId, ctx, { source: "review" })
+    : await projectPanelView(existing.projectId, ctx);
   return {
     ...panel,
     content: "Updated commitment.",
@@ -4168,6 +4177,17 @@ export async function POST(request: Request) {
 
   if (interaction.type === 3) {
     const raw = interaction.data?.custom_id ?? "";
+    if (raw === "review:select") {
+      const commitmentId = interactionFirstValue(interaction);
+      const payload = commitmentId
+        ? await safeRender(
+            () => commitmentPanelView(commitmentId, ctx, { source: "review" }),
+            () => errorPayload(ctx, "Review failed", "Something went wrong opening that commitment."),
+          )
+        : await reviewView(ctx);
+      return updateMessageResponse(payload);
+    }
+
     if (raw.startsWith("commitment:")) {
       if (raw.startsWith("commitment:pick:")) {
         const commitmentId = interactionFirstValue(interaction);
@@ -4208,7 +4228,7 @@ export async function POST(request: Request) {
       }
       if (action === "review") {
         const payload = await safeRender(
-          () => setCommitmentReview(commitmentId, parts[3] === "1", ctx),
+          () => setCommitmentReview(commitmentId, parts[3] === "1", ctx, parts[4] === "review" ? { source: "review" } : undefined),
           () => errorPayload(ctx, "Review failed", "Something went wrong updating review status."),
         );
         return updateMessageResponse(payload);
@@ -4221,7 +4241,7 @@ export async function POST(request: Request) {
         return updateMessageResponse(payload);
       }
       if (action === "edit") {
-        const modal = await projectEditModal(commitmentId);
+        const modal = await projectEditModal(commitmentId, parts[3] === "review" ? "review" : undefined);
         if (!modal) {
           return updateMessageResponse(errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD));
         }

@@ -3,6 +3,7 @@ import type { SQL } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { commitments, payments, projects, studios } from "@/db/schema";
+import { isAgreementReviewablePersonLabel } from "@/lib/commitment-person-slot";
 import { GMG_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { toNumber } from "@/lib/budget/numbers";
 import { gmgPaymentProjectFilter, notArchivedFilter } from "@/lib/budget/query-helpers";
@@ -198,18 +199,20 @@ export async function getDueSoon(days: number): Promise<DueObligation[]> {
 
 export async function getAgreementNeedsReview() {
   const db = getDb();
-  return db
+  const rows = await db
     .select({
       projectId: projects.id,
       projectName: projects.name,
+      projectIsOverhead: projects.isOverhead,
       personLabel: commitments.personLabel,
       publicCode: commitments.publicCode,
       id: commitments.id,
     })
     .from(commitments)
     .innerJoin(projects, eq(commitments.projectId, projects.id))
-    .where(and(eq(commitments.agreementNeedsReview, true), eq(projects.isOverhead, false), notArchivedFilter()))
+    .where(and(eq(commitments.agreementNeedsReview, true), notArchivedFilter()))
     .orderBy(projects.name);
+  return rows.filter((row) => isAgreementReviewablePersonLabel(row.personLabel));
 }
 
 export type ProjectPressure = {
