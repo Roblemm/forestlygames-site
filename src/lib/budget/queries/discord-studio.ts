@@ -1,9 +1,10 @@
-import { and, asc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { commitments, fundingSources, payments, projects, studios } from "@/db/schema";
 import { GMG_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { toNumber } from "@/lib/budget/numbers";
+import { notArchivedFilter } from "@/lib/budget/query-helpers";
 import { getBudgetSettingsMap } from "@/lib/budget/queries/reference";
 import { getGmgKpis } from "@/lib/budget/queries/overview";
 
@@ -519,4 +520,254 @@ export async function getLedgerAccountUtilization(): Promise<Record<string, Ledg
   }
 
   return map;
+}
+
+export type DiscordBudgetProjectRow = {
+  id: string;
+  name: string;
+  status: string;
+  createdAt: Date;
+  studioSlug: string;
+  studioName: string;
+  targetDeadline: string | null;
+  budget: number;
+  paid: number;
+  openCommitments: number;
+  pendingPayments: number;
+  remaining: number;
+};
+
+export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRow[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: projects.id,
+      name: projects.name,
+      status: projects.status,
+      createdAt: projects.createdAt,
+      targetDeadline: projects.targetDeadline,
+      budget: projects.projectBudgetAmount,
+      studioSlug: studios.slug,
+      studioName: studios.name,
+    })
+    .from(projects)
+    .innerJoin(studios, eq(projects.owningStudioId, studios.id))
+    .where(and(eq(projects.isOverhead, false), notArchivedFilter()))
+    .orderBy(asc(studios.slug), asc(projects.name));
+
+  const projectIds = rows.map((row) => row.id);
+  if (projectIds.length === 0) return [];
+
+  const [paidRows, activeCommitmentRows, pendingRows] = await Promise.all([
+    db
+      .select({
+        projectId: commitments.projectId,
+        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+      })
+      .from(payments)
+      .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
+      .where(
+        and(
+          inArray(commitments.projectId, projectIds),
+          ne(commitments.status, "CANCELLED"),
+          eq(payments.status, "Recorded"),
+        ),
+      )
+      .groupBy(commitments.projectId),
+    db
+      .select({
+        id: commitments.id,
+        projectId: commitments.projectId,
+        amount: commitments.amount,
+      })
+      .from(commitments)
+      .where(and(inArray(commitments.projectId, projectIds), inArray(commitments.status, ["APPROVED", "PLANNED"]))),
+    db
+      .select({
+        projectId: commitments.projectId,
+        pending: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+      })
+      .from(payments)
+      .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
+      .where(and(inArray(commitments.projectId, projectIds), eq(payments.status, "Pending")))
+      .groupBy(commitments.projectId),
+  ]);
+
+  const activeCommitmentIds = activeCommitmentRows.map((row) => row.id);
+  const paidByCommitmentRows =
+    activeCommitmentIds.length > 0
+      ? await db
+          .select({
+            commitmentId: payments.commitmentId,
+            paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+          })
+          .from(payments)
+          .where(and(inArray(payments.commitmentId, activeCommitmentIds), eq(payments.status, "Recorded")))
+          .groupBy(payments.commitmentId)
+      : [];
+
+  const paidMap = Object.fromEntries(paidRows.map((row) => [row.projectId, toNumber(row.paid)]));
+  const paidByCommitmentMap = Object.fromEntries(
+    paidByCommitmentRows.map((row) => [row.commitmentId, toNumber(row.paid)]),
+  );
+  const openMap: Record<string, number> = {};
+  for (const row of activeCommitmentRows) {
+    const remaining = Math.max(toNumber(row.amount) - (paidByCommitmentMap[row.id] ?? 0), 0);
+    if (remaining <= 0.005) continue;
+    openMap[row.projectId] = (openMap[row.projectId] ?? 0) + remaining;
+  }
+  const pendingMap = Object.fromEntries(pendingRows.map((row) => [row.projectId, toNumber(row.pending)]));
+
+  return rows.map((row) => {
+    const budget = toNumber(row.budget);
+    const paid = paidMap[row.id] ?? 0;
+    const openCommitments = openMap[row.id] ?? 0;
+    return {
+      id: row.id,
+      name: row.name,
+      status: row.status,
+      createdAt: row.createdAt,
+      studioSlug: row.studioSlug,
+      studioName: row.studioName,
+      targetDeadline: row.targetDeadline,
+      budget,
+      paid,
+      openCommitments,
+      pendingPayments: pendingMap[row.id] ?? 0,
+      remaining: budget - paid - openCommitments,
+    };
+  });
+}
+
+export type DiscordProjectCommitmentRow = {
+  id: string;
+  publicCode: string | null;
+  personLabel: string;
+  amount: number;
+  currency: string;
+  status: string;
+  dueDate: string | null;
+  notes: string | null;
+  agreementNeedsReview: boolean;
+  paid: number;
+  pending: number;
+  remaining: number;
+};
+
+export type DiscordProjectPanel = {
+  project: DiscordBudgetProjectRow;
+  commitments: DiscordProjectCommitmentRow[];
+};
+
+export async function getDiscordProjectPanel(projectId: string): Promise<DiscordProjectPanel | null> {
+  const projectsList = await getDiscordBudgetProjects();
+  const project = projectsList.find((row) => row.id === projectId);
+  if (!project) return null;
+
+  const db = getDb();
+  const commitmentRows = await db
+    .select({
+      id: commitments.id,
+      publicCode: commitments.publicCode,
+      personLabel: commitments.personLabel,
+      amount: commitments.amount,
+      currency: commitments.currency,
+      status: commitments.status,
+      dueDate: commitments.dueDate,
+      notes: commitments.notes,
+      agreementNeedsReview: commitments.agreementNeedsReview,
+    })
+    .from(commitments)
+    .where(eq(commitments.projectId, projectId))
+    .orderBy(asc(commitments.dueDate), asc(commitments.createdAt));
+
+  if (commitmentRows.length === 0) return { project, commitments: [] };
+
+  const commitmentIds = commitmentRows.map((row) => row.id);
+  const paymentRows = await db
+    .select({
+      commitmentId: payments.commitmentId,
+      status: payments.status,
+      total: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+    })
+    .from(payments)
+    .where(and(inArray(payments.commitmentId, commitmentIds), inArray(payments.status, ["Recorded", "Pending"])))
+    .groupBy(payments.commitmentId, payments.status);
+
+  const paidMap = new Map<string, number>();
+  const pendingMap = new Map<string, number>();
+  for (const row of paymentRows) {
+    if (row.status === "Recorded") paidMap.set(row.commitmentId, toNumber(row.total));
+    if (row.status === "Pending") pendingMap.set(row.commitmentId, toNumber(row.total));
+  }
+
+  return {
+    project,
+    commitments: commitmentRows.map((row) => {
+      const amount = toNumber(row.amount);
+      const paid = paidMap.get(row.id) ?? 0;
+      const pending = pendingMap.get(row.id) ?? 0;
+      return {
+        id: row.id,
+        publicCode: row.publicCode,
+        personLabel: row.personLabel,
+        amount,
+        currency: row.currency ?? "USD",
+        status: row.status,
+        dueDate: row.dueDate,
+        notes: row.notes,
+        agreementNeedsReview: row.agreementNeedsReview,
+        paid,
+        pending,
+        remaining: Math.max(amount - paid, 0),
+      };
+    }),
+  };
+}
+
+export type DiscordPendingPaymentRow = {
+  id: string;
+  projectId: string;
+  projectName: string;
+  studioName: string;
+  commitmentId: string;
+  publicCode: string | null;
+  personLabel: string;
+  amount: number;
+  status: string;
+  paidAt: Date;
+  method: string | null;
+  reference: string | null;
+  notes: string | null;
+};
+
+export async function getPendingPaymentsForDiscord(): Promise<DiscordPendingPaymentRow[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: payments.id,
+      projectId: projects.id,
+      projectName: projects.name,
+      studioName: studios.name,
+      commitmentId: commitments.id,
+      publicCode: commitments.publicCode,
+      personLabel: commitments.personLabel,
+      amount: payments.amount,
+      status: payments.status,
+      paidAt: payments.paidAt,
+      method: payments.method,
+      reference: payments.reference,
+      notes: payments.notes,
+    })
+    .from(payments)
+    .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
+    .innerJoin(projects, eq(commitments.projectId, projects.id))
+    .innerJoin(studios, eq(projects.owningStudioId, studios.id))
+    .where(and(eq(payments.status, "Pending"), eq(projects.isOverhead, false), notArchivedFilter()))
+    .orderBy(desc(payments.paidAt));
+
+  return rows.map((row) => ({
+    ...row,
+    amount: toNumber(row.amount),
+  }));
 }

@@ -19,12 +19,15 @@ import {
 import {
   getAgreementNeedsReview,
   getDueSoon,
+  getDiscordBudgetProjects,
+  getDiscordProjectPanel,
   getGmgKpis,
   getHireableProjectsForStudio,
   getLedgerAccounts,
   getLedgerAccountUtilization,
   getOpenCommitmentsForProject,
   getPayableProjectsForStudio,
+  getPendingPaymentsForDiscord,
   getProjectBudgetPressure,
   getProjectById,
   getResourceLines,
@@ -37,6 +40,7 @@ import {
   type GmgKpis,
   type OpenCommitmentRow,
   type StudioOverview,
+  type DiscordProjectCommitmentRow,
 } from "@/lib/budget/queries";
 import { syncCommitmentPaidStatusFromLedger } from "@/lib/budget/payment-ledger";
 import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
@@ -56,6 +60,12 @@ import {
   relTs,
   shortCalendar,
 } from "@/server/discord/visuals";
+import {
+  paginateDiscordProjects,
+  sortDiscordProjects,
+  summarizePendingPayments,
+  type DiscordBudgetProject,
+} from "@/server/discord/budget-commands";
 import { sendPublicBotMessage } from "@/server/discord/public-bot-log";
 import { formatUsd } from "@/lib/format-money";
 import { and, desc, eq, gte, ilike, notInArray, or } from "drizzle-orm";
@@ -95,6 +105,8 @@ const STRING_SELECT = 3;
 
 const MODAL_PAY_PREFIX = "m:pay:";
 const MODAL_HIRE_PREFIX = "m:hire:";
+const MODAL_PROJECT_ADD_PREFIX = "m:project:add:";
+const MODAL_PROJECT_EDIT_PREFIX = "m:project:edit:";
 
 const PAY_METHOD_MANUAL = "__manual__";
 
@@ -1141,19 +1153,20 @@ async function routeWizardComponent(
 function viewNavRow(active: string): DiscordActionRow {
   return row(
     button({ id: "v:panel", label: "Home", style: active === "panel" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🌲" }),
-    button({ id: "v:studios", label: "Studios", style: active === "studios" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🏛️" }),
-    button({ id: "v:gmg", label: "GMG Budget", style: active === "gmg" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "📊" }),
-    button({ id: "v:due:7", label: "Due 7d", style: active === "due:7" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏰" }),
-    button({ id: "v:pressure", label: "Budget Risk", style: active === "pressure" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🔥" }),
+    button({ id: "v:projects:0", label: "View", style: active.startsWith("projects") || active.startsWith("project") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🔎" }),
+    button({ id: "v:budget:0", label: "Budget", style: active.startsWith("budget") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "📊" }),
+    button({ id: "v:pending", label: "Pending", style: active === "pending" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏳" }),
+    button({ id: "v:resources", label: "Money", style: active === "resources" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "💎" }),
   );
 }
 
 function viewAuxRow(active: string): DiscordActionRow {
   return row(
-    button({ id: "v:due:14", label: "Due 14d", style: active === "due:14" ? BTN_SUCCESS : BTN_SECONDARY }),
-    button({ id: "v:due:30", label: "Due 30d", style: active === "due:30" ? BTN_SUCCESS : BTN_SECONDARY }),
+    button({ id: "v:due:7", label: "Due 7d", style: active === "due:7" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏰" }),
     button({ id: "v:review", label: "Reviews", style: active === "review" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🪶" }),
-    button({ id: "v:resources", label: "Money", style: active === "resources" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "💎" }),
+    button({ id: "v:gmg", label: "GMG", style: active === "gmg" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🔥" }),
+    button({ id: "v:pressure", label: "Risk", style: active === "pressure" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⚠️" }),
+    button({ id: "v:studios", label: "Studios", style: active === "studios" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🏛️" }),
   );
 }
 
@@ -1844,7 +1857,7 @@ async function dueView(days: number, ctx: ViewCtx): Promise<DiscordPayload> {
       makeEmbed(ctx, {
         title: `…and ${more} more`,
         color: COLOR_AZURE,
-        description: "Use `/fg_budget_due days:N` to widen the window.",
+        description: "Use the Due buttons to widen the window.",
       }),
     );
   }
@@ -2199,6 +2212,304 @@ function segmentWidths(values: number[], width: number): number[] {
   return base;
 }
 
+function projectSelectOptions(projectsList: DiscordBudgetProject[]): DiscordSelectOption[] {
+  return projectsList.map((project) => ({
+    label: clipLabel(project.name, 80),
+    value: project.id,
+    description: clipLabel(
+      `${project.status} · ${project.studioName} · left ${fmtCompactUsd(project.remaining)}`,
+      95,
+    ),
+  }));
+}
+
+function projectPageButtons(kind: "projects" | "budget", page: number, hasPrev: boolean, hasNext: boolean): DiscordActionRow {
+  return row(
+    button({ id: `v:${kind}:${page - 1}`, label: "Previous", style: BTN_SECONDARY, disabled: !hasPrev }),
+    button({ id: `v:${kind}:${page + 1}`, label: "Next", style: BTN_SECONDARY, disabled: !hasNext }),
+  );
+}
+
+async function projectsPickerView(page: number, ctx: ViewCtx): Promise<DiscordPayload> {
+  const sorted = sortDiscordProjects(await getDiscordBudgetProjects());
+  const paged = paginateDiscordProjects(sorted, page, 25);
+
+  if (paged.totalItems === 0) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Project view",
+          description: "No active game projects are available.",
+          color: COLOR_GOLD,
+          ...thumbnail(ctx, ASSET_FOREST_MARK),
+        }),
+      ],
+      components: [viewNavRow("projects")],
+    };
+  }
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: "Project view",
+        description: `Pick a project to open its budget panel. Page ${paged.page + 1} of ${paged.totalPages}.`,
+        color: COLOR_FOREST,
+        fields: [
+          { name: "Projects", value: String(paged.totalItems), inline: true },
+          { name: "Order", value: "Admin Games order", inline: true },
+          { name: "Updated", value: relTs(new Date()), inline: true },
+        ],
+        ...thumbnail(ctx, ASSET_PANEL_THUMB),
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: `project:select:${paged.page}`, placeholder: "Pick a project...", options: projectSelectOptions(paged.items) })),
+      projectPageButtons("projects", paged.page, paged.hasPrev, paged.hasNext),
+      viewNavRow("projects"),
+    ],
+  };
+}
+
+async function budgetListView(page: number, ctx: ViewCtx): Promise<DiscordPayload> {
+  const sorted = sortDiscordProjects(await getDiscordBudgetProjects());
+  const paged = paginateDiscordProjects(sorted, page, 8);
+  const totalBudget = sorted.reduce((sum, project) => sum + project.budget, 0);
+  const totalPaid = sorted.reduce((sum, project) => sum + project.paid, 0);
+  const totalOpen = sorted.reduce((sum, project) => sum + project.openCommitments, 0);
+  const totalPending = sorted.reduce((sum, project) => sum + project.pendingPayments, 0);
+
+  const rows = paged.items.map((project) => ({
+    flag: flag(project.remaining < 0 ? "danger" : project.status === "Cancelled" ? "muted" : "good"),
+    name: clip(project.name, 18),
+    status: clip(project.status, 9),
+    budget: fmtCompactUsd(project.budget),
+    left: fmtCompactUsd(project.remaining),
+    pending: project.pendingPayments > 0 ? fmtCompactUsd(project.pendingPayments) : "-",
+  }));
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: "Project budgets",
+        description: `Admin Games order · page ${paged.page + 1} of ${paged.totalPages} · ${relTs(new Date())}`,
+        color: COLOR_FOREST,
+        fields: [
+          { name: "Budgeted", value: heroNumber(fmtCompactUsd(totalBudget), `${sorted.length} projects`, ANSI.BOLD_CYAN), inline: true },
+          { name: "Paid", value: heroNumber(fmtCompactUsd(totalPaid), "recorded", ANSI.BOLD_GREEN), inline: true },
+          { name: "Open", value: heroNumber(fmtCompactUsd(totalOpen), "still owed", ANSI.BOLD_YELLOW), inline: true },
+          { name: "Pending", value: heroNumber(fmtCompactUsd(totalPending), "requested", totalPending > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN), inline: true },
+        ],
+        ...thumbnail(ctx, ASSET_PANEL_THUMB),
+      }),
+      makeEmbed(ctx, {
+        title: "Projects",
+        color: COLOR_CANOPY,
+        description: rows.length > 0
+          ? ansiBlock(
+              ansiTable(rows, [
+                { key: "flag", header: " ", width: 1 },
+                { key: "name", header: "Project", width: 18 },
+                { key: "status", header: "Status", width: 9 },
+                { key: "budget", header: "Budget", width: 7, align: "right" },
+                { key: "left", header: "Left", width: 7, align: "right" },
+                { key: "pending", header: "Pend", width: 7, align: "right" },
+              ]),
+            )
+          : "No projects found.",
+      }),
+    ],
+    components: [
+      projectPageButtons("budget", paged.page, paged.hasPrev, paged.hasNext),
+      row(button({ id: "v:projects:0", label: "Open project panel", style: BTN_PRIMARY, emoji: "🔎" })),
+      viewNavRow("budget"),
+      viewAuxRow("budget"),
+    ],
+  };
+}
+
+function commitmentRowsBlock(rows: DiscordProjectCommitmentRow[]): string {
+  if (rows.length === 0) return "No commitments on this project yet.";
+  const tableRows = rows.slice(0, 12).map((commitment) => ({
+    code: clip(commitment.publicCode ?? "-", 6),
+    person: commitmentDisplayName(commitment.personLabel, 18),
+    status: clip(commitment.status, 9),
+    amount: fmtCompactUsd(commitment.amount),
+    paid: fmtCompactUsd(commitment.paid),
+    pending: commitment.pending > 0 ? fmtCompactUsd(commitment.pending) : "-",
+  }));
+  const table = ansiTable(tableRows, [
+    { key: "code", header: "Code", width: 6 },
+    { key: "person", header: "Person", width: 18 },
+    { key: "status", header: "Status", width: 9 },
+    { key: "amount", header: "Amount", width: 7, align: "right" },
+    { key: "paid", header: "Paid", width: 7, align: "right" },
+    { key: "pending", header: "Pend", width: 7, align: "right" },
+  ]);
+  const more = rows.length > tableRows.length ? `\n...and ${rows.length - tableRows.length} more` : "";
+  return ansiBlock(`${table}${more}`);
+}
+
+async function projectPanelView(projectId: string, ctx: ViewCtx): Promise<DiscordPayload> {
+  const panel = await getDiscordProjectPanel(projectId);
+  if (!panel) {
+    return errorPayload(ctx, "Project not found", "That project could not be found. Open `/view` and choose another project.", COLOR_GOLD);
+  }
+
+  const { project, commitments: projectCommitments } = panel;
+  const pendingCount = projectCommitments.filter((commitment) => commitment.pending > 0).length;
+  const deadline = project.targetDeadline ? `${shortCalendar(project.targetDeadline)}\n${relTs(project.targetDeadline)}` : "_Not set_";
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: clip(project.name, 80),
+        description: `${project.studioName} · ${project.status} · ${relTs(new Date())}`,
+        color: project.remaining < 0 ? COLOR_DANGER : COLOR_FOREST,
+        fields: [
+          { name: "Budget", value: heroNumber(fmtCompactUsd(project.budget), "top line", ANSI.BOLD_CYAN), inline: true },
+          { name: "Paid", value: heroNumber(fmtCompactUsd(project.paid), "recorded", ANSI.BOLD_GREEN), inline: true },
+          { name: "Still owed", value: heroNumber(fmtCompactUsd(project.openCommitments), "open commitments", ANSI.BOLD_YELLOW), inline: true },
+          { name: "Pending", value: heroNumber(fmtCompactUsd(project.pendingPayments), `${pendingCount} line${pendingCount === 1 ? "" : "s"}`, project.pendingPayments > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN), inline: true },
+          { name: "Budget left", value: heroNumber(fmtCompactUsd(project.remaining), project.remaining < 0 ? "over budget" : "available", project.remaining < 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN), inline: true },
+          { name: "Deadline", value: deadline, inline: true },
+        ],
+        ...thumbnail(ctx, ASSET_LOGO),
+      }),
+      makeEmbed(ctx, {
+        title: "Commitments",
+        color: COLOR_CANOPY,
+        description: commitmentRowsBlock(projectCommitments),
+      }),
+    ],
+    components: [
+      row(
+        button({ id: `project:add:${project.id}`, label: "Add commitment", style: BTN_PRIMARY }),
+        button({ id: `project:edit_pick:${project.id}`, label: "Edit commitment", style: BTN_SECONDARY, disabled: projectCommitments.length === 0 }),
+        button({ id: `pay:to_commitment:${project.id}`, label: "Pay", style: BTN_SECONDARY }),
+        button({ id: "v:projects:0", label: "Back", style: BTN_SECONDARY }),
+      ),
+      viewNavRow("project"),
+    ],
+  };
+}
+
+async function projectCommitmentPickerView(projectId: string, ctx: ViewCtx): Promise<DiscordPayload> {
+  const panel = await getDiscordProjectPanel(projectId);
+  if (!panel) return errorPayload(ctx, "Project not found", "That project could not be found.", COLOR_GOLD);
+  if (panel.commitments.length === 0) {
+    return errorPayload(ctx, "No commitments", "This project does not have any commitments to edit yet.", COLOR_GOLD);
+  }
+
+  const options = panel.commitments.slice(0, 25).map((commitment) => ({
+    label: clipLabel(commitmentDisplayName(commitment.personLabel, 70), 80),
+    value: commitment.id,
+    description: clipLabel(`${commitment.status} · ${fmtCompactUsd(commitment.amount)} · paid ${fmtCompactUsd(commitment.paid)}`, 95),
+  }));
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: `Edit commitment · ${clip(panel.project.name, 60)}`,
+        description: "Pick the commitment you want to edit.",
+        color: COLOR_FOREST,
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: `project:edit_select:${projectId}`, placeholder: "Pick a commitment...", options })),
+      row(button({ id: `v:project:${projectId}`, label: "Back to project", style: BTN_SECONDARY })),
+    ],
+  };
+}
+
+function projectAddModal(projectId: string): DiscordModalPayload {
+  return {
+    custom_id: `${MODAL_PROJECT_ADD_PREFIX}${projectId}`,
+    title: "Add commitment",
+    components: [
+      textInput({ id: "person", label: "Person / slot", placeholder: "Coffee - Builder" }),
+      textInput({ id: "amount", label: "Amount USD", placeholder: "1250" }),
+      textInput({ id: "due_date", label: "Due date", placeholder: "YYYY-MM-DD or blank", required: false }),
+      textInput({ id: "notes", label: "Notes", style: TEXT_INPUT_PARAGRAPH, required: false, maxLength: 500 }),
+    ],
+  };
+}
+
+async function projectEditModal(commitmentId: string): Promise<DiscordModalPayload | null> {
+  const db = getDb();
+  const [commitment] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
+  if (!commitment) return null;
+  return {
+    custom_id: `${MODAL_PROJECT_EDIT_PREFIX}${commitment.id}`,
+    title: "Edit commitment",
+    components: [
+      textInput({ id: "person", label: "Person / slot", value: commitment.personLabel }),
+      textInput({ id: "amount", label: "Amount USD", value: toNumber(commitment.amount).toFixed(2) }),
+      textInput({ id: "due_date", label: "Due date", value: commitment.dueDate ?? "", placeholder: "YYYY-MM-DD or blank", required: false }),
+      textInput({ id: "status", label: "Status", value: commitment.status, placeholder: "APPROVED, PLANNED, or CANCELLED" }),
+      textInput({ id: "notes", label: "Notes", style: TEXT_INPUT_PARAGRAPH, value: commitment.notes ?? "", required: false, maxLength: 500 }),
+    ],
+  };
+}
+
+async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
+  const rows = await getPendingPaymentsForDiscord();
+  const summary = summarizePendingPayments(rows);
+
+  if (summary.count === 0) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Pending payments",
+          description: `No pending payments right now · ${relTs(new Date())}`,
+          color: COLOR_CANOPY,
+          fields: [
+            { name: "Pending", value: "0", inline: true },
+            { name: "Total", value: formatUsd(0), inline: true },
+          ],
+          ...thumbnail(ctx, ASSET_FOREST_MARK),
+        }),
+      ],
+      components: [viewNavRow("pending"), viewAuxRow("pending")],
+    };
+  }
+
+  const tableRows = summary.rows.slice(0, 15).map((payment) => ({
+    project: clip(payment.projectName, 18),
+    person: commitmentDisplayName(payment.personLabel, 18),
+    amount: fmtCompactUsd(payment.amount),
+    method: clip(payment.method ?? "-", 10),
+  }));
+  const more = summary.rows.length > tableRows.length ? `\n...and ${summary.rows.length - tableRows.length} more` : "";
+
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: "Pending payments",
+        description: `Requested payments still waiting to clear · ${relTs(new Date())}`,
+        color: COLOR_GOLD,
+        fields: [
+          { name: "Pending", value: heroNumber(String(summary.count), "payment requests", ANSI.BOLD_YELLOW), inline: true },
+          { name: "Total", value: heroNumber(fmtCompactUsd(summary.total), "awaiting payment", ANSI.BOLD_YELLOW), inline: true },
+        ],
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      }),
+      makeEmbed(ctx, {
+        title: "Queue",
+        color: COLOR_GOLD,
+        description: ansiBlock(
+          `${ansiTable(tableRows, [
+            { key: "project", header: "Project", width: 18 },
+            { key: "person", header: "Person", width: 18 },
+            { key: "amount", header: "$", width: 7, align: "right" },
+            { key: "method", header: "Method", width: 10 },
+          ])}${more}`,
+        ),
+      }),
+    ],
+    components: [viewNavRow("pending"), viewAuxRow("pending")],
+  };
+}
+
 async function renderView(viewId: string, ctx: ViewCtx): Promise<DiscordPayload> {
   if (viewId === "panel") return await panelView(ctx);
   if (viewId === "studios") return studiosView(ctx);
@@ -2206,6 +2517,10 @@ async function renderView(viewId: string, ctx: ViewCtx): Promise<DiscordPayload>
   if (viewId === "pressure") return pressureView(ctx);
   if (viewId === "review") return reviewView(ctx);
   if (viewId === "resources") return resourcesView(ctx);
+  if (viewId === "pending") return pendingPaymentsView(ctx);
+  if (viewId.startsWith("projects:")) return projectsPickerView(Number(viewId.split(":")[1] ?? "0"), ctx);
+  if (viewId.startsWith("budget:")) return budgetListView(Number(viewId.split(":")[1] ?? "0"), ctx);
+  if (viewId.startsWith("project:")) return projectPanelView(viewId.slice("project:".length), ctx);
   if (viewId.startsWith("due:")) return dueView(Number(viewId.split(":")[1] ?? "7"), ctx);
   if (viewId.startsWith("studio:")) {
     const parts = viewId.split(":");
@@ -2292,7 +2607,11 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
   const name = interaction.data?.name ?? "";
 
   if (name === "ops") return handleOpsCommand(interaction, ctx);
-  if (name === "fg_admin") return await panelView(ctx);
+  if (name === "view" || name === "fg_admin") return await projectsPickerView(0, ctx);
+  if (name === "budget") return await budgetListView(0, ctx);
+  if (name === "pending") return await pendingPaymentsView(ctx);
+  if (name === "resources" || name === "fg_resources") return resourcesView(ctx);
+  if (name === "reviews" || name === "fg_agreements_review") return reviewView(ctx);
   if (name === "fg_studio") {
     const slug = optionString(interaction, "slug").trim().toLowerCase();
     if (!slug) return studiosView(ctx);
@@ -2301,8 +2620,6 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
   if (name === "fg_budget_gmg") return gmgView(ctx);
   if (name === "fg_budget_due") return dueView(optionNumber(interaction, "days", 7), ctx);
   if (name === "fg_budget_pressure") return pressureView(ctx);
-  if (name === "fg_agreements_review") return reviewView(ctx);
-  if (name === "fg_resources") return resourcesView(ctx);
 
   if (name === "fg_commitment_add") {
     const opts = optionMap(interaction);
@@ -2897,11 +3214,106 @@ function parseDueDateInput(value: string): { value: string | null; error?: strin
   return { value: trimmed };
 }
 
+function parseDiscordCommitmentStatus(value: string): "APPROVED" | "PLANNED" | "CANCELLED" | null {
+  const normalized = value.trim().toUpperCase().replace("CANCELED", "CANCELLED");
+  if (normalized === "APPROVED" || normalized === "PLANNED" || normalized === "CANCELLED") return normalized;
+  return null;
+}
+
 async function handleModalSubmit(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
   const id = interaction.data?.custom_id ?? "";
   if (id.startsWith(MODAL_PAY_PREFIX)) return handlePayModal(interaction, ctx);
   if (id.startsWith(MODAL_HIRE_PREFIX)) return handleHireModal(interaction, ctx);
+  if (id.startsWith(MODAL_PROJECT_ADD_PREFIX)) return handleProjectAddModal(interaction, ctx);
+  if (id.startsWith(MODAL_PROJECT_EDIT_PREFIX)) return handleProjectEditModal(interaction, ctx);
   return errorPayload(ctx, "Unknown form", "That modal is not recognized by the budget bot.", COLOR_GOLD);
+}
+
+async function handleProjectAddModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+  const projectId = (interaction.data?.custom_id ?? "").slice(MODAL_PROJECT_ADD_PREFIX.length).trim();
+  if (!projectId) return errorPayload(ctx, "Missing project", "That form lost its project id. Open `/view` and try again.", COLOR_GOLD);
+
+  const project = await getProjectById(projectId);
+  if (!project) return errorPayload(ctx, "Project not found", "That project could not be found.", COLOR_GOLD);
+
+  const values = modalValues(interaction);
+  const person = (values.person ?? "").trim();
+  const amount = parseUsdAmount(values.amount ?? "");
+  const due = parseDueDateInput(values.due_date ?? "");
+  const notes = (values.notes ?? "").trim();
+
+  if (!person) return errorPayload(ctx, "Missing person", "Provide a person or slot label.", COLOR_GOLD);
+  if (amount == null) return errorPayload(ctx, "Invalid amount", "Enter a positive USD amount like `1250` or `1,250.00`.", COLOR_GOLD);
+  if (due.error) return errorPayload(ctx, "Invalid due date", due.error, COLOR_GOLD);
+
+  const db = getDb();
+  const publicCode = await nextCommitmentPublicCode();
+  await db.insert(commitments).values({
+    projectId,
+    personLabel: person,
+    amount: amount.toFixed(2),
+    currency: "USD",
+    dueDate: due.value,
+    status: "APPROVED",
+    publicCode,
+    agreementNeedsReview: true,
+    notes: notes.length > 0 ? notes : null,
+  });
+
+  revalidatePath("/admin");
+  revalidatePath("/admin/commitments");
+  revalidatePath(`/admin/projects/${projectId}`);
+
+  const panel = await projectPanelView(projectId, ctx);
+  return {
+    ...panel,
+    content: `Added commitment ${publicCode} to ${project.project.name}.`,
+  };
+}
+
+async function handleProjectEditModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+  const commitmentId = (interaction.data?.custom_id ?? "").slice(MODAL_PROJECT_EDIT_PREFIX.length).trim();
+  if (!commitmentId) return errorPayload(ctx, "Missing commitment", "That form lost its commitment id. Open `/view` and try again.", COLOR_GOLD);
+
+  const db = getDb();
+  const [existing] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
+  if (!existing) return errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD);
+
+  const values = modalValues(interaction);
+  const person = (values.person ?? "").trim();
+  const amount = parseUsdAmount(values.amount ?? "");
+  const due = parseDueDateInput(values.due_date ?? "");
+  const status = parseDiscordCommitmentStatus(values.status ?? existing.status);
+  const notes = (values.notes ?? "").trim();
+
+  if (!person) return errorPayload(ctx, "Missing person", "Provide a person or slot label.", COLOR_GOLD);
+  if (amount == null) return errorPayload(ctx, "Invalid amount", "Enter a positive USD amount like `1250` or `1,250.00`.", COLOR_GOLD);
+  if (due.error) return errorPayload(ctx, "Invalid due date", due.error, COLOR_GOLD);
+  if (!status) return errorPayload(ctx, "Invalid status", "Use APPROVED, PLANNED, or CANCELLED. Use `/pay` to mark a line paid through payments.", COLOR_GOLD);
+
+  await db
+    .update(commitments)
+    .set({
+      personLabel: person,
+      amount: amount.toFixed(2),
+      dueDate: due.value,
+      status,
+      notes: notes.length > 0 ? notes : null,
+      updatedAt: new Date(),
+    })
+    .where(eq(commitments.id, commitmentId));
+  await syncCommitmentPaidStatusFromLedger(db, commitmentId);
+
+  revalidatePath("/admin");
+  revalidatePath("/admin/commitments");
+  revalidatePath("/admin/payments");
+  revalidatePath(`/admin/projects/${existing.projectId}`);
+
+  const panel = await projectPanelView(existing.projectId, ctx);
+  return {
+    ...panel,
+    content: `Updated commitment ${existing.publicCode ?? commitmentId}.`,
+  };
 }
 
 async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
@@ -3370,6 +3782,45 @@ export async function POST(request: Request) {
 
   if (interaction.type === 3) {
     const raw = interaction.data?.custom_id ?? "";
+    if (raw.startsWith("project:")) {
+      if (raw.startsWith("project:select:")) {
+        const projectId = interactionFirstValue(interaction);
+        const payload = projectId
+          ? await safeRender(
+              () => projectPanelView(projectId, ctx),
+              () => errorPayload(ctx, "Project failed", "Something went wrong rendering that project."),
+            )
+          : await projectsPickerView(Number(raw.split(":")[2] ?? "0"), ctx);
+        return updateMessageResponse(payload);
+      }
+
+      if (raw.startsWith("project:add:")) {
+        const projectId = raw.slice("project:add:".length);
+        return modalResponse(projectAddModal(projectId));
+      }
+
+      if (raw.startsWith("project:edit_pick:")) {
+        const projectId = raw.slice("project:edit_pick:".length);
+        const payload = await safeRender(
+          () => projectCommitmentPickerView(projectId, ctx),
+          () => errorPayload(ctx, "Edit failed", "Something went wrong loading the commitments."),
+        );
+        return updateMessageResponse(payload);
+      }
+
+      if (raw.startsWith("project:edit_select:")) {
+        const commitmentId = interactionFirstValue(interaction);
+        if (!commitmentId) {
+          return updateMessageResponse(errorPayload(ctx, "No commitment selected", "Pick a commitment to edit.", COLOR_GOLD));
+        }
+        const modal = await projectEditModal(commitmentId);
+        if (!modal) {
+          return updateMessageResponse(errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD));
+        }
+        return modalResponse(modal);
+      }
+    }
+
     if (raw.startsWith("hire:") || raw.startsWith("pay:")) {
       // Modal-bound wizard steps need a synchronous type-9 response.
       if (raw.startsWith("hire:next_currency:") || raw.startsWith("pay:next_method:")) {
