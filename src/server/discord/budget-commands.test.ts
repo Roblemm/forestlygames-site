@@ -3,9 +3,11 @@ import { describe, it } from "node:test";
 
 import {
   BUDGET_COMMAND_NAMES,
+  formatCommitmentListItem,
   paginateDiscordProjects,
   sortDiscordProjects,
   summarizePendingPayments,
+  type DiscordCommitmentListItem,
   type DiscordBudgetProject,
   type DiscordPendingPayment,
 } from "./budget-commands";
@@ -32,7 +34,7 @@ describe("budget command names", () => {
   it("uses normal slash command names without fg prefixes", () => {
     assert.deepEqual(
       BUDGET_COMMAND_NAMES,
-      ["pay", "hire", "view", "budget", "pending", "resources", "reviews", "ops"],
+      ["pay", "hire", "commitments", "commitment", "status", "pending", "paid", "project", "view", "budget", "resources", "reviews", "ops"],
     );
     assert.equal(BUDGET_COMMAND_NAMES.some((name) => name.startsWith("fg_")), false);
   });
@@ -107,5 +109,32 @@ describe("pending payment summaries", () => {
       total: 125,
       rows: [rows[0], rows[2]],
     });
+  });
+});
+
+describe("stacked commitment rows", () => {
+  it("formats commitments without table columns so Discord wrapping stays readable", () => {
+    const item: DiscordCommitmentListItem = {
+      id: "commitment-1",
+      publicCode: "C034",
+      projectName: "Squeeze Lemons Till Mad Rich Clicker",
+      personLabel: "GhostLegend - Scripter",
+      amount: 300,
+      paid: 300,
+      pending: 0,
+      remaining: 0,
+      status: "PAID",
+      agreementNeedsReview: false,
+      dueDate: null,
+    };
+
+    assert.equal(
+      formatCommitmentListItem(item),
+      [
+        "**C034** · **PAID** · **$300**",
+        "GhostLegend - Scripter",
+        "Squeeze Lemons Till Mad Rich Clicker · Paid $300 · Pending $0 · Left $0 · Review done",
+      ].join("\n"),
+    );
   });
 });

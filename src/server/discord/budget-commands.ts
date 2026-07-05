@@ -3,9 +3,14 @@ import { projectStatusSortKey } from "../../lib/ops/project-status";
 export const BUDGET_COMMAND_NAMES = [
   "pay",
   "hire",
+  "commitments",
+  "commitment",
+  "status",
+  "pending",
+  "paid",
+  "project",
   "view",
   "budget",
-  "pending",
   "resources",
   "reviews",
   "ops",
@@ -53,6 +58,24 @@ export type DiscordPendingPaymentSummary = {
   total: number;
   rows: DiscordPendingPayment[];
 };
+
+export type DiscordCommitmentListItem = {
+  id: string;
+  publicCode: string | null;
+  projectName: string;
+  personLabel: string;
+  amount: number;
+  paid: number;
+  pending: number;
+  remaining: number;
+  status: string;
+  agreementNeedsReview: boolean;
+  dueDate: Date | string | null;
+};
+
+function compactUsd(amount: number): string {
+  return `$${Math.round(amount).toLocaleString("en-US")}`;
+}
 
 function projectCreatedTime(project: Pick<DiscordBudgetProject, "createdAt">): number {
   const createdAt = project.createdAt instanceof Date ? project.createdAt : new Date(project.createdAt);
@@ -106,3 +129,12 @@ export function summarizePendingPayments(rows: DiscordPendingPayment[]): Discord
   };
 }
 
+export function formatCommitmentListItem(item: DiscordCommitmentListItem): string {
+  const code = item.publicCode ?? item.id.slice(0, 8);
+  const review = item.agreementNeedsReview ? "Needs review" : "Review done";
+  return [
+    `**${code}** · **${item.status}** · **${compactUsd(item.amount)}**`,
+    item.personLabel,
+    `${item.projectName} · Paid ${compactUsd(item.paid)} · Pending ${compactUsd(item.pending)} · Left ${compactUsd(item.remaining)} · ${review}`,
+  ].join("\n");
+}

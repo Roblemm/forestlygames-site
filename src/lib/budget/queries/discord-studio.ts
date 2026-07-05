@@ -741,6 +741,103 @@ export type DiscordPendingPaymentRow = {
   notes: string | null;
 };
 
+export type DiscordCommitmentListRow = {
+  id: string;
+  publicCode: string | null;
+  projectId: string;
+  projectName: string;
+  studioName: string;
+  personLabel: string;
+  amount: number;
+  currency: string;
+  status: string;
+  dueDate: string | null;
+  notes: string | null;
+  agreementNeedsReview: boolean;
+  paid: number;
+  pending: number;
+  remaining: number;
+  createdAt: Date;
+};
+
+export async function getDiscordCommitments(opts?: {
+  status?: string;
+  search?: string;
+  limit?: number;
+}): Promise<DiscordCommitmentListRow[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: commitments.id,
+      publicCode: commitments.publicCode,
+      projectId: projects.id,
+      projectName: projects.name,
+      studioName: studios.name,
+      personLabel: commitments.personLabel,
+      amount: commitments.amount,
+      currency: commitments.currency,
+      status: commitments.status,
+      dueDate: commitments.dueDate,
+      notes: commitments.notes,
+      agreementNeedsReview: commitments.agreementNeedsReview,
+      createdAt: commitments.createdAt,
+    })
+    .from(commitments)
+    .innerJoin(projects, eq(commitments.projectId, projects.id))
+    .innerJoin(studios, eq(projects.owningStudioId, studios.id))
+    .where(and(eq(projects.isOverhead, false), notArchivedFilter()))
+    .orderBy(asc(commitments.dueDate), asc(commitments.createdAt));
+
+  const commitmentIds = rows.map((row) => row.id);
+  const paymentRows =
+    commitmentIds.length > 0
+      ? await db
+          .select({
+            commitmentId: payments.commitmentId,
+            status: payments.status,
+            total: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+          })
+          .from(payments)
+          .where(and(inArray(payments.commitmentId, commitmentIds), inArray(payments.status, ["Recorded", "Pending"])))
+          .groupBy(payments.commitmentId, payments.status)
+      : [];
+
+  const paidMap = new Map<string, number>();
+  const pendingMap = new Map<string, number>();
+  for (const row of paymentRows) {
+    if (row.status === "Recorded") paidMap.set(row.commitmentId, toNumber(row.total));
+    if (row.status === "Pending") pendingMap.set(row.commitmentId, toNumber(row.total));
+  }
+
+  const statusFilter = (opts?.status ?? "").trim().toUpperCase();
+  const search = (opts?.search ?? "").trim().toLowerCase();
+  const limit = opts?.limit ?? 100;
+
+  return rows
+    .map((row) => {
+      const amount = toNumber(row.amount);
+      const paid = paidMap.get(row.id) ?? 0;
+      const pending = pendingMap.get(row.id) ?? 0;
+      return {
+        ...row,
+        amount,
+        currency: row.currency ?? "USD",
+        paid,
+        pending,
+        remaining: Math.max(amount - paid, 0),
+      };
+    })
+    .filter((row) => {
+      if (statusFilter === "NEEDS_REVIEW" && !row.agreementNeedsReview) return false;
+      if (statusFilter && statusFilter !== "NEEDS_REVIEW" && row.status !== statusFilter) return false;
+      if (!search) return true;
+      return [row.publicCode, row.projectName, row.personLabel, row.status]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(search));
+    })
+    .slice(0, limit);
+}
+
 export async function getPendingPaymentsForDiscord(): Promise<DiscordPendingPaymentRow[]> {
   const db = getDb();
   const rows = await db
