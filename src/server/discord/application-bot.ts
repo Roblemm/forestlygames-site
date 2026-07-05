@@ -14,6 +14,13 @@ Thank you again for your interest in the project, and we wish you the best movin
 
 const DISCORD_API = "https://discord.com/api/v10";
 const GILBERT_BOT_ID = "1325579039888511056";
+const ACCEPT_MARKER = "\u2705";
+const DECLINE_MARKER = "\u274c";
+const BLUE_MARKER = "\ud83d\udd35";
+const TIER_1_MARKER = "\ud83d\udc8e";
+const TIER_2_MARKER = "\u2b50";
+const TIER_3_MARKER = "\ud83d\udfe0";
+const QUEUE_MARKER = "\ud83d\udcc1";
 const APPLICANT_ROLE_IDS = new Set(["1456524665370710159", "1475079845934272624"]);
 export const APPLICATION_REVIEWER_ROLE_IDS = new Set([
   "1520203769315463361",
@@ -44,7 +51,7 @@ type ApplicationCommand = {
 
 export type ApplicationThreadStatus = "renamed" | "accepted" | "declined";
 export type ApplicationTier = 1 | 2 | 3;
-export type ApplicationAction = "rename" | "accept" | "decline" | "rate" | "tier" | "review";
+export type ApplicationAction = "rename" | "accept" | "decline" | "queue" | "rate" | "tier" | "review";
 
 type DiscordUser = {
   id: string;
@@ -150,6 +157,11 @@ export const applicationCommands: ApplicationCommand[] = [
   {
     name: "accept",
     description: "Mark this application thread as accepted",
+    type: 1,
+  },
+  {
+    name: "queue",
+    description: "Mark this application thread as queued with a folder icon",
     type: 1,
   },
   {
@@ -264,14 +276,15 @@ export function buildApplicationThreadName(input: {
   role?: string | null;
   tier?: number | null;
   rating?: number | null;
+  queued?: boolean;
 }): string {
   const tier = normalizeTier(input.tier);
   const rating = normalizeRating(input.rating);
-  const prefix = input.status === "declined" ? "❌" : input.status === "accepted" ? "✅" : tierEmoji(tier) ?? "🔵";
+  const prefix = input.status === "declined" ? DECLINE_MARKER : input.status === "accepted" ? ACCEPT_MARKER : tierEmoji(tier) ?? BLUE_MARKER;
   const displayName = slugApplicantName(input.displayName) || "applicant";
   const role = input.role ? slugTicketPart(input.role) : "";
   const reviewParts = [tier ? `t${tier}` : "", rating ? `r${rating}` : ""].filter(Boolean);
-  const body = [...reviewParts, displayName, ...(role ? [role] : [])].join("-");
+  const body = [...(input.queued ? [QUEUE_MARKER] : []), ...reviewParts, displayName, ...(role ? [role] : [])].join("-");
   return `${prefix ? `${prefix}-` : ""}${body}`.slice(0, 100);
 }
 
@@ -279,7 +292,7 @@ export function inferRoleFromThreadName(threadName: string | undefined, displayN
   const review = parseReviewFromThreadName(threadName, displayName);
   if (review.role) return review.role;
 
-  const normalizedName = stripThreadPrefix(threadName ?? "");
+  const normalizedName = stripQueueMarker(stripThreadPrefix(threadName ?? ""));
   const lowerName = stripReviewTokens(normalizedName).toLowerCase();
   const applicantSlugs = [slugApplicantName(displayName), slugTicketPart(displayName)].filter(Boolean);
   const matchedApplicantSlug = applicantSlugs.find((slug) => lowerName.startsWith(`${slug}-`));
@@ -293,7 +306,7 @@ export function inferRoleFromThreadName(threadName: string | undefined, displayN
 export function inferDisplayNameFromThreadName(threadName: string | undefined): string | null {
   const trimmed = (threadName ?? "").trim();
   const withoutPrefix = stripThreadPrefix(trimmed);
-  const normalizedName = stripReviewTokens(withoutPrefix);
+  const normalizedName = stripReviewTokens(stripQueueMarker(withoutPrefix));
   if (withoutPrefix === trimmed && normalizedName === withoutPrefix) return null;
 
   const parts = normalizedName.split("-").filter(Boolean);
@@ -327,7 +340,7 @@ export function parseReviewFromThreadName(threadName: string | undefined, displa
   rating: number | null;
   role: string | null;
 } {
-  const normalizedName = stripThreadPrefix(threadName ?? "");
+  const normalizedName = stripQueueMarker(stripThreadPrefix(threadName ?? ""));
   const parts = normalizedName.split("-").filter(Boolean);
   let tier: ApplicationTier | null = null;
   let rating: number | null = null;
@@ -371,6 +384,7 @@ export function planApplicationThreadUpdate(input: {
   archiveThread: boolean;
 } {
   const existing = parseReviewFromThreadName(input.currentThreadName, input.displayName);
+  const queued = hasQueuedMarker(stripThreadPrefix(input.currentThreadName ?? "")) || input.action === "queue";
   const role = input.role ? slugTicketPart(input.role) : existing.role;
   const tier = input.action === "tier" || input.action === "review" ? normalizeTier(input.tier) : existing.tier;
   const rating = input.action === "rate" || input.action === "review" ? normalizeRating(input.rating) : existing.rating;
@@ -382,7 +396,7 @@ export function planApplicationThreadUpdate(input: {
         : inferStatusFromThreadName(input.currentThreadName);
 
   return {
-    newName: buildApplicationThreadName({ status, displayName: input.displayName, role, tier, rating }),
+    newName: buildApplicationThreadName({ status, displayName: input.displayName, role, tier, rating, queued }),
     sendDeclineMessage: input.action === "decline",
     archiveThread: false,
   };
@@ -398,14 +412,24 @@ export function planApplicationThreadUpdateFromCurrentName(input: {
   sendDeclineMessage: boolean;
   archiveThread: boolean;
 } {
-  const strippedName = stripThreadPrefix(input.currentThreadName ?? "");
-  const existing = parseLeadingReviewTokens(strippedName);
+  const currentName = input.currentThreadName ?? "";
+  const strippedName = stripThreadPrefix(currentName);
+  const queuedInput = splitQueuedThreadBody(strippedName);
+  const existing = parseLeadingReviewTokens(queuedInput.body);
   const tier = input.action === "tier" || input.action === "review" ? normalizeTier(input.tier) : existing.tier;
   const rating = input.action === "rate" || input.action === "review" ? normalizeRating(input.rating) : existing.rating;
-  const body = existing.body || slugTicketPart(strippedName) || "application";
+  const body = existing.body || slugTicketPart(queuedInput.body) || "application";
   const reviewParts = [tier ? `t${tier}` : "", rating ? `r${rating}` : ""].filter(Boolean);
-  const prefix = input.action === "decline" ? "❌" : input.action === "accept" ? "✅" : tierEmoji(tier) ?? "🔵";
-  const newName = `${prefix}-${[...reviewParts, body].join("-")}`.slice(0, 100);
+  const queued = queuedInput.queued || input.action === "queue";
+  const prefix =
+    input.action === "decline"
+      ? DECLINE_MARKER
+      : input.action === "accept"
+        ? ACCEPT_MARKER
+        : input.action === "queue"
+          ? leadingThreadPrefix(currentName) ?? tierEmoji(tier) ?? BLUE_MARKER
+          : tierEmoji(tier) ?? BLUE_MARKER;
+  const newName = `${prefix}-${[...(queued ? [QUEUE_MARKER] : []), ...reviewParts, body].join("-")}`.slice(0, 100);
 
   return {
     newName,
@@ -419,9 +443,9 @@ export function hasApplicationReviewerRole(roleIds: string[] | undefined): boole
 }
 
 function tierEmoji(tier: ApplicationTier | null): string | null {
-  if (tier === 1) return "💎";
-  if (tier === 2) return "⭐";
-  if (tier === 3) return "🟠";
+  if (tier === 1) return TIER_1_MARKER;
+  if (tier === 2) return TIER_2_MARKER;
+  if (tier === 3) return TIER_3_MARKER;
   return null;
 }
 
@@ -434,13 +458,42 @@ function normalizeRating(value: number | null | undefined): number | null {
 }
 
 function stripThreadPrefix(threadName: string): string {
-  return threadName.trim().replace(/^(?:✅|❌|🔵|💎|⭐|🟠|x|X)[-\s]+/, "");
+  const trimmed = threadName.trim();
+  const prefix = leadingThreadPrefix(trimmed);
+  return prefix ? trimmed.slice(prefix.length).replace(/^[-\s]+/, "") : trimmed;
+}
+
+function leadingThreadPrefix(threadName: string): string | null {
+  const trimmed = threadName.trim();
+  for (const prefix of [ACCEPT_MARKER, DECLINE_MARKER, BLUE_MARKER, TIER_1_MARKER, TIER_2_MARKER, TIER_3_MARKER, "x", "X"]) {
+    if (trimmed === prefix || trimmed.startsWith(`${prefix}-`) || trimmed.startsWith(`${prefix} `)) {
+      return prefix === "x" || prefix === "X" ? DECLINE_MARKER : prefix;
+    }
+  }
+  return null;
+}
+
+function splitQueuedThreadBody(threadName: string): { queued: boolean; body: string } {
+  const parts = threadName.split("-").filter(Boolean);
+  const queued = parts[0] === QUEUE_MARKER;
+  return {
+    queued,
+    body: queued ? parts.slice(1).join("-") : threadName,
+  };
+}
+
+function hasQueuedMarker(threadName: string): boolean {
+  return splitQueuedThreadBody(threadName).queued;
+}
+
+function stripQueueMarker(threadName: string): string {
+  return splitQueuedThreadBody(threadName).body;
 }
 
 function inferStatusFromThreadName(threadName: string | undefined): ApplicationThreadStatus {
-  const trimmed = (threadName ?? "").trim();
-  if (/^✅[-\s]+/.test(trimmed)) return "accepted";
-  if (/^(?:❌|x|X)[-\s]+/.test(trimmed)) return "declined";
+  const prefix = leadingThreadPrefix(threadName ?? "");
+  if (prefix === ACCEPT_MARKER) return "accepted";
+  if (prefix === DECLINE_MARKER) return "declined";
   return "renamed";
 }
 
