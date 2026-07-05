@@ -22,6 +22,7 @@ export type DiscordBudgetProject = {
   id: string;
   name: string;
   status: string;
+  isOverhead: boolean;
   createdAt: Date | string;
   studioSlug: string;
   studioName: string;
@@ -95,6 +96,10 @@ export function compareDiscordProjects(a: DiscordBudgetProject, b: DiscordBudget
 
 export function sortDiscordProjects(projects: DiscordBudgetProject[]): DiscordBudgetProject[] {
   return [...projects].sort(compareDiscordProjects);
+}
+
+export function formatDiscordProjectLabel(project: Pick<DiscordBudgetProject, "name" | "isOverhead">): string {
+  return project.isOverhead ? `${project.name} (Overhead)` : project.name;
 }
 
 export function paginateDiscordProjects(

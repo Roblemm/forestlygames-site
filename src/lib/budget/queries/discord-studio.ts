@@ -64,7 +64,7 @@ export type WizardProjectRow = {
   openCommitmentCount?: number;
 };
 
-/** Hire-eligible game projects: active games, plus released games that still have available budget. */
+/** Hire-eligible projects: active games/overhead, plus released projects that still have available budget. */
 export async function getHireableProjectsForStudio(slug: string): Promise<WizardProjectRow[]> {
   const db = getDb();
   const [studio] = await db.select().from(studios).where(eq(studios.slug, slug)).limit(1);
@@ -81,7 +81,6 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
     .where(
       and(
         eq(projects.owningStudioId, studio.id),
-        eq(projects.isOverhead, false),
         inArray(projects.status, ["Active", "Released"]),
       ),
     )
@@ -526,6 +525,7 @@ export type DiscordBudgetProjectRow = {
   id: string;
   name: string;
   status: string;
+  isOverhead: boolean;
   createdAt: Date;
   studioSlug: string;
   studioName: string;
@@ -544,6 +544,7 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
       id: projects.id,
       name: projects.name,
       status: projects.status,
+      isOverhead: projects.isOverhead,
       createdAt: projects.createdAt,
       targetDeadline: projects.targetDeadline,
       budget: projects.projectBudgetAmount,
@@ -552,7 +553,7 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
     })
     .from(projects)
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(and(eq(projects.isOverhead, false), notArchivedFilter()))
+    .where(notArchivedFilter())
     .orderBy(asc(studios.slug), asc(projects.name));
 
   const projectIds = rows.map((row) => row.id);
@@ -626,6 +627,7 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
       id: row.id,
       name: row.name,
       status: row.status,
+      isOverhead: Boolean(row.isOverhead),
       createdAt: row.createdAt,
       studioSlug: row.studioSlug,
       studioName: row.studioName,
@@ -785,7 +787,7 @@ export async function getDiscordCommitments(opts?: {
     .from(commitments)
     .innerJoin(projects, eq(commitments.projectId, projects.id))
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(and(eq(projects.isOverhead, false), notArchivedFilter()))
+    .where(notArchivedFilter())
     .orderBy(asc(commitments.dueDate), asc(commitments.createdAt));
 
   const commitmentIds = rows.map((row) => row.id);
@@ -860,7 +862,7 @@ export async function getPendingPaymentsForDiscord(): Promise<DiscordPendingPaym
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
     .innerJoin(projects, eq(commitments.projectId, projects.id))
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(and(eq(payments.status, "Pending"), eq(projects.isOverhead, false), notArchivedFilter()))
+    .where(and(eq(payments.status, "Pending"), notArchivedFilter()))
     .orderBy(desc(payments.paidAt));
 
   return rows.map((row) => ({

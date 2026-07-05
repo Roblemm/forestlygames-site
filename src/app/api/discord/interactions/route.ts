@@ -64,6 +64,7 @@ import {
   shortCalendar,
 } from "@/server/discord/visuals";
 import {
+  formatDiscordProjectLabel,
   paginateDiscordProjects,
   formatCommitmentListItem,
   sortDiscordProjects,
@@ -608,8 +609,8 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
           flow: "hire",
           step: 2,
           totalSteps: 4,
-          title: "🪶  Hire · No hireable games",
-          prompt: `${studio.name} has no active games or released games with budget left.`,
+          title: "🪶  Hire · No hireable projects",
+          prompt: `${studio.name} has no active projects or released projects with budget left.`,
           state: [
             { name: "Studio", value: `✓ ${studio.name}`, inline: true },
             { name: "Project", value: "_None available_", inline: true },
@@ -625,15 +626,15 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
   }
 
   const options: DiscordSelectOption[] = projectsList.slice(0, 25).map((p) => ({
-    label: clipLabel(p.name, 90),
+    label: clipLabel(p.isOverhead ? `${p.name} (Overhead)` : p.name, 90),
     value: p.id,
     description: clipLabel(
       p.remainingBudget == null
-        ? p.status
-        : `${p.status} · ${fmtCompactUsd(Math.max(p.remainingBudget, 0))} available`,
+        ? `${p.status}${p.isOverhead ? " - overhead" : ""}`
+        : `${p.status}${p.isOverhead ? " - overhead" : ""} - ${fmtCompactUsd(Math.max(p.remainingBudget, 0))} available`,
       95,
     ),
-    emoji: { name: p.status === "Released" ? "🚀" : "🌳" },
+    emoji: { name: p.isOverhead ? "🌿" : p.status === "Released" ? "🚀" : "🌳" },
   }));
 
   return {
@@ -644,7 +645,7 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
         step: 2,
         totalSteps: 4,
         title: "🪶  Hire · Pick a project",
-        prompt: `Pick which ${studio.name} project this commitment funds.`,
+        prompt: `Pick which ${studio.name} project or overhead line this commitment funds.`,
         state: [
           { name: "Studio", value: `✓ ${studio.name}`, inline: true },
           { name: "Project", value: wizardNotChosen(), inline: true },
@@ -825,7 +826,7 @@ async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discord
   }
 
   const options: DiscordSelectOption[] = projectsList.slice(0, 25).map((p) => ({
-    label: clipLabel(p.name, 90),
+    label: clipLabel(p.isOverhead ? `${p.name} (Overhead)` : p.name, 90),
     value: p.id,
     description: clipLabel(
       `${p.status}${p.isOverhead ? " · overhead" : ""} · ${p.openCommitmentCount ?? 0} payable · ${fmtCompactUsd(p.remainingBudget ?? 0)} left`,
@@ -2226,10 +2227,10 @@ function segmentWidths(values: number[], width: number): number[] {
 
 function projectSelectOptions(projectsList: DiscordBudgetProject[]): DiscordSelectOption[] {
   return projectsList.map((project) => ({
-    label: clipLabel(project.name, 80),
+    label: clipLabel(formatDiscordProjectLabel(project), 80),
     value: project.id,
     description: clipLabel(
-      `${project.status} · ${project.studioName} · left ${fmtCompactUsd(project.remaining)}`,
+      `${project.status}${project.isOverhead ? " - overhead" : ""} - ${project.studioName} - left ${fmtCompactUsd(project.remaining)}`,
       95,
     ),
   }));
@@ -2251,7 +2252,7 @@ async function projectsPickerView(page: number, ctx: ViewCtx): Promise<DiscordPa
       embeds: [
         makeEmbed(ctx, {
           title: "Project view",
-          description: "No active game projects are available.",
+          description: "No projects or overhead lines are available.",
           color: COLOR_GOLD,
           ...thumbnail(ctx, ASSET_FOREST_MARK),
         }),
@@ -2292,7 +2293,7 @@ async function budgetListView(page: number, ctx: ViewCtx): Promise<DiscordPayloa
 
   const rows = paged.items.map((project) => ({
     flag: flag(project.remaining < 0 ? "danger" : project.status === "Cancelled" ? "muted" : "good"),
-    name: clip(project.name, 18),
+    name: clip(formatDiscordProjectLabel(project), 18),
     status: clip(project.status, 9),
     budget: fmtCompactUsd(project.budget),
     left: fmtCompactUsd(project.remaining),
@@ -2373,8 +2374,8 @@ async function projectPanelView(projectId: string, ctx: ViewCtx): Promise<Discor
   return {
     embeds: [
       makeEmbed(ctx, {
-        title: clip(project.name, 80),
-        description: `${project.studioName} · ${project.status} · ${relTs(new Date())}`,
+        title: clip(formatDiscordProjectLabel(project), 80),
+        description: `${project.studioName} - ${project.status}${project.isOverhead ? " - overhead" : ""} - ${relTs(new Date())}`,
         color: project.remaining < 0 ? COLOR_DANGER : COLOR_FOREST,
         fields: [
           { name: "Budget", value: heroNumber(fmtCompactUsd(project.budget), "top line", ANSI.BOLD_CYAN), inline: true },
