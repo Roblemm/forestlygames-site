@@ -2,7 +2,7 @@ export const APPLICATION_THREADS_CHANNEL_ID = "1458395028568277022";
 
 export const APPLICATION_DECLINE_MESSAGE = `Hello,
 
-Thank you for taking the time to apply to join our development team.
+Thank you for taking the time to apply to join our team.
 
 After carefully reviewing your application, we have decided not to move forward with it at this time. This decision does not reflect your potential, but rather our current needs and the specific profiles we are looking for.
 

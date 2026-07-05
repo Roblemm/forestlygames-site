@@ -211,6 +211,8 @@ describe("application bot ticket formatting", () => {
 
   it("uses the fixed decline message", () => {
     assert.match(APPLICATION_DECLINE_MESSAGE, /^Hello,/);
+    assert.match(APPLICATION_DECLINE_MESSAGE, /apply to join our team/);
+    assert.doesNotMatch(APPLICATION_DECLINE_MESSAGE, /development team/);
     assert.match(APPLICATION_DECLINE_MESSAGE, /ForestlyGames' Hiring Team$/);
   });
 });
