@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   BUDGET_COMMAND_NAMES,
   formatCommitmentListItem,
+  formatDiscordProjectLabel,
   paginateDiscordProjects,
   sortDiscordProjects,
   summarizePendingPayments,
@@ -19,6 +20,7 @@ function project(input: Partial<DiscordBudgetProject> & Pick<DiscordBudgetProjec
     name: input.name,
     status: input.status,
     createdAt: input.createdAt,
+    isOverhead: input.isOverhead ?? false,
     studioSlug: input.studioSlug ?? "gmg",
     studioName: input.studioName ?? "Get Mad Games",
     targetDeadline: input.targetDeadline ?? null,
@@ -104,6 +106,15 @@ describe("budget project pagination", () => {
     assert.equal(last.hasPrev, true);
     assert.equal(last.hasNext, false);
     assert.deepEqual(last.items, rows.slice(6, 7));
+  });
+});
+
+describe("budget project labels", () => {
+  it("marks overhead projects so they are visible in Discord project pickers", () => {
+    assert.equal(
+      formatDiscordProjectLabel(project({ id: "overhead", name: "Studio Overhead", status: "Active", createdAt: "2026-07-05T10:00:00.000Z", isOverhead: true })),
+      "Studio Overhead (Overhead)",
+    );
   });
 });
 
