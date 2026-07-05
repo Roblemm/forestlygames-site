@@ -47,6 +47,9 @@ export {
   getStudioOverviews,
   getStudioDetail,
   getLedgerAccountUtilization,
+  getDiscordBudgetProjects,
+  getDiscordProjectPanel,
+  getPendingPaymentsForDiscord,
   type WizardProjectRow,
   type OpenCommitmentRow,
   type StudioOverview,
@@ -54,4 +57,8 @@ export {
   type FundingSourceTotal,
   type LedgerAccountUtilization,
   type StudioDetail,
+  type DiscordBudgetProjectRow,
+  type DiscordProjectCommitmentRow,
+  type DiscordProjectPanel,
+  type DiscordPendingPaymentRow,
 } from "@/lib/budget/queries/discord-studio";
