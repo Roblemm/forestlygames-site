@@ -16,6 +16,94 @@ export const guildCommands = [
     default_member_permissions: "0",
   },
   {
+    name: "commitments",
+    description: "List commitments and their status in a Discord-friendly view",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
+      {
+        name: "status",
+        description: "Filter by commitment status",
+        type: 3,
+        required: false,
+        choices: [
+          { name: "Approved", value: "APPROVED" },
+          { name: "Planned", value: "PLANNED" },
+          { name: "Paid", value: "PAID" },
+          { name: "Cancelled", value: "CANCELLED" },
+          { name: "Needs review", value: "NEEDS_REVIEW" },
+        ],
+      },
+      { name: "search", description: "Search project, person, or code", type: 3, required: false },
+    ],
+  },
+  {
+    name: "commitment",
+    description: "Open one commitment panel by code, or pick from a list",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
+      { name: "code", description: "Commitment code like C034", type: 3, required: false },
+      { name: "search", description: "Search project, person, or code", type: 3, required: false },
+    ],
+  },
+  {
+    name: "status",
+    description: "Quickly change a commitment status or review flag",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
+      { name: "code", description: "Commitment code like C034", type: 3, required: false },
+      {
+        name: "set",
+        description: "Status or review state to apply",
+        type: 3,
+        required: false,
+        choices: [
+          { name: "Approved", value: "APPROVED" },
+          { name: "Planned", value: "PLANNED" },
+          { name: "Cancelled", value: "CANCELLED" },
+          { name: "Needs review", value: "NEEDS_REVIEW" },
+          { name: "Review done", value: "REVIEW_DONE" },
+        ],
+      },
+    ],
+  },
+  {
+    name: "pending",
+    description: "List pending payments or mark a commitment payment as pending",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
+      { name: "code", description: "Commitment code like C034", type: 3, required: false },
+      { name: "amount", description: "Amount USD, defaults to remaining balance", type: 3, required: false },
+      { name: "method", description: "Payment method/account", type: 3, required: false },
+    ],
+  },
+  {
+    name: "paid",
+    description: "Record a commitment payment quickly",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
+      { name: "code", description: "Commitment code like C034", type: 3, required: true },
+      { name: "amount", description: "Amount USD, defaults to remaining balance", type: 3, required: false },
+      { name: "method", description: "Payment method/account", type: 3, required: false },
+      { name: "reference", description: "Payment reference", type: 3, required: false },
+    ],
+  },
+  {
+    name: "project",
+    description: "Create a new project quickly",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
+      { name: "name", description: "Project name", type: 3, required: true },
+      { name: "studio", description: "Studio slug, defaults to gmg", type: 3, required: false },
+      { name: "budget", description: "Project budget USD", type: 3, required: false },
+    ],
+  },
+  {
     name: "view",
     description: "Open a project budget panel with commitment add and edit actions",
     type: 1,
@@ -24,12 +112,6 @@ export const guildCommands = [
   {
     name: "budget",
     description: "Browse project budgets in the same order as the admin Games page",
-    type: 1,
-    default_member_permissions: "0",
-  },
-  {
-    name: "pending",
-    description: "List requested payments that are still pending",
     type: 1,
     default_member_permissions: "0",
   },
