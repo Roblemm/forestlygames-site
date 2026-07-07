@@ -13,6 +13,7 @@ import {
   planApplicationThreadUpdateFromCurrentName,
   planApplicationThreadUpdate,
   renameThread,
+  removeUserFromApplicationThreads,
   resolveApplicationRole,
   resolveApplicantDisplayName,
   sendThreadMessage,
@@ -280,9 +281,26 @@ async function handleApplicationCommand(interaction: DiscordInteraction): Promis
     );
   }
 
+  if (command.name === "remove_from_threads") {
+    const selectedUserId = String(command.options.user ?? "").trim();
+    if (!selectedUserId) {
+      return plainResponse("Choose a user to remove from the application threads.");
+    }
+
+    const includeArchived = command.options.include_archived == null ? true : optionBoolean(command.options.include_archived);
+    const result = await removeUserFromApplicationThreads(env.threadsChannelId, selectedUserId, {
+      token: env.token,
+      guildId: env.guildId,
+      includeArchived,
+    });
+    return plainResponse(
+      `Removed <@${selectedUserId}> from application threads in <#${env.threadsChannelId}>.\nScope: ${includeArchived ? "active and archived" : "active only"}\nScanned: ${result.scanned}\nRemoved: ${result.removed}\nFailed: ${result.failed}`,
+    );
+  }
+
   if (!["rename", "rn", "accept", "decline", "queue", "rate", "tier", "review"].includes(command.name)) {
     return plainResponse(
-      "Unknown application command. Use `/rename`, `/rn`, `/accept`, `/decline`, `/queue`, `/rate`, `/tier`, `/review`, `/panel`, `/join_threads`, or `/add_to_open_threads`.",
+      "Unknown application command. Use `/rename`, `/rn`, `/accept`, `/decline`, `/queue`, `/rate`, `/tier`, `/review`, `/panel`, `/join_threads`, `/add_to_open_threads`, or `/remove_from_threads`.",
     );
   }
 
@@ -426,9 +444,21 @@ export async function POST(request: Request) {
 
   if (
     interaction.type !== 2 ||
-    !["application", "rename", "rn", "accept", "decline", "queue", "rate", "tier", "review", "panel", "join_threads", "add_to_open_threads"].includes(
-      interaction.data?.name ?? "",
-    )
+    ![
+      "application",
+      "rename",
+      "rn",
+      "accept",
+      "decline",
+      "queue",
+      "rate",
+      "tier",
+      "review",
+      "panel",
+      "join_threads",
+      "add_to_open_threads",
+      "remove_from_threads",
+    ].includes(interaction.data?.name ?? "")
   ) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,

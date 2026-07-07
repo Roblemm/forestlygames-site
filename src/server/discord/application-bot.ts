@@ -108,6 +108,11 @@ type AddUserToOpenThreadsOptions = RequestOptions & {
   onProgress?: (progress: { scanned: number; attempted: number; added: number; failed: number }) => void;
 };
 
+type RemoveUserFromThreadsOptions = RequestOptions & {
+  includeArchived?: boolean;
+  onProgress?: (progress: { scanned: number; attempted: number; removed: number; failed: number }) => void;
+};
+
 export const applicationCommands: ApplicationCommand[] = [
   {
     name: "rename",
@@ -245,6 +250,25 @@ export const applicationCommands: ApplicationCommand[] = [
         description: "User to add to every open application thread",
         type: 6,
         required: true,
+      },
+    ],
+  },
+  {
+    name: "remove_from_threads",
+    description: "Remove a user from application threads",
+    type: 1,
+    options: [
+      {
+        name: "user",
+        description: "User to remove from application threads",
+        type: 6,
+        required: true,
+      },
+      {
+        name: "include_archived",
+        description: "Also attempt archived threads. Defaults to true.",
+        type: 5,
+        required: false,
       },
     ],
   },
@@ -625,6 +649,15 @@ export async function addUserToThread(threadId: string, userId: string, options:
   }
 }
 
+export async function removeUserFromThread(threadId: string, userId: string, options: RequestOptions): Promise<boolean> {
+  try {
+    await discordFetch(`/channels/${threadId}/thread-members/${userId}`, { method: "DELETE" }, options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function addUserToOpenApplicationThreads(
   channelId: string,
   userId: string,
@@ -647,6 +680,36 @@ export async function addUserToOpenApplicationThreads(
   }
 
   return { scanned: threads.length, added, failed };
+}
+
+export async function removeUserFromApplicationThreads(
+  channelId: string,
+  userId: string,
+  options: RemoveUserFromThreadsOptions,
+): Promise<{
+  scanned: number;
+  removed: number;
+  failed: number;
+}> {
+  const includeArchived = options.includeArchived ?? true;
+  const [active, archivedPublic, archivedPrivate] = await Promise.all([
+    fetchActiveThreads(channelId, options),
+    includeArchived ? fetchArchivedThreads(channelId, `/channels/${channelId}/threads/archived/public`, options) : [],
+    includeArchived ? fetchArchivedThreads(channelId, `/channels/${channelId}/threads/archived/private`, options) : [],
+  ]);
+  const threads = dedupeThreads([...active, ...archivedPublic, ...archivedPrivate]);
+  let removed = 0;
+  let failed = 0;
+
+  for (let i = 0; i < threads.length; i += 1) {
+    const thread = threads[i];
+    const ok = await removeUserFromThread(thread.id, userId, options);
+    if (ok) removed += 1;
+    else failed += 1;
+    options.onProgress?.({ scanned: threads.length, attempted: i + 1, removed, failed });
+  }
+
+  return { scanned: threads.length, removed, failed };
 }
 
 export async function joinApplicationThreads(channelId: string, options: JoinApplicationThreadsOptions): Promise<{

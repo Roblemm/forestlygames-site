@@ -16,6 +16,7 @@ import {
   planApplicationThreadUpdateFromCurrentName,
   planApplicationThreadUpdate,
   parseReviewFromThreadName,
+  removeUserFromApplicationThreads,
   resolveApplicationRole,
   resolveApplicantDisplayName,
   slugApplicantName,
@@ -261,7 +262,20 @@ describe("application bot command definitions", () => {
     const commandNames = new Set(applicationCommands.map((entry) => entry.name));
     assert.deepEqual(
       commandNames,
-      new Set(["rename", "rn", "accept", "decline", "queue", "rate", "tier", "review", "panel", "join_threads", "add_to_open_threads"]),
+      new Set([
+        "rename",
+        "rn",
+        "accept",
+        "decline",
+        "queue",
+        "rate",
+        "tier",
+        "review",
+        "panel",
+        "join_threads",
+        "add_to_open_threads",
+        "remove_from_threads",
+      ]),
     );
     assert.ok(applicationCommands.every((entry) => entry.type === 1));
     assert.ok(applicationCommands.every((entry) => entry.default_member_permissions == null));
@@ -296,6 +310,17 @@ describe("application bot command definitions", () => {
 
     assert.equal(user?.type, 6);
     assert.equal(user?.required, true);
+  });
+
+  it("registers remove-from-threads with a required user and optional archived toggle", () => {
+    const removeFromThreads = applicationCommands.find((entry) => entry.name === "remove_from_threads");
+    const user = removeFromThreads?.options?.find((option) => option.name === "user");
+    const includeArchived = removeFromThreads?.options?.find((option) => option.name === "include_archived");
+
+    assert.equal(user?.type, 6);
+    assert.equal(user?.required, true);
+    assert.equal(includeArchived?.type, 5);
+    assert.equal(includeArchived?.required, false);
   });
 
   it("allows the configured reviewer roles", () => {
@@ -558,5 +583,76 @@ describe("application thread joining", () => {
     assert.ok(calls.some((call) => call.url.endsWith("/channels/active-2/thread-members/user-1")));
     assert.ok(!calls.some((call) => call.url.endsWith("/channels/active-other/thread-members/user-1")));
     assert.ok(!calls.some((call) => call.url.includes("/archived/")));
+  });
+
+  it("removes a selected user from active and archived application threads by default", async () => {
+    const calls: Array<{ method: string; url: string }> = [];
+    const fetcher = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const fullUrl = String(url);
+      calls.push({ method: init?.method ?? "GET", url: fullUrl });
+
+      if (fullUrl.endsWith("/guilds/guild-1/threads/active")) {
+        return Response.json({
+          threads: [
+            { id: "active-1", parent_id: "applications-channel", type: 12, thread_metadata: { archived: false } },
+            { id: "active-other", parent_id: "other-channel", type: 12, thread_metadata: { archived: false } },
+          ],
+        });
+      }
+
+      if (fullUrl.endsWith("/channels/applications-channel/threads/archived/public?limit=100")) {
+        return Response.json({
+          threads: [
+            {
+              id: "archived-public-1",
+              parent_id: "applications-channel",
+              type: 12,
+              thread_metadata: { archived: true, archive_timestamp: "2026-06-27T10:00:00.000000+00:00" },
+            },
+          ],
+          has_more: false,
+        });
+      }
+
+      if (fullUrl.endsWith("/channels/applications-channel/threads/archived/private?limit=100")) {
+        return Response.json({
+          threads: [
+            {
+              id: "archived-private-1",
+              parent_id: "applications-channel",
+              type: 12,
+              thread_metadata: { archived: true, archive_timestamp: "2026-06-26T10:00:00.000000+00:00" },
+            },
+          ],
+          has_more: false,
+        });
+      }
+
+      if (
+        fullUrl.endsWith("/channels/active-1/thread-members/user-1") ||
+        fullUrl.endsWith("/channels/archived-public-1/thread-members/user-1") ||
+        fullUrl.endsWith("/channels/archived-private-1/thread-members/user-1")
+      ) {
+        assert.equal(init?.method, "DELETE");
+        return new Response(null, { status: 204 });
+      }
+
+      return Response.json({ message: "unexpected test url" }, { status: 500 });
+    };
+
+    const result = await removeUserFromApplicationThreads("applications-channel", "user-1", {
+      token: "test-token",
+      guildId: "guild-1",
+      fetcher,
+    });
+
+    assert.deepEqual(result, { scanned: 3, removed: 3, failed: 0 });
+    assert.ok(calls.some((call) => call.url.endsWith("/guilds/guild-1/threads/active")));
+    assert.ok(calls.some((call) => call.url.includes("/threads/archived/public")));
+    assert.ok(calls.some((call) => call.url.includes("/threads/archived/private")));
+    assert.ok(calls.some((call) => call.method === "DELETE" && call.url.endsWith("/channels/active-1/thread-members/user-1")));
+    assert.ok(calls.some((call) => call.method === "DELETE" && call.url.endsWith("/channels/archived-public-1/thread-members/user-1")));
+    assert.ok(calls.some((call) => call.method === "DELETE" && call.url.endsWith("/channels/archived-private-1/thread-members/user-1")));
+    assert.ok(!calls.some((call) => call.url.endsWith("/channels/active-other/thread-members/user-1")));
   });
 });
