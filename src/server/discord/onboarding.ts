@@ -361,38 +361,23 @@ export async function handleOnboardCommand(i: RawInteraction): Promise<Payload> 
     channelAccessDone: false,
   });
 
-  const messageId = await postChannelMessage(ONBOARDING_CONFIG.managerLogChannelId, {
-    embeds: panel.embeds,
-    components: panel.components,
-  });
-
-  if (messageId) {
-    await db
-      .update(projectOnboardings)
-      .set({ panelChannelId: ONBOARDING_CONFIG.managerLogChannelId, panelMessageId: messageId, updatedAt: new Date() })
-      .where(eq(projectOnboardings.id, record.id));
-  }
-
   await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
     title: "🚀  Onboarding started",
     description: `<@${managerId}> started onboarding <@${person.id}> for **${project.project.name}**${role ? ` as **${role}**` : ""}.`,
     color: COLOR.azure,
   }));
 
-  return ephemeral({
-    title: "Onboarding started",
-    description: [
-      `Tracking **${person.label}** for **${project.project.name}**.`,
-      "",
-      "**Next step — Agreement**",
-      `Go to <#${ONBOARDING_CONFIG.termsChannelId}>, press **Create Agreement**, then run \`/begin-agreement\` inside the new thread.`,
-      messageId ? `\nLive panel: <#${ONBOARDING_CONFIG.managerLogChannelId}>` : "",
-    ].join("\n"),
-    color: COLOR.green,
-  });
+  return onboardingStartPayload(panel);
 }
 
-function onboardingPanelPayload(opts: {
+export function onboardingStartPayload(panel: Payload): Payload {
+  return {
+    ...panel,
+    flags: EPHEMERAL,
+  };
+}
+
+export function onboardingPanelPayload(opts: {
   onboardingId: string;
   personId: string;
   personLabel: string;
