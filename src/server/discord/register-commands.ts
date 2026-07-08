@@ -130,7 +130,6 @@ export const guildCommands = [
     name: "onboard",
     description: "Start onboarding a new hire for a project you manage",
     type: 1,
-    default_member_permissions: "0",
     options: [
       { name: "person", description: "The hire to onboard", type: 6, required: true },
       { name: "project_id", description: "Project UUID from the admin database", type: 3, required: true },
@@ -141,7 +140,6 @@ export const guildCommands = [
     name: "begin-agreement",
     description: "Run inside a freshly created agreement thread to start terms for a hire",
     type: 1,
-    default_member_permissions: "0",
     options: [
       { name: "person", description: "The hire this agreement is for", type: 6, required: true },
     ],
@@ -150,7 +148,6 @@ export const guildCommands = [
     name: "add-here",
     description: "Add a member to the project thread this command is run in",
     type: 1,
-    default_member_permissions: "0",
     options: [
       { name: "person", description: "The member to add to this thread", type: 6, required: true },
     ],
@@ -159,7 +156,6 @@ export const guildCommands = [
     name: "remove-here",
     description: "Remove a member from the project thread this command is run in",
     type: 1,
-    default_member_permissions: "0",
     options: [
       { name: "person", description: "The member to remove from this thread", type: 6, required: true },
     ],

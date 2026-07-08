@@ -58,6 +58,17 @@ describe("budget command names", () => {
     assert.equal(serialized.includes("commitment code"), false);
     assert.equal(serialized.includes("c034"), false);
   });
+
+  it("leaves onboarding commands visible by default and relies on handler auth", () => {
+    const onboardingCommands = guildCommands.filter((command) =>
+      ["onboard", "begin-agreement", "add-here", "remove-here"].includes(command.name),
+    );
+
+    assert.equal(onboardingCommands.length, 4);
+    for (const command of onboardingCommands) {
+      assert.equal("default_member_permissions" in command, false);
+    }
+  });
 });
 
 describe("budget project sorting", () => {
