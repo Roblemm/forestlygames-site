@@ -66,6 +66,10 @@ export const ONBOARDING_COMMAND_NAMES = new Set([
   "remove-here",
 ]);
 
+export function isOnboardingCommandName(name: string): boolean {
+  return ONBOARDING_COMMAND_NAMES.has(name as (typeof ONBOARDING_COMMAND_NAMES extends Set<infer T> ? T : never));
+}
+
 type OnboardingProjectChoice = {
   id: string;
   name: string;

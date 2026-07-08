@@ -74,11 +74,11 @@ import {
 } from "@/server/discord/budget-commands";
 import { sendPublicBotMessage } from "@/server/discord/public-bot-log";
 import {
-  ONBOARDING_COMMAND_NAMES,
   authorizeOnboardingComponent,
   buildAgreementTermsModal,
   handleAgreementTermsSubmit,
   handleOnboardingCommand,
+  isOnboardingCommandName,
   runOnboardingComponent,
   type RawInteraction,
 } from "@/server/discord/onboarding";
@@ -2968,6 +2968,10 @@ function buildAutosyncEmbed(ctx: ViewCtx, matches: AutosyncMatch[], index: numbe
 async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
   const name = interaction.data?.name ?? "";
 
+  if (isOnboardingCommandName(name)) {
+    return handleOnboardingCommand(name, interaction as unknown as RawInteraction) as unknown as DiscordPayload;
+  }
+
   if (name === "ops") return handleOpsCommand(interaction, ctx);
   if (name === "view" || name === "fg_admin") return await projectsPickerView(0, ctx);
   if (name === "budget") return await budgetListView(0, ctx);
@@ -4170,7 +4174,7 @@ export async function POST(request: Request) {
   // admin gate here and are checked inside the onboarding handlers.
   const rawCustomId = interaction.data?.custom_id ?? "";
   const isOnboardingInteraction =
-    (interaction.type === 2 && ONBOARDING_COMMAND_NAMES.has(interaction.data?.name ?? "")) ||
+    (interaction.type === 2 && isOnboardingCommandName(interaction.data?.name ?? "")) ||
     ((interaction.type === 3 || interaction.type === 5) && rawCustomId.startsWith("onb:"));
 
   if (!uid || (!isDiscordAdminUser(uid) && !isOnboardingInteraction)) {
@@ -4441,7 +4445,7 @@ export async function POST(request: Request) {
   }
 
   const commandName = interaction.data?.name ?? "";
-  if (ONBOARDING_COMMAND_NAMES.has(commandName)) {
+  if (isOnboardingCommandName(commandName)) {
     const rawInteraction = interaction as unknown as RawInteraction;
     after(async () => {
       const payload = await safeRender(
