@@ -69,6 +69,14 @@ describe("budget command names", () => {
       assert.equal("default_member_permissions" in command, false);
     }
   });
+
+  it("never asks onboarding users for an internal project id", () => {
+    const onboard = guildCommands.find((command) => command.name === "onboard");
+
+    assert.ok(onboard);
+    const optionNames = (onboard.options ?? []).map((option) => option.name);
+    assert.equal(optionNames.includes("project_id"), false);
+  });
 });
 
 describe("budget project sorting", () => {

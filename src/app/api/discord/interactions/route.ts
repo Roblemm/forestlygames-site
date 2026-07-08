@@ -4210,7 +4210,7 @@ export async function POST(request: Request) {
       }
       after(async () => {
         const payload = await safeRender(
-          () => runOnboardingComponent(raw),
+          () => runOnboardingComponent(raw, rawInteraction),
           () => ({ embeds: [makeEmbed(ctx, { title: "Onboarding error", description: "Something went wrong updating that agreement.", color: COLOR_DANGER })] }),
         );
         await sendFollowup(applicationId, token, payload as DiscordPayload);
