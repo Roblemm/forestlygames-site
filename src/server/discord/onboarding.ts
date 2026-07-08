@@ -1,0 +1,1044 @@
+/**
+ * Post-join onboarding system.
+ *
+ * Everything here runs off the HTTP interactions endpoint using the bot token
+ * for REST side effects (posting/editing messages, adding thread members,
+ * granting roles). It intentionally does NOT depend on the long-running Gateway
+ * worker being online — a manager can drive a full onboarding while the worker
+ * is off.
+ *
+ * Flow (the "after the person joins" chunk):
+ *   1. Manager runs /onboard @person project_id role
+ *        -> creates a projectOnboardings record
+ *        -> posts a live status panel in Manager Logs
+ *   2. Manager presses "Create Agreement" (handled by the separate agreement
+ *      bot), then runs /begin-agreement @person INSIDE that thread
+ *        -> bot adds the hire to the thread
+ *        -> manager picks an existing open budget line or a new one
+ *        -> manager fills terms (role, amount, due date, notes) in a modal
+ *        -> bot posts a three-way sign-off message (hire / manager / owner)
+ *   3. All three sign off
+ *        -> commitment is created (fills the open role if chosen)
+ *        -> hire is granted GMG Access + Active Developer roles
+ *        -> onboarding panel advances, rules are posted, logs are written
+ *   4. Manager runs /add-here @person in any project thread (category-checked)
+ *      to grant thread access; /remove-here reverses it.
+ */
+
+import { and, desc, eq, isNull } from "drizzle-orm";
+
+import { getDb } from "../../db";
+import {
+  agreementThreads,
+  commitments,
+  developerProjectMemberships,
+  discordUsers,
+  openRoles,
+  projectOnboardings,
+} from "../../db/schema";
+import { getProjectById, nextCommitmentPublicCode } from "@/lib/budget/queries";
+
+/* ------------------------------------------------------------------ config */
+
+const DISCORD_API = "https://discord.com/api/v10";
+
+function envId(name: string, fallback: string): string {
+  const v = process.env[name]?.trim();
+  return v && /^\d{10,32}$/.test(v) ? v : fallback;
+}
+
+export const ONBOARDING_CONFIG = {
+  ownerRoleId: envId("ONBOARDING_OWNER_ROLE_ID", "1491942285393399868"),
+  managerRoleId: envId("ONBOARDING_MANAGER_ROLE_ID", "1300564989635203132"),
+  activeDeveloperRoleId: envId("ONBOARDING_ACTIVE_DEV_ROLE_ID", "850544252483534899"),
+  gmgAccessRoleId: envId("ONBOARDING_GMG_ACCESS_ROLE_ID", "1477750579563462718"),
+  termsChannelId: envId("ONBOARDING_TERMS_CHANNEL_ID", "1469700905669492887"),
+  ownerLogChannelId: envId("ONBOARDING_OWNER_LOG_CHANNEL_ID", "1306597648144531506"),
+  managerLogChannelId: envId("ONBOARDING_MANAGER_LOG_CHANNEL_ID", "1524537888682016829"),
+  gmgCategoryId: envId("ONBOARDING_GMG_CATEGORY_ID", "1481462319119601836"),
+};
+
+export const ONBOARDING_COMMAND_NAMES = new Set([
+  "onboard",
+  "begin-agreement",
+  "add-here",
+  "remove-here",
+]);
+
+const COLOR = {
+  forest: 0x5fca94,
+  gold: 0xd4a254,
+  azure: 0x6a7cff,
+  danger: 0xd95f5f,
+  green: 0x38a872,
+  slate: 0x4b5563,
+};
+
+const EPHEMERAL = 64;
+const FOOTER = "ForestlyGames onboarding";
+
+/* -------------------------------------------------------------- interaction */
+
+export type RawInteraction = {
+  type: number;
+  id: string;
+  token: string;
+  guild_id?: string;
+  channel_id?: string;
+  member?: {
+    user?: { id: string; username?: string; global_name?: string | null };
+    roles?: string[];
+    nick?: string | null;
+  };
+  user?: { id: string; username?: string; global_name?: string | null };
+  message?: { id?: string };
+  data?: {
+    name?: string;
+    custom_id?: string;
+    values?: string[];
+    options?: Array<{ name: string; type: number; value?: string | number }>;
+    resolved?: {
+      users?: Record<string, { id: string; username?: string; global_name?: string | null }>;
+      members?: Record<string, { nick?: string | null }>;
+    };
+    components?: Array<{ components?: Array<{ custom_id?: string; value?: string }> }>;
+  };
+};
+
+/* --------------------------------------------------------------- rest layer */
+
+function botToken(): string | null {
+  const v = process.env.DISCORD_BOT_TOKEN?.trim();
+  return v ? v : null;
+}
+
+function guildId(): string {
+  return process.env.DISCORD_GUILD_ID?.trim() ?? "";
+}
+
+async function discordFetch(path: string, init: RequestInit): Promise<Response | null> {
+  const token = botToken();
+  if (!token) {
+    console.warn("[onboarding] DISCORD_BOT_TOKEN missing; REST call suppressed", path);
+    return null;
+  }
+  try {
+    const res = await fetch(`${DISCORD_API}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bot ${token}`,
+        ...(init.headers ?? {}),
+      },
+    });
+    if (!res.ok && res.status !== 204) {
+      console.error("[onboarding rest]", init.method, path, res.status, await res.text().catch(() => ""));
+    }
+    return res;
+  } catch (e) {
+    console.error("[onboarding rest]", init.method, path, e);
+    return null;
+  }
+}
+
+async function postChannelMessage(
+  channelId: string,
+  body: Record<string, unknown>,
+): Promise<string | null> {
+  const res = await discordFetch(`/channels/${channelId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...body }),
+  });
+  if (!res || !res.ok) return null;
+  const json = (await res.json().catch(() => null)) as { id?: string } | null;
+  return json?.id ?? null;
+}
+
+async function editChannelMessage(
+  channelId: string,
+  messageId: string,
+  body: Record<string, unknown>,
+): Promise<boolean> {
+  const res = await discordFetch(`/channels/${channelId}/messages/${messageId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...body }),
+  });
+  return !!res && res.ok;
+}
+
+async function addThreadMember(threadId: string, userId: string): Promise<boolean> {
+  const res = await discordFetch(`/channels/${threadId}/thread-members/${userId}`, { method: "PUT" });
+  return !!res && (res.ok || res.status === 204);
+}
+
+async function removeThreadMember(threadId: string, userId: string): Promise<boolean> {
+  const res = await discordFetch(`/channels/${threadId}/thread-members/${userId}`, { method: "DELETE" });
+  return !!res && (res.ok || res.status === 204);
+}
+
+async function grantRole(userId: string, roleId: string): Promise<boolean> {
+  const g = guildId();
+  if (!g) return false;
+  const res = await discordFetch(`/guilds/${g}/members/${userId}/roles/${roleId}`, { method: "PUT" });
+  return !!res && (res.ok || res.status === 204);
+}
+
+async function getChannel(channelId: string): Promise<{ id: string; parent_id?: string | null; type?: number } | null> {
+  const res = await discordFetch(`/channels/${channelId}`, { method: "GET" });
+  if (!res || !res.ok) return null;
+  return (await res.json().catch(() => null)) as { id: string; parent_id?: string | null } | null;
+}
+
+/* --------------------------------------------------------------- ui helpers */
+
+type Embed = {
+  title?: string;
+  description?: string;
+  color?: number;
+  fields?: Array<{ name: string; value: string; inline?: boolean }>;
+  footer?: { text: string };
+  timestamp?: string;
+};
+
+type Payload = {
+  content?: string;
+  embeds?: Embed[];
+  components?: unknown[];
+  flags?: number;
+};
+
+function embed(input: Embed): Embed {
+  return {
+    color: COLOR.forest,
+    timestamp: new Date().toISOString(),
+    footer: { text: FOOTER },
+    ...input,
+  };
+}
+
+function ephemeral(input: Embed): Payload {
+  return { flags: EPHEMERAL, embeds: [embed(input)] };
+}
+
+function button(opts: { id?: string; label: string; style?: number; emoji?: string; disabled?: boolean; url?: string }) {
+  return {
+    type: 2,
+    style: opts.url ? 5 : opts.style ?? 2,
+    label: opts.label,
+    ...(opts.url ? { url: opts.url } : { custom_id: opts.id }),
+    ...(opts.emoji ? { emoji: { name: opts.emoji } } : {}),
+    ...(opts.disabled ? { disabled: true } : {}),
+  };
+}
+
+function actionRow(...components: unknown[]) {
+  return { type: 1, components };
+}
+
+/* ---------------------------------------------------------------- auth util */
+
+function callerId(i: RawInteraction): string {
+  return i.member?.user?.id ?? i.user?.id ?? "";
+}
+
+function callerRoles(i: RawInteraction): string[] {
+  return i.member?.roles ?? [];
+}
+
+function hasRole(i: RawInteraction, roleId: string): boolean {
+  return callerRoles(i).includes(roleId);
+}
+
+export function isOwner(i: RawInteraction): boolean {
+  return hasRole(i, ONBOARDING_CONFIG.ownerRoleId);
+}
+
+export function isManagerOrOwner(i: RawInteraction): boolean {
+  return hasRole(i, ONBOARDING_CONFIG.managerRoleId) || hasRole(i, ONBOARDING_CONFIG.ownerRoleId);
+}
+
+/* ------------------------------------------------------------- option utils */
+
+function optionMap(i: RawInteraction): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const o of i.data?.options ?? []) {
+    if (o.value != null) out[o.name] = String(o.value);
+  }
+  return out;
+}
+
+function userOption(i: RawInteraction, name: string): { id: string; label: string } | null {
+  const id = optionMap(i)[name];
+  if (!id) return null;
+  const member = i.data?.resolved?.members?.[id];
+  const user = i.data?.resolved?.users?.[id];
+  const label = member?.nick || user?.global_name || user?.username || `user ${id}`;
+  return { id, label };
+}
+
+function modalValue(i: RawInteraction, id: string): string {
+  for (const row of i.data?.components ?? []) {
+    for (const c of row.components ?? []) {
+      if (c.custom_id === id) return (c.value ?? "").trim();
+    }
+  }
+  return "";
+}
+
+function parseUsd(value: string): number | null {
+  const n = Number.parseFloat(value.replace(/[$,\s]/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function parseDate(value: string): string | null {
+  const v = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : v;
+}
+
+function fmtUsd(amount: number): string {
+  return `$${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+async function upsertHire(id: string, label: string): Promise<void> {
+  const db = getDb();
+  await db
+    .insert(discordUsers)
+    .values({ id, username: label, displayName: label, developerState: "unknown", lastSeenAt: new Date(), updatedAt: new Date() })
+    .onConflictDoNothing();
+}
+
+/* ------------------------------------------------------------------- /onboard */
+
+export async function handleOnboardCommand(i: RawInteraction): Promise<Payload> {
+  if (!isManagerOrOwner(i)) {
+    return ephemeral({
+      title: "Not a manager",
+      description: "Only project managers or owners can start onboarding.",
+      color: COLOR.gold,
+    });
+  }
+
+  const person = userOption(i, "person");
+  const projectId = optionMap(i)["project_id"]?.trim() ?? "";
+  const role = optionMap(i)["role"]?.trim() || null;
+  if (!person || !projectId) {
+    return ephemeral({ title: "Missing details", description: "Pick a person and a project id.", color: COLOR.gold });
+  }
+
+  const project = await getProjectById(projectId);
+  if (!project) {
+    return ephemeral({
+      title: "Unknown project",
+      description: "That project id was not found. Copy the UUID from the admin games page.",
+      color: COLOR.gold,
+    });
+  }
+
+  await upsertHire(person.id, person.label);
+  const db = getDb();
+  const managerId = callerId(i);
+
+  const [record] = await db
+    .insert(projectOnboardings)
+    .values({
+      discordUserId: person.id,
+      projectId,
+      managerId,
+      role,
+      status: "in_progress",
+    })
+    .returning({ id: projectOnboardings.id });
+
+  const panel = onboardingPanelPayload({
+    onboardingId: record.id,
+    personId: person.id,
+    personLabel: person.label,
+    projectName: project.project.name,
+    role,
+    agreementDone: false,
+    channelAccessDone: false,
+  });
+
+  const messageId = await postChannelMessage(ONBOARDING_CONFIG.managerLogChannelId, {
+    embeds: panel.embeds,
+    components: panel.components,
+  });
+
+  if (messageId) {
+    await db
+      .update(projectOnboardings)
+      .set({ panelChannelId: ONBOARDING_CONFIG.managerLogChannelId, panelMessageId: messageId, updatedAt: new Date() })
+      .where(eq(projectOnboardings.id, record.id));
+  }
+
+  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
+    title: "🚀  Onboarding started",
+    description: `<@${managerId}> started onboarding <@${person.id}> for **${project.project.name}**${role ? ` as **${role}**` : ""}.`,
+    color: COLOR.azure,
+  }));
+
+  return ephemeral({
+    title: "Onboarding started",
+    description: [
+      `Tracking **${person.label}** for **${project.project.name}**.`,
+      "",
+      "**Next step — Agreement**",
+      `Go to <#${ONBOARDING_CONFIG.termsChannelId}>, press **Create Agreement**, then run \`/begin-agreement\` inside the new thread.`,
+      messageId ? `\nLive panel: <#${ONBOARDING_CONFIG.managerLogChannelId}>` : "",
+    ].join("\n"),
+    color: COLOR.green,
+  });
+}
+
+function onboardingPanelPayload(opts: {
+  onboardingId: string;
+  personId: string;
+  personLabel: string;
+  projectName: string;
+  role: string | null;
+  agreementDone: boolean;
+  channelAccessDone: boolean;
+}): Payload {
+  const check = (done: boolean) => (done ? "✅" : "⬜");
+  const step1 = opts.agreementDone
+    ? "✅  **1. Agreement** — signed off by hire, manager and owner"
+    : `⏳  **1. Agreement** — go to <#${ONBOARDING_CONFIG.termsChannelId}>, press **Create Agreement**, then run \`/begin-agreement @${opts.personLabel}\` in the thread`;
+  const step2 = opts.channelAccessDone
+    ? "✅  **2. Channel access** — GMG Access + Active Developer granted"
+    : `${check(false)}  **2. Channel access** — unlocks automatically once the agreement is signed`;
+  const step3 = opts.channelAccessDone
+    ? `⏳  **3. Thread access** — run \`/add-here @${opts.personLabel}\` in each project thread they need`
+    : `${check(false)}  **3. Thread access** — locked until channel access is granted`;
+
+  return {
+    embeds: [
+      embed({
+        title: `Onboarding · ${opts.personLabel}`,
+        description: `**${opts.projectName}**${opts.role ? ` · ${opts.role}` : ""}\n​`,
+        color: opts.channelAccessDone ? COLOR.green : COLOR.azure,
+        fields: [
+          { name: "​", value: step1 },
+          { name: "​", value: step2 },
+          { name: "​", value: step3 },
+          { name: "​", value: "Roblox rank is still manual — remember to rank them in the group." },
+        ],
+      }),
+    ],
+    components: [
+      actionRow(
+        button({ id: `onb:refresh:${opts.onboardingId}`, label: "Refresh", style: 2, emoji: "🔄" }),
+      ),
+    ],
+  };
+}
+
+/* ----------------------------------------------------------- /begin-agreement */
+
+export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Payload> {
+  if (!isManagerOrOwner(i)) {
+    return ephemeral({ title: "Not a manager", description: "Only project managers or owners can start agreements.", color: COLOR.gold });
+  }
+
+  const person = userOption(i, "person");
+  const threadId = i.channel_id ?? "";
+  if (!person || !threadId) {
+    return ephemeral({ title: "Run this in the agreement thread", description: "Use `/begin-agreement @person` inside the thread you just created.", color: COLOR.gold });
+  }
+
+  // The thread must live under the Terms channel.
+  const thread = await getChannel(threadId);
+  if (thread && thread.parent_id && thread.parent_id !== ONBOARDING_CONFIG.termsChannelId) {
+    return ephemeral({
+      title: "Wrong channel",
+      description: `Run this inside a thread under <#${ONBOARDING_CONFIG.termsChannelId}>.`,
+      color: COLOR.gold,
+    });
+  }
+
+  const db = getDb();
+  const [onboarding] = await db
+    .select()
+    .from(projectOnboardings)
+    .where(and(eq(projectOnboardings.discordUserId, person.id), eq(projectOnboardings.status, "in_progress")))
+    .orderBy(desc(projectOnboardings.createdAt))
+    .limit(1);
+
+  if (!onboarding) {
+    return ephemeral({
+      title: "No onboarding found",
+      description: `Run \`/onboard @${person.label} project_id:…\` first.`,
+      color: COLOR.gold,
+    });
+  }
+
+  await upsertHire(person.id, person.label);
+  await addThreadMember(threadId, person.id);
+
+  // Upsert the agreement-thread row and link it to the onboarding.
+  await db
+    .insert(agreementThreads)
+    .values({
+      threadId,
+      guildId: guildId(),
+      discordUserId: person.id,
+      projectId: onboarding.projectId,
+      managerId: callerId(i),
+      status: "collecting",
+    })
+    .onConflictDoUpdate({
+      target: agreementThreads.threadId,
+      set: {
+        discordUserId: person.id,
+        projectId: onboarding.projectId,
+        managerId: callerId(i),
+        status: "collecting",
+        updatedAt: new Date(),
+      },
+    });
+
+  await db
+    .update(projectOnboardings)
+    .set({ agreementThreadId: threadId, updatedAt: new Date() })
+    .where(eq(projectOnboardings.id, onboarding.id));
+
+  // Offer existing open budget lines or a fresh one.
+  const roles = await db
+    .select()
+    .from(openRoles)
+    .where(and(eq(openRoles.projectId, onboarding.projectId), eq(openRoles.status, "Open"), isNull(openRoles.filledByCommitmentId)));
+
+  const options = [
+    ...roles.slice(0, 24).map((r) => ({
+      label: `${r.role} — reserved ${fmtUsd(Number(r.reservedUsd))}`.slice(0, 100),
+      value: r.id,
+      description: "Fill this pre-planned budget line",
+    })),
+    { label: "➕ New budget line", value: "new", description: "No open role — create a fresh commitment" },
+  ];
+
+  return {
+    flags: EPHEMERAL,
+    embeds: [
+      embed({
+        title: `Agreement · ${person.label}`,
+        description: `Added <@${person.id}> to this thread.\nPick the budget line this hire fills, then enter the terms.`,
+        color: COLOR.azure,
+      }),
+    ],
+    components: [
+      actionRow({
+        type: 3,
+        custom_id: `onb:agrline:${onboarding.id}`,
+        placeholder: "Choose a budget line…",
+        options,
+      }),
+    ],
+  };
+}
+
+/* ------------------------------------------------------- budget line -> modal */
+
+export function buildAgreementTermsModal(customId: string, i: RawInteraction) {
+  const onboardingId = customId.split(":")[2] ?? "";
+  const line = (i.data?.values ?? [])[0] ?? "new";
+  return {
+    custom_id: `onb:agrterms:${onboardingId}:${line}`,
+    title: "Agreement terms",
+    components: [
+      {
+        type: 1,
+        components: [
+          { type: 4, custom_id: "role", label: "Role", style: 1, required: true, max_length: 80, placeholder: "Scripter, Builder, UI Designer…" },
+        ],
+      },
+      {
+        type: 1,
+        components: [
+          { type: 4, custom_id: "amount", label: "Payment (USD)", style: 1, required: true, max_length: 24, placeholder: "400 or 1,250.00" },
+        ],
+      },
+      {
+        type: 1,
+        components: [
+          { type: 4, custom_id: "due_date", label: "Deadline (YYYY-MM-DD)", style: 1, required: true, min_length: 10, max_length: 10, placeholder: "2026-08-01" },
+        ],
+      },
+      {
+        type: 1,
+        components: [
+          { type: 4, custom_id: "notes", label: "Details / scope", style: 2, required: false, max_length: 500, placeholder: "Optional scope, milestones, or notes" },
+        ],
+      },
+    ],
+  };
+}
+
+export async function handleAgreementTermsSubmit(i: RawInteraction): Promise<Payload> {
+  const parts = (i.data?.custom_id ?? "").split(":");
+  const onboardingId = parts[2] ?? "";
+  const line = parts[3] ?? "new";
+  const threadId = i.channel_id ?? "";
+
+  const role = modalValue(i, "role");
+  const amount = parseUsd(modalValue(i, "amount"));
+  const dueDate = parseDate(modalValue(i, "due_date"));
+  const notes = modalValue(i, "notes") || null;
+
+  if (!role || !amount || !dueDate) {
+    return ephemeral({
+      title: "Check the terms",
+      description: "Role, a positive USD amount and a valid YYYY-MM-DD deadline are all required.",
+      color: COLOR.gold,
+    });
+  }
+
+  const db = getDb();
+  const [onboarding] = await db.select().from(projectOnboardings).where(eq(projectOnboardings.id, onboardingId)).limit(1);
+  if (!onboarding) {
+    return ephemeral({ title: "Onboarding missing", description: "That onboarding record no longer exists.", color: COLOR.danger });
+  }
+
+  const openRoleId = line !== "new" ? line : null;
+
+  await db
+    .update(agreementThreads)
+    .set({
+      managerId: callerId(i),
+      openRoleId,
+      proposedRole: role,
+      proposedAmountUsd: amount.toFixed(2),
+      proposedDueDate: dueDate,
+      notes: notes ?? undefined,
+      status: "awaiting_signoff",
+      hireAgreedAt: null,
+      managerAgreedAt: null,
+      ownerAgreedAt: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(agreementThreads.threadId, threadId));
+
+  await db
+    .update(projectOnboardings)
+    .set({ role, updatedAt: new Date() })
+    .where(eq(projectOnboardings.id, onboardingId));
+
+  const project = await getProjectById(onboarding.projectId);
+  const signoff = signoffPayload({
+    onboardingId,
+    personId: onboarding.discordUserId,
+    projectName: project?.project.name ?? "project",
+    role,
+    amount,
+    dueDate,
+    notes,
+    hireAgreed: false,
+    managerAgreed: false,
+    ownerAgreed: false,
+    finalized: false,
+  });
+
+  const messageId = await postChannelMessage(threadId, {
+    content: `<@${onboarding.discordUserId}>`,
+    embeds: signoff.embeds,
+    components: signoff.components,
+    allowed_mentions: { users: [onboarding.discordUserId] },
+  });
+
+  if (messageId) {
+    await db.update(agreementThreads).set({ signoffMessageId: messageId, updatedAt: new Date() }).where(eq(agreementThreads.threadId, threadId));
+  }
+
+  return ephemeral({
+    title: "Sign-off posted",
+    description: "Everyone can now review the terms above. The agreement finalizes once the hire, a manager and an owner have all signed.",
+    color: COLOR.green,
+  });
+}
+
+function signoffPayload(opts: {
+  onboardingId: string;
+  personId: string;
+  projectName: string;
+  role: string;
+  amount: number;
+  dueDate: string;
+  notes: string | null;
+  hireAgreed: boolean;
+  managerAgreed: boolean;
+  ownerAgreed: boolean;
+  finalized: boolean;
+}): Payload {
+  const mark = (ok: boolean) => (ok ? "✅" : "⬜");
+  const fields = [
+    { name: "Role", value: opts.role, inline: true },
+    { name: "Payment", value: fmtUsd(opts.amount), inline: true },
+    { name: "Deadline", value: opts.dueDate, inline: true },
+  ];
+  if (opts.notes) fields.push({ name: "Details", value: opts.notes.slice(0, 1024), inline: false });
+  fields.push({
+    name: "Sign-off",
+    value: [
+      `${mark(opts.hireAgreed)} Hire — <@${opts.personId}>`,
+      `${mark(opts.managerAgreed)} Manager`,
+      `${mark(opts.ownerAgreed)} Owner`,
+    ].join("\n"),
+    inline: false,
+  });
+
+  return {
+    embeds: [
+      embed({
+        title: opts.finalized ? "✅  Agreement finalized" : "🤝  Agreement — needs three sign-offs",
+        description: opts.finalized
+          ? `**${opts.projectName}** · all parties agreed. Access is being granted.`
+          : `**${opts.projectName}** · review the terms, then press your button below.`,
+        color: opts.finalized ? COLOR.green : COLOR.gold,
+        fields,
+      }),
+    ],
+    components: opts.finalized
+      ? []
+      : [
+          actionRow(
+            button({ id: `onb:sign:hire:${opts.onboardingId}`, label: "I agree (Hire)", style: opts.hireAgreed ? 3 : 1, emoji: "🙋", disabled: opts.hireAgreed }),
+            button({ id: `onb:sign:manager:${opts.onboardingId}`, label: "Approve (Manager)", style: opts.managerAgreed ? 3 : 2, emoji: "🧑‍💼", disabled: opts.managerAgreed }),
+            button({ id: `onb:sign:owner:${opts.onboardingId}`, label: "Approve (Owner)", style: opts.ownerAgreed ? 3 : 2, emoji: "👑", disabled: opts.ownerAgreed }),
+          ),
+        ],
+  };
+}
+
+/* ------------------------------------------------------------- sign-off flow */
+
+type SignoffContext = {
+  onboarding: typeof projectOnboardings.$inferSelect;
+  agreement: typeof agreementThreads.$inferSelect;
+};
+
+async function loadSignoffContext(onboardingId: string): Promise<SignoffContext | null> {
+  const db = getDb();
+  const [onboarding] = await db.select().from(projectOnboardings).where(eq(projectOnboardings.id, onboardingId)).limit(1);
+  if (!onboarding || !onboarding.agreementThreadId) return null;
+  const [agreement] = await db.select().from(agreementThreads).where(eq(agreementThreads.threadId, onboarding.agreementThreadId)).limit(1);
+  if (!agreement) return null;
+  return { onboarding, agreement };
+}
+
+/** Synchronous-ish auth for a sign-off / refresh button click. */
+export async function authorizeOnboardingComponent(
+  customId: string,
+  i: RawInteraction,
+): Promise<{ ok: true } | { ok: false; payload: Payload }> {
+  const parts = customId.split(":");
+  const kind = parts[1] ?? "";
+
+  if (kind === "refresh") {
+    if (!isManagerOrOwner(i)) {
+      return { ok: false, payload: ephemeral({ title: "Not allowed", description: "Only managers or owners can refresh onboarding panels.", color: COLOR.gold }) };
+    }
+    return { ok: true };
+  }
+
+  if (kind === "sign") {
+    const who = parts[2] ?? "";
+    const onboardingId = parts[3] ?? "";
+    const ctx = await loadSignoffContext(onboardingId);
+    if (!ctx) {
+      return { ok: false, payload: ephemeral({ title: "Expired", description: "This agreement is no longer active.", color: COLOR.gold }) };
+    }
+    if (who === "hire") {
+      if (callerId(i) !== ctx.onboarding.discordUserId) {
+        return { ok: false, payload: ephemeral({ title: "Not your button", description: "Only the person being hired can press this.", color: COLOR.gold }) };
+      }
+    } else if (who === "manager") {
+      if (!isManagerOrOwner(i)) {
+        return { ok: false, payload: ephemeral({ title: "Managers only", description: "Only a project manager or owner can approve here.", color: COLOR.gold }) };
+      }
+    } else if (who === "owner") {
+      if (!isOwner(i)) {
+        return { ok: false, payload: ephemeral({ title: "Owners only", description: "Only an owner can give final approval.", color: COLOR.gold }) };
+      }
+    }
+    return { ok: true };
+  }
+
+  return { ok: false, payload: ephemeral({ title: "Unknown action", description: "That button is not recognized.", color: COLOR.danger }) };
+}
+
+/** Runs after a deferred (type 6) ack; returns the new source-message payload. */
+export async function runOnboardingComponent(customId: string): Promise<Payload> {
+  const parts = customId.split(":");
+  const kind = parts[1] ?? "";
+
+  if (kind === "refresh") {
+    return refreshPanelPayload(parts[2] ?? "");
+  }
+
+  // sign
+  const who = parts[2] ?? "";
+  const onboardingId = parts[3] ?? "";
+  const ctx = await loadSignoffContext(onboardingId);
+  if (!ctx) {
+    return { embeds: [embed({ title: "Expired", description: "This agreement is no longer active.", color: COLOR.gold })] };
+  }
+
+  const db = getDb();
+  const now = new Date();
+  const patch: Partial<typeof agreementThreads.$inferSelect> = {};
+  if (who === "hire") patch.hireAgreedAt = now;
+  if (who === "manager") patch.managerAgreedAt = now;
+  if (who === "owner") patch.ownerAgreedAt = now;
+  await db.update(agreementThreads).set({ ...patch, updatedAt: now }).where(eq(agreementThreads.threadId, ctx.agreement.threadId));
+
+  const hireAgreed = who === "hire" || !!ctx.agreement.hireAgreedAt;
+  const managerAgreed = who === "manager" || !!ctx.agreement.managerAgreedAt;
+  const ownerAgreed = who === "owner" || !!ctx.agreement.ownerAgreedAt;
+
+  const project = await getProjectById(ctx.onboarding.projectId);
+  const base = {
+    onboardingId,
+    personId: ctx.onboarding.discordUserId,
+    projectName: project?.project.name ?? "project",
+    role: ctx.agreement.proposedRole ?? ctx.onboarding.role ?? "Developer",
+    amount: Number(ctx.agreement.proposedAmountUsd ?? 0),
+    dueDate: ctx.agreement.proposedDueDate ?? "",
+    notes: ctx.agreement.notes ?? null,
+    hireAgreed,
+    managerAgreed,
+    ownerAgreed,
+  };
+
+  if (hireAgreed && managerAgreed && ownerAgreed) {
+    await finalizeAgreement({ ...ctx, agreement: { ...ctx.agreement, ...patch } });
+    return signoffPayload({ ...base, finalized: true });
+  }
+
+  return signoffPayload({ ...base, finalized: false });
+}
+
+async function refreshPanelPayload(onboardingId: string): Promise<Payload> {
+  const db = getDb();
+  const [onboarding] = await db.select().from(projectOnboardings).where(eq(projectOnboardings.id, onboardingId)).limit(1);
+  if (!onboarding) {
+    return { embeds: [embed({ title: "Gone", description: "This onboarding was removed.", color: COLOR.gold })] };
+  }
+  const project = await getProjectById(onboarding.projectId);
+  const [hire] = await db.select().from(discordUsers).where(eq(discordUsers.id, onboarding.discordUserId)).limit(1);
+  let agreementDone = false;
+  if (onboarding.agreementThreadId) {
+    const [agreement] = await db.select().from(agreementThreads).where(eq(agreementThreads.threadId, onboarding.agreementThreadId)).limit(1);
+    agreementDone = !!(agreement?.hireAgreedAt && agreement?.managerAgreedAt && agreement?.ownerAgreedAt);
+  }
+  return onboardingPanelPayload({
+    onboardingId,
+    personId: onboarding.discordUserId,
+    personLabel: hire?.displayName ?? hire?.username ?? "hire",
+    projectName: project?.project.name ?? "project",
+    role: onboarding.role,
+    agreementDone,
+    channelAccessDone: !!onboarding.channelAccessGrantedAt,
+  });
+}
+
+/* ------------------------------------------------------------- finalization */
+
+async function finalizeAgreement(ctx: SignoffContext): Promise<void> {
+  const db = getDb();
+  const { onboarding, agreement } = ctx;
+
+  // Guard against double-finalize.
+  if (onboarding.channelAccessGrantedAt) return;
+
+  const [hire] = await db.select().from(discordUsers).where(eq(discordUsers.id, onboarding.discordUserId)).limit(1);
+  const personLabel = hire?.displayName ?? hire?.username ?? `user ${onboarding.discordUserId}`;
+  const amount = Number(agreement.proposedAmountUsd ?? 0);
+  const project = await getProjectById(onboarding.projectId);
+
+  // 1. Create the commitment (owner already approved -> no review needed).
+  const publicCode = await nextCommitmentPublicCode();
+  const [commitment] = await db
+    .insert(commitments)
+    .values({
+      projectId: onboarding.projectId,
+      personLabel,
+      amount: amount.toFixed(2),
+      dueDate: agreement.proposedDueDate ?? null,
+      status: "APPROVED",
+      publicCode,
+      agreementNeedsReview: false,
+      notes: agreement.notes ?? null,
+    })
+    .returning({ id: commitments.id });
+
+  // 2. Consume the open role if one was chosen.
+  if (agreement.openRoleId) {
+    await db
+      .update(openRoles)
+      .set({ status: "Filled", filledByCommitmentId: commitment.id, updatedAt: new Date() })
+      .where(eq(openRoles.id, agreement.openRoleId));
+  }
+
+  // 3. Record the project membership.
+  await db
+    .insert(developerProjectMemberships)
+    .values({
+      discordUserId: onboarding.discordUserId,
+      projectId: onboarding.projectId,
+      detectedSource: "onboarding",
+      linkedCommitmentId: commitment.id,
+      isActive: true,
+    })
+    .onConflictDoUpdate({
+      target: [developerProjectMemberships.discordUserId, developerProjectMemberships.projectId],
+      set: { isActive: true, linkedCommitmentId: commitment.id, detectedSource: "onboarding", updatedAt: new Date() },
+    });
+
+  // 4. Grant channel access roles.
+  const gotGmg = await grantRole(onboarding.discordUserId, ONBOARDING_CONFIG.gmgAccessRoleId);
+  await grantRole(onboarding.discordUserId, ONBOARDING_CONFIG.activeDeveloperRoleId);
+
+  // 5. Advance the onboarding + agreement state.
+  const now = new Date();
+  await db
+    .update(agreementThreads)
+    .set({ status: "finalized", linkedCommitmentId: commitment.id, lastAgreementPostAt: now, updatedAt: now })
+    .where(eq(agreementThreads.threadId, agreement.threadId));
+  await db
+    .update(projectOnboardings)
+    .set({ channelAccessGrantedAt: now, status: "active", updatedAt: now })
+    .where(eq(projectOnboardings.id, onboarding.id));
+
+  // 6. Update the manager-facing panel.
+  if (onboarding.panelChannelId && onboarding.panelMessageId) {
+    const panel = onboardingPanelPayload({
+      onboardingId: onboarding.id,
+      personId: onboarding.discordUserId,
+      personLabel,
+      projectName: project?.project.name ?? "project",
+      role: agreement.proposedRole ?? onboarding.role,
+      agreementDone: true,
+      channelAccessDone: true,
+    });
+    await editChannelMessage(onboarding.panelChannelId, onboarding.panelMessageId, {
+      embeds: panel.embeds,
+      components: panel.components,
+    });
+  }
+
+  // 7. Post the rules for the hire in the agreement thread.
+  await postChannelMessage(agreement.threadId, {
+    content: `<@${onboarding.discordUserId}>`,
+    embeds: [rulesEmbed(personLabel)],
+    allowed_mentions: { users: [onboarding.discordUserId] },
+  });
+
+  // 8. Logs.
+  const summary = `**${personLabel}** hired for **${project?.project.name ?? "project"}** as **${agreement.proposedRole ?? onboarding.role ?? "Developer"}** — ${fmtUsd(amount)}, due ${agreement.proposedDueDate ?? "n/a"}.`;
+  await postLog(ONBOARDING_CONFIG.ownerLogChannelId, embed({
+    title: "✅  Agreement finalized",
+    description: `${summary}\nCommitment \`${publicCode}\` created${agreement.openRoleId ? " (filled an open role)" : ""}. GMG Access ${gotGmg ? "granted" : "grant failed — check bot perms"}.`,
+    color: COLOR.green,
+  }));
+  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
+    title: "✅  Onboarding — access granted",
+    description: `${summary}\n<@${onboarding.discordUserId}> now has channel access. Use \`/add-here\` in each project thread they need.`,
+    color: COLOR.green,
+  }));
+}
+
+function rulesEmbed(personLabel: string): Embed {
+  return embed({
+    title: "📜  Welcome — please read the studio rules",
+    description: `Welcome aboard, ${personLabel}! Before you start, a few ground rules:`,
+    color: COLOR.forest,
+    fields: [
+      { name: "1. Keep work in your project threads", value: "Do development inside the threads you're added to. Ask a manager if you need access to another." },
+      { name: "2. Respect the agreement", value: "Payment and deadline are set in the agreement above. Raise scope changes with your manager before doing extra work." },
+      { name: "3. Communicate", value: "Post progress and blockers in your project channel. If you'll miss a deadline, say so early." },
+      { name: "4. Confidentiality", value: "Don't share unreleased game content, assets, or internal discussion outside the studio." },
+      { name: "5. Be professional", value: "Treat everyone with respect. Harassment or leaking gets you removed." },
+    ],
+  });
+}
+
+/* -------------------------------------------------------- /add-here /remove-here */
+
+async function threadCategoryOk(threadId: string): Promise<boolean> {
+  const thread = await getChannel(threadId);
+  if (!thread?.parent_id) return false;
+  // thread.parent_id is the text channel; that channel's parent_id is the category.
+  const parent = await getChannel(thread.parent_id);
+  return parent?.parent_id === ONBOARDING_CONFIG.gmgCategoryId;
+}
+
+export async function handleAddHereCommand(i: RawInteraction): Promise<Payload> {
+  if (!isManagerOrOwner(i)) {
+    return ephemeral({ title: "Not a manager", description: "Only managers or owners can add people to threads.", color: COLOR.gold });
+  }
+  const person = userOption(i, "person");
+  const threadId = i.channel_id ?? "";
+  if (!person || !threadId) {
+    return ephemeral({ title: "Run this in a thread", description: "Use `/add-here @person` inside the project thread.", color: COLOR.gold });
+  }
+  if (!(await threadCategoryOk(threadId))) {
+    return ephemeral({
+      title: "Not a project thread",
+      description: "This only works in threads under the Get Mad Games project category.",
+      color: COLOR.gold,
+    });
+  }
+  const ok = await addThreadMember(threadId, person.id);
+  if (!ok) {
+    return ephemeral({ title: "Couldn't add them", description: "Discord rejected the add. Check the bot's permissions on this thread.", color: COLOR.danger });
+  }
+  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
+    title: "➕  Thread access granted",
+    description: `<@${callerId(i)}> added <@${person.id}> to <#${threadId}>.`,
+    color: COLOR.azure,
+  }));
+  return ephemeral({ title: "Added", description: `<@${person.id}> now has access to this thread.`, color: COLOR.green });
+}
+
+export async function handleRemoveHereCommand(i: RawInteraction): Promise<Payload> {
+  if (!isManagerOrOwner(i)) {
+    return ephemeral({ title: "Not a manager", description: "Only managers or owners can remove people from threads.", color: COLOR.gold });
+  }
+  const person = userOption(i, "person");
+  const threadId = i.channel_id ?? "";
+  if (!person || !threadId) {
+    return ephemeral({ title: "Run this in a thread", description: "Use `/remove-here @person` inside the project thread.", color: COLOR.gold });
+  }
+  const ok = await removeThreadMember(threadId, person.id);
+  if (!ok) {
+    return ephemeral({ title: "Couldn't remove them", description: "Discord rejected the removal. Check the bot's permissions on this thread.", color: COLOR.danger });
+  }
+  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
+    title: "➖  Thread access removed",
+    description: `<@${callerId(i)}> removed <@${person.id}> from <#${threadId}>.`,
+    color: COLOR.slate,
+  }));
+  return ephemeral({ title: "Removed", description: `<@${person.id}> no longer has access to this thread.`, color: COLOR.green });
+}
+
+/* ------------------------------------------------------------------- routing */
+
+export async function handleOnboardingCommand(name: string, i: RawInteraction): Promise<Payload> {
+  switch (name) {
+    case "onboard":
+      return handleOnboardCommand(i);
+    case "begin-agreement":
+      return handleBeginAgreementCommand(i);
+    case "add-here":
+      return handleAddHereCommand(i);
+    case "remove-here":
+      return handleRemoveHereCommand(i);
+    default:
+      return ephemeral({ title: "Unknown command", description: "That onboarding command is not recognized.", color: COLOR.danger });
+  }
+}
+
+async function postLog(channelId: string, e: Embed): Promise<void> {
+  await postChannelMessage(channelId, { embeds: [e] });
+}
