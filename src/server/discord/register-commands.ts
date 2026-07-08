@@ -128,12 +128,10 @@ export const guildCommands = [
   },
   {
     name: "onboard",
-    description: "Start onboarding a new hire for a project you manage",
+    description: "Start onboarding a new hire with a guided project picker",
     type: 1,
     options: [
       { name: "person", description: "The hire to onboard", type: 6, required: true },
-      { name: "project_id", description: "Project UUID from the admin database", type: 3, required: true },
-      { name: "role", description: "Role they're filling", type: 3, required: false },
     ],
   },
   {

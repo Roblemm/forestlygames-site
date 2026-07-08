@@ -8,9 +8,10 @@
  * is off.
  *
  * Flow (the "after the person joins" chunk):
- *   1. Manager runs /onboard @person project_id role
+ *   1. Manager runs /onboard @person
+ *        -> picks from active projects in a private dropdown
  *        -> creates a projectOnboardings record
- *        -> posts a live status panel in Manager Logs
+ *        -> gets a private live status panel
  *   2. Manager presses "Create Agreement" (handled by the separate agreement
  *      bot), then runs /begin-agreement @person INSIDE that thread
  *        -> bot adds the hire to the thread
@@ -36,7 +37,7 @@ import {
   openRoles,
   projectOnboardings,
 } from "../../db/schema";
-import { getProjectById, nextCommitmentPublicCode } from "@/lib/budget/queries";
+import { getProjectById, getProjectsWithStudios, nextCommitmentPublicCode } from "@/lib/budget/queries";
 
 /* ------------------------------------------------------------------ config */
 
@@ -64,6 +65,12 @@ export const ONBOARDING_COMMAND_NAMES = new Set([
   "add-here",
   "remove-here",
 ]);
+
+type OnboardingProjectChoice = {
+  id: string;
+  name: string;
+  studioName: string;
+};
 
 const COLOR = {
   forest: 0x5fca94,
@@ -309,6 +316,143 @@ async function upsertHire(id: string, label: string): Promise<void> {
     .onConflictDoNothing();
 }
 
+export function selectActiveOnboardingProjects<T extends { id: string; name: string; status: string; studioName: string; isOverhead?: boolean | null }>(
+  projects: T[],
+): OnboardingProjectChoice[] {
+  return projects
+    .filter((project) => project.status === "Active" && !project.isOverhead)
+    .sort((a, b) => a.name.localeCompare(b.name) || a.studioName.localeCompare(b.studioName))
+    .map((project) => ({
+      id: project.id,
+      name: project.name,
+      studioName: project.studioName,
+    }));
+}
+
+async function getActiveOnboardingProjects(): Promise<OnboardingProjectChoice[]> {
+  return selectActiveOnboardingProjects(await getProjectsWithStudios());
+}
+
+function pageProjects(projects: OnboardingProjectChoice[], page: number): {
+  page: number;
+  totalPages: number;
+  items: OnboardingProjectChoice[];
+} {
+  const totalPages = Math.max(1, Math.ceil(projects.length / 25));
+  const safePage = Math.min(Math.max(page, 0), totalPages - 1);
+  const start = safePage * 25;
+  return {
+    page: safePage,
+    totalPages,
+    items: projects.slice(start, start + 25),
+  };
+}
+
+async function loadHireLabel(personId: string): Promise<string> {
+  const db = getDb();
+  const [hire] = await db.select().from(discordUsers).where(eq(discordUsers.id, personId)).limit(1);
+  return hire?.displayName ?? hire?.username ?? `user ${personId}`;
+}
+
+async function createOnboardingRecord(input: {
+  personId: string;
+  personLabel: string;
+  projectId: string;
+  managerId: string;
+  role: string | null;
+}): Promise<Payload> {
+  const project = await getProjectById(input.projectId);
+  if (!project) {
+    return ephemeral({
+      title: "Project not found",
+      description: "That project is no longer available. Open `/onboard` again and pick another active project.",
+      color: COLOR.gold,
+    });
+  }
+
+  const db = getDb();
+  const [record] = await db
+    .insert(projectOnboardings)
+    .values({
+      discordUserId: input.personId,
+      projectId: input.projectId,
+      managerId: input.managerId,
+      role: input.role,
+      status: "in_progress",
+    })
+    .returning({ id: projectOnboardings.id });
+
+  const panel = onboardingPanelPayload({
+    onboardingId: record.id,
+    personId: input.personId,
+    personLabel: input.personLabel,
+    projectName: project.project.name,
+    role: input.role,
+    agreementDone: false,
+    channelAccessDone: false,
+  });
+
+  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
+    title: "🚀  Onboarding started",
+    description: `<@${input.managerId}> started onboarding <@${input.personId}> for **${project.project.name}**${input.role ? ` as **${input.role}**` : ""}.`,
+    color: COLOR.azure,
+  }));
+
+  return onboardingStartPayload(panel);
+}
+
+async function onboardingProjectPickerPayload(opts: {
+  callerUserId: string;
+  personId: string;
+  personLabel: string;
+  page: number;
+}): Promise<Payload> {
+  const projects = await getActiveOnboardingProjects();
+  if (projects.length === 0) {
+    return ephemeral({
+      title: "No active projects",
+      description: "There are no active projects available for onboarding right now.",
+      color: COLOR.gold,
+    });
+  }
+
+  const paged = pageProjects(projects, opts.page);
+  return {
+    flags: EPHEMERAL,
+    embeds: [
+      embed({
+        title: `Choose a project for ${opts.personLabel}`,
+        description: "Only active projects are shown here. Pick one to start the onboarding panel.",
+        color: COLOR.azure,
+        fields: [
+          { name: "Projects", value: `${projects.length} active project${projects.length === 1 ? "" : "s"} available`, inline: true },
+          { name: "Page", value: `${paged.page + 1} / ${paged.totalPages}`, inline: true },
+        ],
+      }),
+    ],
+    components: [
+      actionRow({
+        type: 3,
+        custom_id: `onb:project:${opts.callerUserId}:${opts.personId}:${paged.page}`,
+        placeholder: "Select an active project...",
+        options: paged.items.map((project) => ({
+          label: project.name.slice(0, 100),
+          value: project.id,
+          description: project.studioName.slice(0, 100),
+        })),
+      }),
+      ...(paged.totalPages > 1
+        ? [
+            actionRow(
+              button({ id: `onb:projectpage:${opts.callerUserId}:${opts.personId}:${paged.page - 1}`, label: "Previous", style: 2, emoji: "⬅️", disabled: paged.page === 0 }),
+              button({ id: `onb:projectpage:${opts.callerUserId}:${opts.personId}:${paged.page + 1}`, label: "Next", style: 2, emoji: "➡️", disabled: paged.page >= paged.totalPages - 1 }),
+            ),
+          ]
+        : []),
+    ],
+  };
+}
+
 /* ------------------------------------------------------------------- /onboard */
 
 export async function handleOnboardCommand(i: RawInteraction): Promise<Payload> {
@@ -321,53 +465,18 @@ export async function handleOnboardCommand(i: RawInteraction): Promise<Payload> 
   }
 
   const person = userOption(i, "person");
-  const projectId = optionMap(i)["project_id"]?.trim() ?? "";
-  const role = optionMap(i)["role"]?.trim() || null;
-  if (!person || !projectId) {
-    return ephemeral({ title: "Missing details", description: "Pick a person and a project id.", color: COLOR.gold });
-  }
-
-  const project = await getProjectById(projectId);
-  if (!project) {
-    return ephemeral({
-      title: "Unknown project",
-      description: "That project id was not found. Copy the UUID from the admin games page.",
-      color: COLOR.gold,
-    });
+  if (!person) {
+    return ephemeral({ title: "Missing details", description: "Pick the person you want to onboard.", color: COLOR.gold });
   }
 
   await upsertHire(person.id, person.label);
-  const db = getDb();
   const managerId = callerId(i);
-
-  const [record] = await db
-    .insert(projectOnboardings)
-    .values({
-      discordUserId: person.id,
-      projectId,
-      managerId,
-      role,
-      status: "in_progress",
-    })
-    .returning({ id: projectOnboardings.id });
-
-  const panel = onboardingPanelPayload({
-    onboardingId: record.id,
+  return onboardingProjectPickerPayload({
+    callerUserId: managerId,
     personId: person.id,
     personLabel: person.label,
-    projectName: project.project.name,
-    role,
-    agreementDone: false,
-    channelAccessDone: false,
+    page: 0,
   });
-
-  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
-    title: "🚀  Onboarding started",
-    description: `<@${managerId}> started onboarding <@${person.id}> for **${project.project.name}**${role ? ` as **${role}**` : ""}.`,
-    color: COLOR.azure,
-  }));
-
-  return onboardingStartPayload(panel);
 }
 
 export function onboardingStartPayload(panel: Payload): Payload {
@@ -453,7 +562,7 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
   if (!onboarding) {
     return ephemeral({
       title: "No onboarding found",
-      description: `Run \`/onboard @${person.label} project_id:…\` first.`,
+      description: `Run \`/onboard @${person.label}\` first.`,
       color: COLOR.gold,
     });
   }
@@ -726,6 +835,16 @@ export async function authorizeOnboardingComponent(
     return { ok: true };
   }
 
+  if (kind === "project" || kind === "projectpage") {
+    if (!isManagerOrOwner(i)) {
+      return { ok: false, payload: ephemeral({ title: "Not allowed", description: "Only managers or owners can start onboarding.", color: COLOR.gold }) };
+    }
+    if (callerId(i) !== (parts[2] ?? "")) {
+      return { ok: false, payload: ephemeral({ title: "Not your panel", description: "Run `/onboard` yourself to open your own project picker.", color: COLOR.gold }) };
+    }
+    return { ok: true };
+  }
+
   if (kind === "sign") {
     const who = parts[2] ?? "";
     const onboardingId = parts[3] ?? "";
@@ -753,12 +872,40 @@ export async function authorizeOnboardingComponent(
 }
 
 /** Runs after a deferred (type 6) ack; returns the new source-message payload. */
-export async function runOnboardingComponent(customId: string): Promise<Payload> {
+export async function runOnboardingComponent(customId: string, i?: RawInteraction): Promise<Payload> {
   const parts = customId.split(":");
   const kind = parts[1] ?? "";
 
   if (kind === "refresh") {
     return refreshPanelPayload(parts[2] ?? "");
+  }
+
+  if (kind === "projectpage") {
+    const callerUserId = parts[2] ?? "";
+    const personId = parts[3] ?? "";
+    const page = Number(parts[4] ?? "0");
+    return onboardingProjectPickerPayload({
+      callerUserId,
+      personId,
+      personLabel: await loadHireLabel(personId),
+      page: Number.isFinite(page) ? page : 0,
+    });
+  }
+
+  if (kind === "project") {
+    const managerId = parts[2] ?? "";
+    const personId = parts[3] ?? "";
+    const projectId = i?.data?.values?.[0] ?? "";
+    if (!projectId) {
+      return ephemeral({ title: "No project selected", description: "Pick an active project from the dropdown.", color: COLOR.gold });
+    }
+    return createOnboardingRecord({
+      personId,
+      personLabel: await loadHireLabel(personId),
+      projectId,
+      managerId,
+      role: null,
+    });
   }
 
   // sign
