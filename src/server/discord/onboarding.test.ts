@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { onboardingPanelPayload, onboardingStartPayload, selectActiveOnboardingProjects } from "./onboarding";
+import { isOnboardingCommandName, onboardingPanelPayload, onboardingStartPayload, selectActiveOnboardingProjects } from "./onboarding";
 
 describe("onboarding panel responses", () => {
   it("returns the onboarding panel as an ephemeral response for the manager", () => {
@@ -36,5 +36,13 @@ describe("onboarding panel responses", () => {
       projects.map((project) => project.id),
       ["active-2", "active-1"],
     );
+  });
+
+  it("recognizes all onboarding slash commands for routing", () => {
+    assert.equal(isOnboardingCommandName("onboard"), true);
+    assert.equal(isOnboardingCommandName("begin-agreement"), true);
+    assert.equal(isOnboardingCommandName("add-here"), true);
+    assert.equal(isOnboardingCommandName("remove-here"), true);
+    assert.equal(isOnboardingCommandName("budget"), false);
   });
 });
