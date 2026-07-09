@@ -13,6 +13,10 @@ export const BUDGET_COMMAND_NAMES = [
   "budget",
   "resources",
   "reviews",
+  "onboard",
+  "begin-agreement",
+  "add-here",
+  "remove-here",
   "ops",
 ] as const;
 

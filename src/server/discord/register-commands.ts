@@ -127,6 +127,38 @@ export const guildCommands = [
     default_member_permissions: "0",
   },
   {
+    name: "onboard",
+    description: "Start onboarding a new hire with a guided project picker",
+    type: 1,
+    options: [
+      { name: "person", description: "The hire to onboard", type: 6, required: true },
+    ],
+  },
+  {
+    name: "begin-agreement",
+    description: "Run inside a freshly created agreement thread to start terms for a hire",
+    type: 1,
+    options: [
+      { name: "person", description: "The hire this agreement is for", type: 6, required: true },
+    ],
+  },
+  {
+    name: "add-here",
+    description: "Add a member to the project thread this command is run in",
+    type: 1,
+    options: [
+      { name: "person", description: "The member to add to this thread", type: 6, required: true },
+    ],
+  },
+  {
+    name: "remove-here",
+    description: "Remove a member from the project thread this command is run in",
+    type: 1,
+    options: [
+      { name: "person", description: "The member to remove from this thread", type: 6, required: true },
+    ],
+  },
+  {
     name: "ops",
     description: "Local-first Discord studio operations tools",
     type: 1,

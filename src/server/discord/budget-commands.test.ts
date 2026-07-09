@@ -36,7 +36,7 @@ describe("budget command names", () => {
   it("uses normal slash command names without fg prefixes", () => {
     assert.deepEqual(
       BUDGET_COMMAND_NAMES,
-      ["pay", "hire", "commitments", "commitment", "status", "pending", "paid", "project", "view", "budget", "resources", "reviews", "ops"],
+      ["pay", "hire", "commitments", "commitment", "status", "pending", "paid", "project", "view", "budget", "resources", "reviews", "onboard", "begin-agreement", "add-here", "remove-here", "ops"],
     );
     assert.equal(BUDGET_COMMAND_NAMES.some((name) => name.startsWith("fg_")), false);
   });
@@ -57,6 +57,25 @@ describe("budget command names", () => {
     assert.equal(serialized.includes('"code"'), false);
     assert.equal(serialized.includes("commitment code"), false);
     assert.equal(serialized.includes("c034"), false);
+  });
+
+  it("leaves onboarding commands visible by default and relies on handler auth", () => {
+    const onboardingCommands = guildCommands.filter((command) =>
+      ["onboard", "begin-agreement", "add-here", "remove-here"].includes(command.name),
+    );
+
+    assert.equal(onboardingCommands.length, 4);
+    for (const command of onboardingCommands) {
+      assert.equal("default_member_permissions" in command, false);
+    }
+  });
+
+  it("never asks onboarding users for an internal project id", () => {
+    const onboard = guildCommands.find((command) => command.name === "onboard");
+
+    assert.ok(onboard);
+    const optionNames = (onboard.options ?? []).map((option) => option.name);
+    assert.equal(optionNames.includes("project_id"), false);
   });
 });
 
