@@ -586,7 +586,7 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
     });
   }
 
-  await upsertHire(person.id, person.label);
+  await upsertDiscordUser(person.id, person.label);
   await addThreadMember(threadId, person.id);
 
   // Upsert the agreement-thread row and link it to the onboarding.

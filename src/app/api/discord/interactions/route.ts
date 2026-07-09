@@ -4213,10 +4213,22 @@ export async function POST(request: Request) {
         return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: authz.payload });
       }
       after(async () => {
-        const payload = await safeRender(
-          () => runOnboardingComponent(raw, rawInteraction),
-          () => ({ embeds: [makeEmbed(ctx, { title: "Onboarding error", description: "Something went wrong updating that agreement.", color: COLOR_DANGER })] }),
-        );
+        let payload: DiscordPayload;
+        try {
+          payload = await runOnboardingComponent(raw, rawInteraction) as unknown as DiscordPayload;
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : "Unknown onboarding failure.";
+          console.error("[onboarding component]", raw, error);
+          payload = {
+            embeds: [
+              makeEmbed(ctx, {
+                title: "Onboarding error",
+                description: `The onboarding action failed: ${detail}`,
+                color: COLOR_DANGER,
+              }),
+            ],
+          };
+        }
         await sendFollowup(applicationId, token, payload as DiscordPayload);
       });
       return Response.json({ type: RESPONSE_DEFERRED_UPDATE_MESSAGE });
