@@ -76,6 +76,7 @@ import { sendPublicBotMessage } from "@/server/discord/public-bot-log";
 import {
   authorizeOnboardingComponent,
   buildAgreementTermsModal,
+  formatOnboardingErrorMessage,
   handleAgreementTermsSubmit,
   handleOnboardingCommand,
   isOnboardingCommandName,
@@ -4217,7 +4218,7 @@ export async function POST(request: Request) {
         try {
           payload = await runOnboardingComponent(raw, rawInteraction) as unknown as DiscordPayload;
         } catch (error) {
-          const detail = error instanceof Error ? error.message : "Unknown onboarding failure.";
+          const detail = formatOnboardingErrorMessage(error);
           console.error("[onboarding component]", raw, error);
           payload = {
             embeds: [

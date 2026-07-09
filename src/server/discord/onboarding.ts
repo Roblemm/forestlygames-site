@@ -324,6 +324,14 @@ export function interactionUserLabel(i: RawInteraction): string {
   return i.member?.nick || i.member?.user?.global_name || i.member?.user?.username || i.user?.global_name || i.user?.username || `user ${callerId(i)}`;
 }
 
+export function formatOnboardingErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes('relation "project_onboardings" does not exist') || message.includes('relation "agreement_threads" does not exist') || message.includes('relation "open_roles" does not exist')) {
+    return "The onboarding database schema is missing. Apply `drizzle/0015_onboarding_system.sql` and redeploy.";
+  }
+  return message;
+}
+
 export function selectActiveOnboardingProjects<T extends { id: string; name: string; status: string; studioName: string; isOverhead?: boolean | null }>(
   projects: T[],
 ): OnboardingProjectChoice[] {
