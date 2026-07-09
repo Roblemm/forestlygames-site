@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  formatOnboardingErrorMessage,
   interactionUserLabel,
   isOnboardingCommandName,
   onboardingPanelPayload,
@@ -75,6 +76,20 @@ describe("onboarding panel responses", () => {
         user: { id: "1", username: "roblemm" },
       } as never),
       "roblemm",
+    );
+  });
+
+  it("formats missing-schema onboarding errors clearly", () => {
+    assert.equal(
+      formatOnboardingErrorMessage(new Error('relation "project_onboardings" does not exist')),
+      "The onboarding database schema is missing. Apply `drizzle/0015_onboarding_system.sql` and redeploy.",
+    );
+  });
+
+  it("keeps unexpected onboarding errors readable", () => {
+    assert.equal(
+      formatOnboardingErrorMessage(new Error("duplicate key value violates unique constraint")),
+      "duplicate key value violates unique constraint",
     );
   });
 });
