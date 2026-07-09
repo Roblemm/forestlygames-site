@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isOnboardingCommandName, onboardingPanelPayload, onboardingStartPayload, selectActiveOnboardingProjects } from "./onboarding";
+import {
+  interactionUserLabel,
+  isOnboardingCommandName,
+  onboardingPanelPayload,
+  onboardingStartPayload,
+  selectActiveOnboardingProjects,
+} from "./onboarding";
 
 describe("onboarding panel responses", () => {
   it("returns the onboarding panel as an ephemeral response for the manager", () => {
@@ -44,5 +50,31 @@ describe("onboarding panel responses", () => {
     assert.equal(isOnboardingCommandName("add-here"), true);
     assert.equal(isOnboardingCommandName("remove-here"), true);
     assert.equal(isOnboardingCommandName("budget"), false);
+  });
+
+  it("derives the acting manager label from the interaction payload", () => {
+    assert.equal(
+      interactionUserLabel({
+        member: {
+          nick: "Jath",
+          user: { id: "1", username: "roblemm", global_name: "Rob" },
+        },
+      } as never),
+      "Jath",
+    );
+    assert.equal(
+      interactionUserLabel({
+        member: {
+          user: { id: "1", username: "roblemm", global_name: "Rob" },
+        },
+      } as never),
+      "Rob",
+    );
+    assert.equal(
+      interactionUserLabel({
+        user: { id: "1", username: "roblemm" },
+      } as never),
+      "roblemm",
+    );
   });
 });
