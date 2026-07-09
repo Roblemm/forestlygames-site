@@ -312,12 +312,16 @@ function fmtUsd(amount: number): string {
   return `$${Math.round(amount).toLocaleString("en-US")}`;
 }
 
-async function upsertHire(id: string, label: string): Promise<void> {
+async function upsertDiscordUser(id: string, label: string): Promise<void> {
   const db = getDb();
   await db
     .insert(discordUsers)
     .values({ id, username: label, displayName: label, developerState: "unknown", lastSeenAt: new Date(), updatedAt: new Date() })
     .onConflictDoNothing();
+}
+
+export function interactionUserLabel(i: RawInteraction): string {
+  return i.member?.nick || i.member?.user?.global_name || i.member?.user?.username || i.user?.global_name || i.user?.username || `user ${callerId(i)}`;
 }
 
 export function selectActiveOnboardingProjects<T extends { id: string; name: string; status: string; studioName: string; isOverhead?: boolean | null }>(
@@ -363,6 +367,7 @@ async function createOnboardingRecord(input: {
   personLabel: string;
   projectId: string;
   managerId: string;
+  managerLabel: string;
   role: string | null;
 }): Promise<Payload> {
   const project = await getProjectById(input.projectId);
@@ -373,6 +378,11 @@ async function createOnboardingRecord(input: {
       color: COLOR.gold,
     });
   }
+
+  await Promise.all([
+    upsertDiscordUser(input.personId, input.personLabel),
+    upsertDiscordUser(input.managerId, input.managerLabel),
+  ]);
 
   const db = getDb();
   const [record] = await db
@@ -473,7 +483,7 @@ export async function handleOnboardCommand(i: RawInteraction): Promise<Payload> 
     return ephemeral({ title: "Missing details", description: "Pick the person you want to onboard.", color: COLOR.gold });
   }
 
-  await upsertHire(person.id, person.label);
+  await upsertDiscordUser(person.id, person.label);
   const managerId = callerId(i);
   return onboardingProjectPickerPayload({
     callerUserId: managerId,
@@ -554,6 +564,11 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
       color: COLOR.gold,
     });
   }
+
+  await Promise.all([
+    upsertDiscordUser(person.id, person.label),
+    upsertDiscordUser(callerId(i), interactionUserLabel(i)),
+  ]);
 
   const db = getDb();
   const [onboarding] = await db
@@ -908,6 +923,7 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
       personLabel: await loadHireLabel(personId),
       projectId,
       managerId,
+      managerLabel: i ? interactionUserLabel(i) : `user ${managerId}`,
       role: null,
     });
   }
