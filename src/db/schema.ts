@@ -183,6 +183,9 @@ export const openRoles = pgTable("open_roles", {
   role: text("role").notNull(),
   status: text("status").notNull().default("Open"),
   reservedUsd: numeric("reserved_usd", { precision: 14, scale: 2 }).notNull().default("0"),
+  filledByCommitmentId: uuid("filled_by_commitment_id").references(() => commitments.id, {
+    onDelete: "set null",
+  }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -286,6 +289,40 @@ export const agreementThreads = pgTable("agreement_threads", {
     onDelete: "set null",
   }),
   evidence: jsonb("evidence").$type<Record<string, unknown>>(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  // --- manager onboarding sign-off ---
+  managerId: text("manager_id").references(() => discordUsers.id, { onDelete: "set null" }),
+  openRoleId: uuid("open_role_id").references(() => openRoles.id, { onDelete: "set null" }),
+  proposedRole: text("proposed_role"),
+  proposedAmountUsd: numeric("proposed_amount_usd", { precision: 14, scale: 2 }),
+  proposedDueDate: date("proposed_due_date"),
+  hireAgreedAt: timestamp("hire_agreed_at", { withTimezone: true }),
+  managerAgreedAt: timestamp("manager_agreed_at", { withTimezone: true }),
+  ownerAgreedAt: timestamp("owner_agreed_at", { withTimezone: true }),
+  signoffMessageId: text("signoff_message_id"),
+  notes: text("notes"),
+});
+
+export const projectOnboardings = pgTable("project_onboardings", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  discordUserId: text("discord_user_id")
+    .notNull()
+    .references(() => discordUsers.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  managerId: text("manager_id")
+    .notNull()
+    .references(() => discordUsers.id, { onDelete: "set null" }),
+  role: text("role"),
+  agreementThreadId: text("agreement_thread_id").references(() => agreementThreads.threadId, {
+    onDelete: "set null",
+  }),
+  panelChannelId: text("panel_channel_id"),
+  panelMessageId: text("panel_message_id"),
+  channelAccessGrantedAt: timestamp("channel_access_granted_at", { withTimezone: true }),
+  status: text("status").notNull().default("in_progress"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

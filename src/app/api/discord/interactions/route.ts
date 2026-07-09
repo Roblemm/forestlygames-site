@@ -73,6 +73,15 @@ import {
   type DiscordBudgetProject,
 } from "@/server/discord/budget-commands";
 import { sendPublicBotMessage } from "@/server/discord/public-bot-log";
+import {
+  authorizeOnboardingComponent,
+  buildAgreementTermsModal,
+  handleAgreementTermsSubmit,
+  handleOnboardingCommand,
+  isOnboardingCommandName,
+  runOnboardingComponent,
+  type RawInteraction,
+} from "@/server/discord/onboarding";
 import { formatUsd } from "@/lib/format-money";
 import { and, desc, eq, gte, ilike, notInArray, or } from "drizzle-orm";
 
@@ -97,6 +106,7 @@ const ASSET_FOOTER_ICON = "/brand/forestlygames-discord.png";
 
 const RESPONSE_CHANNEL_MESSAGE = 4;
 const RESPONSE_DEFERRED_CHANNEL_MESSAGE = 5;
+const RESPONSE_DEFERRED_UPDATE_MESSAGE = 6;
 const RESPONSE_UPDATE_MESSAGE = 7;
 const RESPONSE_MODAL = 9;
 
@@ -2958,6 +2968,10 @@ function buildAutosyncEmbed(ctx: ViewCtx, matches: AutosyncMatch[], index: numbe
 async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
   const name = interaction.data?.name ?? "";
 
+  if (isOnboardingCommandName(name)) {
+    return handleOnboardingCommand(name, interaction as unknown as RawInteraction) as unknown as DiscordPayload;
+  }
+
   if (name === "ops") return handleOpsCommand(interaction, ctx);
   if (name === "view" || name === "fg_admin") return await projectsPickerView(0, ctx);
   if (name === "budget") return await budgetListView(0, ctx);
@@ -4155,7 +4169,15 @@ export async function POST(request: Request) {
   const ctx: ViewCtx = { assetBase: getAssetBase(request), userId: uid };
   const token = interaction.token;
 
-  if (!uid || !isDiscordAdminUser(uid)) {
+  // Onboarding interactions have their own role/identity authorization (managers
+  // and even the new hire are not on the admin allowlist), so they bypass the
+  // admin gate here and are checked inside the onboarding handlers.
+  const rawCustomId = interaction.data?.custom_id ?? "";
+  const isOnboardingInteraction =
+    (interaction.type === 2 && isOnboardingCommandName(interaction.data?.name ?? "")) ||
+    ((interaction.type === 3 || interaction.type === 5) && rawCustomId.startsWith("onb:"));
+
+  if (!uid || (!isDiscordAdminUser(uid) && !isOnboardingInteraction)) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,
       data: {
@@ -4177,6 +4199,29 @@ export async function POST(request: Request) {
 
   if (interaction.type === 3) {
     const raw = interaction.data?.custom_id ?? "";
+
+    if (raw.startsWith("onb:")) {
+      const rawInteraction = interaction as unknown as RawInteraction;
+      // Budget-line select -> show the terms modal synchronously (modals can't
+      // be sent as a deferred followup).
+      if (raw.startsWith("onb:agrline:")) {
+        return modalResponse(buildAgreementTermsModal(raw, rawInteraction) as unknown as DiscordModalPayload);
+      }
+      // Sign-off / refresh buttons: authorize, then defer + edit the source message.
+      const authz = await authorizeOnboardingComponent(raw, rawInteraction);
+      if (!authz.ok) {
+        return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: authz.payload });
+      }
+      after(async () => {
+        const payload = await safeRender(
+          () => runOnboardingComponent(raw, rawInteraction),
+          () => ({ embeds: [makeEmbed(ctx, { title: "Onboarding error", description: "Something went wrong updating that agreement.", color: COLOR_DANGER })] }),
+        );
+        await sendFollowup(applicationId, token, payload as DiscordPayload);
+      });
+      return Response.json({ type: RESPONSE_DEFERRED_UPDATE_MESSAGE });
+    }
+
     if (raw === "review:select") {
       const commitmentId = interactionFirstValue(interaction);
       const payload = commitmentId
@@ -4368,6 +4413,17 @@ export async function POST(request: Request) {
   }
 
   if (interaction.type === 5) {
+    if (rawCustomId.startsWith("onb:agrterms:")) {
+      const rawInteraction = interaction as unknown as RawInteraction;
+      after(async () => {
+        const payload = await safeRender(
+          () => handleAgreementTermsSubmit(rawInteraction),
+          () => ({ flags: EPHEMERAL, embeds: [makeEmbed(ctx, { title: "Agreement failed", description: "Something went wrong posting the sign-off. Try again.", color: COLOR_DANGER })] }),
+        );
+        await sendFollowup(applicationId, token, payload as DiscordPayload);
+      });
+      return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+    }
     after(async () => {
       const payload = await safeRender(
         () => handleModalSubmit(interaction, ctx),
@@ -4389,6 +4445,17 @@ export async function POST(request: Request) {
   }
 
   const commandName = interaction.data?.name ?? "";
+  if (isOnboardingCommandName(commandName)) {
+    const rawInteraction = interaction as unknown as RawInteraction;
+    after(async () => {
+      const payload = await safeRender(
+        () => handleOnboardingCommand(commandName, rawInteraction),
+        () => ({ flags: EPHEMERAL, embeds: [makeEmbed(ctx, { title: "Command failed", description: "An unexpected error ran the onboarding command. Check the server logs.", color: COLOR_DANGER })] }),
+      );
+      await sendFollowup(applicationId, token, payload as DiscordPayload);
+    });
+    return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
+  }
   if (commandName === "pay") {
     after(async () => {
       const payload = await safeRender(
