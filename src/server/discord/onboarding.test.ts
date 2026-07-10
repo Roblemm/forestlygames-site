@@ -6,6 +6,7 @@ import {
   interactionUserLabel,
   isOnboardingCommandName,
   isAllowedThreadAccessTarget,
+  onboardingLogPanelMessage,
   onboardingPanelPayload,
   onboardingStartPayload,
   ONBOARDING_CONFIG,
@@ -31,6 +32,28 @@ describe("onboarding panel responses", () => {
     assert.equal(serialized.includes("Manager Logs"), false);
     assert.equal(serialized.includes("Live panel"), false);
     assert.equal(serialized.includes("/begin-agreement"), true);
+  });
+
+  it("builds a pm-log onboarding message that pings the creator", () => {
+    const panel = onboardingPanelPayload({
+      onboardingId: "onb_123",
+      personId: "user_123",
+      personLabel: "Jordan",
+      projectName: "Skybound",
+      role: null,
+      agreementDone: false,
+      channelAccessDone: false,
+    });
+
+    const payload = onboardingLogPanelMessage({
+      managerId: "manager_123",
+      panel,
+    });
+
+    assert.equal(payload.content, "<@manager_123>");
+    assert.deepEqual(payload.allowed_mentions, { users: ["manager_123"] });
+    assert.deepEqual(payload.embeds, panel.embeds);
+    assert.deepEqual(payload.components, panel.components);
   });
 
   it("only offers active non-overhead projects in the onboarding picker", () => {

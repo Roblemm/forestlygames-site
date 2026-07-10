@@ -217,6 +217,10 @@ type Payload = {
   embeds?: Embed[];
   components?: unknown[];
   flags?: number;
+  allowed_mentions?: {
+    users?: string[];
+    parse?: string[];
+  };
 };
 
 function embed(input: Embed): Embed {
@@ -415,13 +419,30 @@ async function createOnboardingRecord(input: {
     channelAccessDone: false,
   });
 
-  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
-    title: "🚀  Onboarding started",
-    description: `<@${input.managerId}> started onboarding <@${input.personId}> for **${project.project.name}**${input.role ? ` as **${input.role}**` : ""}.`,
-    color: COLOR.azure,
-  }));
+  const panelMessage = onboardingLogPanelMessage({
+    managerId: input.managerId,
+    panel,
+  });
+  const panelMessageId = await postChannelMessage(ONBOARDING_CONFIG.managerLogChannelId, panelMessage);
 
-  return onboardingStartPayload(panel);
+  if (panelMessageId) {
+    await db
+      .update(projectOnboardings)
+      .set({
+        panelChannelId: ONBOARDING_CONFIG.managerLogChannelId,
+        panelMessageId,
+        updatedAt: new Date(),
+      })
+      .where(eq(projectOnboardings.id, record.id));
+  }
+
+  return ephemeral({
+    title: "Onboarding started",
+    description: panelMessageId
+      ? `Posted the onboarding panel in <#${ONBOARDING_CONFIG.managerLogChannelId}> and it will update as the hire moves through each stage.`
+      : `Started onboarding, but I couldn't post the PM logs panel in <#${ONBOARDING_CONFIG.managerLogChannelId}>. Check the bot's permissions there.`,
+    color: panelMessageId ? COLOR.green : COLOR.gold,
+  });
 }
 
 async function onboardingProjectPickerPayload(opts: {
@@ -506,6 +527,18 @@ export function onboardingStartPayload(panel: Payload): Payload {
   return {
     ...panel,
     flags: EPHEMERAL,
+  };
+}
+
+export function onboardingLogPanelMessage(input: {
+  managerId: string;
+  panel: Payload;
+}): Payload {
+  return {
+    content: `<@${input.managerId}>`,
+    allowed_mentions: { users: [input.managerId] },
+    embeds: input.panel.embeds,
+    components: input.panel.components,
   };
 }
 
@@ -992,14 +1025,17 @@ async function refreshPanelPayload(onboardingId: string): Promise<Payload> {
     const [agreement] = await db.select().from(agreementThreads).where(eq(agreementThreads.threadId, onboarding.agreementThreadId)).limit(1);
     agreementDone = !!(agreement?.hireAgreedAt && agreement?.managerAgreedAt && agreement?.ownerAgreedAt);
   }
-  return onboardingPanelPayload({
-    onboardingId,
-    personId: onboarding.discordUserId,
-    personLabel: hire?.displayName ?? hire?.username ?? "hire",
-    projectName: project?.project.name ?? "project",
-    role: onboarding.role,
-    agreementDone,
-    channelAccessDone: !!onboarding.channelAccessGrantedAt,
+  return onboardingLogPanelMessage({
+    managerId: onboarding.managerId,
+    panel: onboardingPanelPayload({
+      onboardingId,
+      personId: onboarding.discordUserId,
+      personLabel: hire?.displayName ?? hire?.username ?? "hire",
+      projectName: project?.project.name ?? "project",
+      role: onboarding.role,
+      agreementDone,
+      channelAccessDone: !!onboarding.channelAccessGrantedAt,
+    }),
   });
 }
 
@@ -1073,16 +1109,21 @@ async function finalizeAgreement(ctx: SignoffContext): Promise<void> {
 
   // 6. Update the manager-facing panel.
   if (onboarding.panelChannelId && onboarding.panelMessageId) {
-    const panel = onboardingPanelPayload({
-      onboardingId: onboarding.id,
-      personId: onboarding.discordUserId,
-      personLabel,
-      projectName: project?.project.name ?? "project",
-      role: agreement.proposedRole ?? onboarding.role,
-      agreementDone: true,
-      channelAccessDone: true,
+    const panel = onboardingLogPanelMessage({
+      managerId: onboarding.managerId,
+      panel: onboardingPanelPayload({
+        onboardingId: onboarding.id,
+        personId: onboarding.discordUserId,
+        personLabel,
+        projectName: project?.project.name ?? "project",
+        role: agreement.proposedRole ?? onboarding.role,
+        agreementDone: true,
+        channelAccessDone: true,
+      }),
     });
     await editChannelMessage(onboarding.panelChannelId, onboarding.panelMessageId, {
+      content: panel.content,
+      allowed_mentions: panel.allowed_mentions,
       embeds: panel.embeds,
       components: panel.components,
     });
@@ -1100,11 +1141,6 @@ async function finalizeAgreement(ctx: SignoffContext): Promise<void> {
   await postLog(ONBOARDING_CONFIG.ownerLogChannelId, embed({
     title: "✅  Agreement finalized",
     description: `${summary}\nCommitment \`${publicCode}\` created${agreement.openRoleId ? " (filled an open role)" : ""}. PartnerStudio Access ${gotGmg ? "granted" : "grant failed — check bot perms"}.`,
-    color: COLOR.green,
-  }));
-  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
-    title: "✅  Onboarding — access granted",
-    description: `${summary}\n<@${onboarding.discordUserId}> now has channel access. Use \`/add-here\` in each project thread they need.`,
     color: COLOR.green,
   }));
 }
@@ -1168,11 +1204,6 @@ export async function handleAddHereCommand(i: RawInteraction): Promise<Payload> 
   if (!ok) {
     return ephemeral({ title: "Couldn't add them", description: "Discord rejected the add. Check the bot's permissions on this thread.", color: COLOR.danger });
   }
-  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
-    title: "➕  Thread access granted",
-    description: `<@${callerId(i)}> added <@${person.id}> to <#${threadId}>.`,
-    color: COLOR.azure,
-  }));
   return ephemeral({ title: "Added", description: `<@${person.id}> now has access to this thread.`, color: COLOR.green });
 }
 
@@ -1196,11 +1227,6 @@ export async function handleRemoveHereCommand(i: RawInteraction): Promise<Payloa
   if (!ok) {
     return ephemeral({ title: "Couldn't remove them", description: "Discord rejected the removal. Check the bot's permissions on this thread.", color: COLOR.danger });
   }
-  await postLog(ONBOARDING_CONFIG.managerLogChannelId, embed({
-    title: "➖  Thread access removed",
-    description: `<@${callerId(i)}> removed <@${person.id}> from <#${threadId}>.`,
-    color: COLOR.slate,
-  }));
   return ephemeral({ title: "Removed", description: `<@${person.id}> no longer has access to this thread.`, color: COLOR.green });
 }
 
