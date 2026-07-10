@@ -50,10 +50,11 @@ function envId(name: string, fallback: string): string {
 
 export const ONBOARDING_CONFIG = {
   ownerRoleId: envId("ONBOARDING_OWNER_ROLE_ID", "1491942285393399868"),
-  managerRoleId: envId("ONBOARDING_MANAGER_ROLE_ID", "1300564989635203132"),
+  managerRoleId: envId("ONBOARDING_MANAGER_ROLE_ID", "1525129998879424623"),
   activeDeveloperRoleId: envId("ONBOARDING_ACTIVE_DEV_ROLE_ID", "850544252483534899"),
   gmgAccessRoleId: envId("ONBOARDING_PartnerStudio_ACCESS_ROLE_ID", "1477750579563462718"),
   termsChannelId: envId("ONBOARDING_TERMS_CHANNEL_ID", "1469700905669492887"),
+  createPrivateChannelId: envId("ONBOARDING_CREATE_PRIVATE_CHANNEL_ID", "1473745329353392188"),
   ownerLogChannelId: envId("ONBOARDING_OWNER_LOG_CHANNEL_ID", "1306597648144531506"),
   managerLogChannelId: envId("ONBOARDING_MANAGER_LOG_CHANNEL_ID", "1524537888682016829"),
   gmgCategoryId: envId("ONBOARDING_PartnerStudio_CATEGORY_ID", "1481462319119601836"),
@@ -1125,12 +1126,26 @@ function rulesEmbed(personLabel: string): Embed {
 
 /* -------------------------------------------------------- /add-here /remove-here */
 
-async function threadCategoryOk(threadId: string): Promise<boolean> {
+export function isAllowedThreadAccessTarget(input: {
+  threadParentId: string | null | undefined;
+  parentParentId: string | null | undefined;
+}): boolean {
+  return (
+    input.parentParentId === ONBOARDING_CONFIG.gmgCategoryId ||
+    input.threadParentId === ONBOARDING_CONFIG.termsChannelId ||
+    input.threadParentId === ONBOARDING_CONFIG.createPrivateChannelId
+  );
+}
+
+async function threadAccessTargetOk(threadId: string): Promise<boolean> {
   const thread = await getChannel(threadId);
   if (!thread?.parent_id) return false;
   // thread.parent_id is the text channel; that channel's parent_id is the category.
   const parent = await getChannel(thread.parent_id);
-  return parent?.parent_id === ONBOARDING_CONFIG.gmgCategoryId;
+  return isAllowedThreadAccessTarget({
+    threadParentId: thread.parent_id,
+    parentParentId: parent?.parent_id,
+  });
 }
 
 export async function handleAddHereCommand(i: RawInteraction): Promise<Payload> {
@@ -1140,12 +1155,12 @@ export async function handleAddHereCommand(i: RawInteraction): Promise<Payload> 
   const person = userOption(i, "person");
   const threadId = i.channel_id ?? "";
   if (!person || !threadId) {
-    return ephemeral({ title: "Run this in a thread", description: "Use `/add-here @person` inside the project thread.", color: COLOR.gold });
+    return ephemeral({ title: "Run this in a thread", description: "Use `/add-here @person` inside a project, agreement, or create-private thread.", color: COLOR.gold });
   }
-  if (!(await threadCategoryOk(threadId))) {
+  if (!(await threadAccessTargetOk(threadId))) {
     return ephemeral({
-      title: "Not a project thread",
-      description: "This only works in threads under the Moonlit Studio project category.",
+      title: "Not an allowed thread",
+      description: `This only works in project threads under the PartnerStudio category, agreement threads under <#${ONBOARDING_CONFIG.termsChannelId}>, or threads under <#${ONBOARDING_CONFIG.createPrivateChannelId}>.`,
       color: COLOR.gold,
     });
   }
@@ -1168,7 +1183,14 @@ export async function handleRemoveHereCommand(i: RawInteraction): Promise<Payloa
   const person = userOption(i, "person");
   const threadId = i.channel_id ?? "";
   if (!person || !threadId) {
-    return ephemeral({ title: "Run this in a thread", description: "Use `/remove-here @person` inside the project thread.", color: COLOR.gold });
+    return ephemeral({ title: "Run this in a thread", description: "Use `/remove-here @person` inside an allowed thread.", color: COLOR.gold });
+  }
+  if (!(await threadAccessTargetOk(threadId))) {
+    return ephemeral({
+      title: "Not an allowed thread",
+      description: `This only works in project threads under the PartnerStudio category, agreement threads under <#${ONBOARDING_CONFIG.termsChannelId}>, or threads under <#${ONBOARDING_CONFIG.createPrivateChannelId}>.`,
+      color: COLOR.gold,
+    });
   }
   const ok = await removeThreadMember(threadId, person.id);
   if (!ok) {

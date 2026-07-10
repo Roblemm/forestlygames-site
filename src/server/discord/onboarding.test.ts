@@ -5,8 +5,10 @@ import {
   formatOnboardingErrorMessage,
   interactionUserLabel,
   isOnboardingCommandName,
+  isAllowedThreadAccessTarget,
   onboardingPanelPayload,
   onboardingStartPayload,
+  ONBOARDING_CONFIG,
   selectActiveOnboardingProjects,
 } from "./onboarding";
 
@@ -90,6 +92,37 @@ describe("onboarding panel responses", () => {
     assert.equal(
       formatOnboardingErrorMessage(new Error("duplicate key value violates unique constraint")),
       "duplicate key value violates unique constraint",
+    );
+  });
+
+  it("allows add-here and remove-here in project, agreement, and create-private threads", () => {
+    assert.equal(
+      isAllowedThreadAccessTarget({
+        threadParentId: "project-thread-parent",
+        parentParentId: ONBOARDING_CONFIG.gmgCategoryId,
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedThreadAccessTarget({
+        threadParentId: ONBOARDING_CONFIG.termsChannelId,
+        parentParentId: null,
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedThreadAccessTarget({
+        threadParentId: ONBOARDING_CONFIG.createPrivateChannelId,
+        parentParentId: null,
+      }),
+      true,
+    );
+    assert.equal(
+      isAllowedThreadAccessTarget({
+        threadParentId: "some-other-channel",
+        parentParentId: "some-other-category",
+      }),
+      false,
     );
   });
 });
