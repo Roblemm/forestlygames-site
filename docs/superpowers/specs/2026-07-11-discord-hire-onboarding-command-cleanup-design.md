@@ -144,6 +144,22 @@ For onboarding, the normal case will usually be `Person hire`, but the underlyin
 
 This keeps the two flows consistent and prevents one-off logic from drifting.
 
+#### `/begin-agreement` thread naming
+
+When `/begin-agreement` starts or refreshes an agreement flow, the agreement thread should be renamed to match:
+
+- the name of the person being onboarded
+- plus the role / position being onboarded for
+
+The thread name should update once the role is known, not stay as a generic placeholder.
+
+The naming goal is fast human scanning in Discord:
+
+- managers should be able to tell who the agreement belongs to
+- managers should be able to tell what role it is for
+
+If implementation needs a fallback before role entry is complete, it may use the person name first and then rename again after terms are submitted, but the final state must include both person and role.
+
 ### 4. Panel Changes
 
 #### Project panel
@@ -237,6 +253,7 @@ Implementation should cover:
 - `/hire` shows the open-item picker when items exist
 - `/hire` supports both `Person hire` and `Budget item`
 - onboarding mirrors the same open-item behavior
+- `/begin-agreement` renames the thread to person plus role
 - review defaults to `Needs review`
 - operator can disable review
 - panels render separate `Person` and `Position`
