@@ -7,9 +7,11 @@ import {
   fetchDiscordChannel,
   getApplicationBotEnv,
   hasApplicationReviewerRole,
+  inferDisplayNameFromThreadName,
   isThreadChannel,
   joinApplicationThreads,
   joinThread,
+  parseReviewFromThreadName,
   planApplicationThreadUpdateFromCurrentName,
   planApplicationThreadUpdate,
   renameThread,
@@ -24,6 +26,7 @@ export const runtime = "nodejs";
 const EPHEMERAL = 64;
 const RESPONSE_CHANNEL_MESSAGE = 4;
 const RESPONSE_DEFERRED_CHANNEL_MESSAGE = 5;
+const RESPONSE_MODAL = 9;
 
 const BTN_SECONDARY = 2;
 const BTN_SUCCESS = 3;
@@ -82,6 +85,7 @@ type DiscordInteraction = {
     name?: string;
     custom_id?: string;
     options?: DiscordCommandOption[];
+    components?: DiscordModalRow[];
   };
 };
 
@@ -90,6 +94,35 @@ type DiscordCommandOption = {
   type: number;
   value?: string | number | boolean;
   options?: DiscordCommandOption[];
+};
+
+type DiscordModalTextInput = {
+  type: 4;
+  custom_id: string;
+  value?: string;
+};
+
+type DiscordModalRow = {
+  components?: DiscordModalTextInput[];
+};
+
+type DiscordModalPayload = {
+  custom_id: string;
+  title: string;
+  components: Array<{
+    type: 1;
+    components: Array<{
+      type: 4;
+      custom_id: string;
+      label: string;
+      style: 1 | 2;
+      required?: boolean;
+      min_length?: number;
+      max_length?: number;
+      placeholder?: string;
+      value?: string;
+    }>;
+  }>;
 };
 
 function verifyRequest(publicKey: string, signature: string, timestamp: string, body: string): boolean {
@@ -151,6 +184,80 @@ function reviewerAttribution(interaction: DiscordInteraction): string {
 
 function publicActionResponse(interaction: DiscordInteraction, content: string): DiscordPayload {
   return plainResponse(`${content}\n${reviewerAttribution(interaction)}`, { public: true });
+}
+
+function buildRenameRoleModal(opts: { source: "panel" | "command"; required: boolean }): DiscordModalPayload {
+  return {
+    custom_id: `app:rename_modal:${opts.source}:${opts.required ? "required" : "optional"}`,
+    title: opts.source === "panel" ? "Rename thread" : "Rename / role",
+    components: [
+      {
+        type: 1,
+        components: [
+          {
+            type: 4,
+            custom_id: "role",
+            label: opts.required ? "Role" : "Role (optional)",
+            style: 1,
+            required: opts.required,
+            min_length: opts.required ? 1 : undefined,
+            max_length: 60,
+            placeholder: opts.required ? "Scripter, Builder, UI Designer..." : "Leave blank to keep or infer the current role",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function modalValue(interaction: DiscordInteraction, fieldId: string): string {
+  for (const row of interaction.data?.components ?? []) {
+    for (const component of row.components ?? []) {
+      if (component.custom_id === fieldId) return (component.value ?? "").trim();
+    }
+  }
+  return "";
+}
+
+function parseRenameModalCustomId(customId: string): { source: "panel" | "command"; required: boolean } | null {
+  const [, action, sourceRaw, requiredRaw] = customId.split(":");
+  if (action !== "rename_modal") return null;
+  if (sourceRaw !== "panel" && sourceRaw !== "command") return null;
+  return {
+    source: sourceRaw,
+    required: requiredRaw === "required",
+  };
+}
+
+function buildTierRatingModal(tier: number): DiscordModalPayload {
+  return {
+    custom_id: `app:tier_rating:${tier}`,
+    title: `Tier ${tier} rating`,
+    components: [
+      {
+        type: 1,
+        components: [
+          {
+            type: 4,
+            custom_id: "rating",
+            label: "Rating (1-10)",
+            style: 1,
+            required: true,
+            min_length: 1,
+            max_length: 2,
+            placeholder: "1 to 10",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function parseTierRatingModalCustomId(customId: string): number | null {
+  const [, action, tierRaw] = customId.split(":");
+  if (action !== "tier_rating") return null;
+  const tier = Number(tierRaw);
+  return tier >= 1 && tier <= 3 ? tier : null;
 }
 
 function isPublicApplicationAction(interaction: DiscordInteraction): boolean {
@@ -388,6 +495,93 @@ async function handleApplicationButton(interaction: DiscordInteraction): Promise
   });
 }
 
+async function handleRenameModalSubmit(interaction: DiscordInteraction): Promise<DiscordPayload> {
+  const env = getApplicationBotEnv();
+  if (!env.token || !env.guildId) {
+    return plainResponse("Application bot env is missing `APPLICATION_BOT_TOKEN` or `APPLICATION_GUILD_ID`.");
+  }
+
+  const channelId = interaction.channel_id;
+  const guildId = interaction.guild_id ?? env.guildId;
+  if (!channelId) {
+    return plainResponse("Discord did not include a channel id for this rename.");
+  }
+
+  const modal = parseRenameModalCustomId(interaction.data?.custom_id ?? "");
+  if (!modal) return plainResponse("That rename prompt is not recognized.");
+
+  const rawRole = modalValue(interaction, "role");
+  if (modal.required && !rawRole) {
+    return plainResponse("Enter a role before renaming this thread.");
+  }
+
+  const channel = await fetchDiscordChannel(channelId, { token: env.token });
+  if (!isThreadChannel(channel)) {
+    return plainResponse("Run this command inside the applicant thread you want to update.");
+  }
+
+  await joinThread(channelId, { token: env.token });
+
+  const displayName =
+    await resolveApplicantDisplayName({
+      guildId,
+      channelId,
+      commandMember: interaction.member ?? null,
+      token: env.token,
+    });
+  const role = await resolveApplicationRole({
+    channelId,
+    currentThreadName: channel.name,
+    displayName,
+    explicitRole: rawRole,
+    token: env.token,
+  });
+  const plan = planApplicationThreadUpdate({
+    action: "rename",
+    currentThreadName: channel.name,
+    displayName,
+    role,
+  });
+
+  await renameThread(channelId, plan.newName, { token: env.token });
+  return publicActionResponse(interaction, `Renamed this thread as \`${plan.newName}\`.`);
+}
+
+async function handleTierRatingModalSubmit(interaction: DiscordInteraction): Promise<DiscordPayload> {
+  const env = getApplicationBotEnv();
+  if (!env.token || !env.guildId) {
+    return plainResponse("Application bot env is missing `APPLICATION_BOT_TOKEN` or `APPLICATION_GUILD_ID`.");
+  }
+
+  const tier = parseTierRatingModalCustomId(interaction.data?.custom_id ?? "");
+  if (!tier) return plainResponse("That rating prompt is not recognized.");
+
+  const channelId = interaction.channel_id;
+  if (!channelId) {
+    return plainResponse("Discord did not include a channel id for this review.");
+  }
+
+  const channel = await fetchDiscordChannel(channelId, { token: env.token });
+  if (!isThreadChannel(channel)) {
+    return plainResponse("Run this command inside the applicant thread you want to update.");
+  }
+
+  const rating = optionNumber(modalValue(interaction, "rating"));
+  if (rating == null || rating < 1 || rating > 10) {
+    return plainResponse("Enter a rating from 1 to 10.");
+  }
+
+  const plan = planApplicationThreadUpdateFromCurrentName({
+    action: "review",
+    currentThreadName: channel.name,
+    tier,
+    rating,
+  });
+
+  await renameThread(channelId, plan.newName, { token: env.token });
+  return plainResponse(`Updated this thread to \`${plan.newName}\`.`);
+}
+
 function isAuthorizedReviewer(interaction: DiscordInteraction, adminUserIds: Set<string>): boolean {
   const uid = userId(interaction);
   if (uid && adminUserIds.has(uid)) return true;
@@ -427,6 +621,41 @@ export async function POST(request: Request) {
     });
   }
 
+  if (interaction.type === 3 && interaction.data?.custom_id === "app:rename") {
+    return Response.json({
+      type: RESPONSE_MODAL,
+      data: buildRenameRoleModal({ source: "panel", required: true }),
+    });
+  }
+
+  if (interaction.type === 3 && (interaction.data?.custom_id ?? "").startsWith("app:tier:")) {
+    const tier = Number((interaction.data?.custom_id ?? "").split(":")[2] ?? "");
+    if (tier >= 1 && tier <= 3) {
+      const channelId = interaction.channel_id;
+      if (!channelId) {
+        return Response.json({
+          type: RESPONSE_CHANNEL_MESSAGE,
+          data: plainResponse("Discord did not include a channel id for this review."),
+        });
+      }
+      const channel = await fetchDiscordChannel(channelId, { token: env.token });
+      if (!isThreadChannel(channel)) {
+        return Response.json({
+          type: RESPONSE_CHANNEL_MESSAGE,
+          data: plainResponse("Run this command inside the applicant thread you want to update."),
+        });
+      }
+      const displayName = inferDisplayNameFromThreadName(channel.name) ?? "applicant";
+      const existing = parseReviewFromThreadName(channel.name, displayName);
+      if (existing.rating == null) {
+        return Response.json({
+          type: RESPONSE_MODAL,
+          data: buildTierRatingModal(tier),
+        });
+      }
+    }
+  }
+
   if (interaction.type === 3) {
     after(async () => {
       let payload: DiscordPayload;
@@ -440,6 +669,23 @@ export async function POST(request: Request) {
     });
 
     return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: isPublicApplicationAction(interaction) ? {} : { flags: EPHEMERAL } });
+  }
+
+  if (interaction.type === 5) {
+    after(async () => {
+      let payload: DiscordPayload;
+      try {
+        payload = (interaction.data?.custom_id ?? "").startsWith("app:rename_modal:")
+          ? await handleRenameModalSubmit(interaction)
+          : await handleTierRatingModalSubmit(interaction);
+      } catch (error) {
+        console.error("[application bot modal]", error);
+        payload = plainResponse("The application prompt failed. Check the app server logs for details.");
+      }
+      await sendFollowup(env.applicationId, interaction.token, payload);
+    });
+
+    return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: {} });
   }
 
   if (
@@ -466,6 +712,14 @@ export async function POST(request: Request) {
     });
   }
 
+  const command = commandIntent(interaction);
+  if ((command.name === "rename" || command.name === "rn") && !String(command.options.role ?? "").trim()) {
+    return Response.json({
+      type: RESPONSE_MODAL,
+      data: buildRenameRoleModal({ source: "command", required: false }),
+    });
+  }
+
   after(async () => {
     let payload: DiscordPayload;
     try {
@@ -479,3 +733,11 @@ export async function POST(request: Request) {
 
   return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: isPublicApplicationAction(interaction) ? {} : { flags: EPHEMERAL } });
 }
+
+export const __applicationRouteTestHooks = {
+  buildRenameRoleModal,
+  buildTierRatingModal,
+  parseRenameModalCustomId,
+  parseTierRatingModalCustomId,
+  modalValue,
+};

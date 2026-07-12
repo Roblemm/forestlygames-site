@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import dotenv from "dotenv";
+import { eq } from "drizzle-orm";
+
+import { getDb } from "@/db";
+import { commitments, payments } from "@/db/schema";
+import { getDiscordBudgetProjects, getOpenCommitmentsForProject } from "@/lib/budget/queries";
+import { getDiscordCommitments } from "@/lib/budget/queries/discord-studio";
+import { __discordRouteTestHooks } from "./route";
+
+dotenv.config({ path: ".env.local" });
+
+describe("pay wizard", () => {
+  it("renders the payment-method step for a public commitment code", async () => {
+    const projects = await getDiscordBudgetProjects();
+    let publicCode: string | null = null;
+
+    for (const project of projects) {
+      const open = await getOpenCommitmentsForProject(project.id);
+      const match = open.find((item) => item.publicCode);
+      if (match?.publicCode) {
+        publicCode = match.publicCode;
+        break;
+      }
+    }
+
+    assert.ok(publicCode, "expected at least one open commitment with a public code");
+
+    const payload = await __discordRouteTestHooks.payMethodStep(
+      { assetBase: null, userId: "test-user" },
+      publicCode,
+    );
+
+    assert.equal(payload.embeds?.[0]?.title, "💰  Pay · Pick a method");
+    assert.match(String(payload.components?.[0]?.components?.[0]?.custom_id ?? ""), /^pay:next_method:/);
+  });
+});
+
+describe("hire wizard helpers", () => {
+  it("round-trips hire type and review selections with compact values", () => {
+    const raw = __discordRouteTestHooks.hireTypeSelectionValue("budget_item", "review_done");
+    assert.equal(raw, "b:d");
+    assert.deepEqual(__discordRouteTestHooks.parseHireTypeSelection(raw), {
+      commitmentType: "budget_item",
+      reviewDefault: "review_done",
+    });
+  });
+
+  it("round-trips hire modal custom ids with open budget item context", () => {
+    const customId = __discordRouteTestHooks.buildHireModalCustomId({
+      projectId: "project-123",
+      currency: "ROBUX",
+      openRoleId: "role-456",
+      commitmentType: "person_hire",
+      reviewDefault: "needs_review",
+    });
+
+    assert.deepEqual(__discordRouteTestHooks.parseHireModalCustomId(customId), {
+      projectId: "project-123",
+      currency: "ROBUX",
+      openRoleId: "role-456",
+      commitmentType: "person_hire",
+      reviewDefault: "needs_review",
+    });
+  });
+});
+
+describe("pending commitment handling", () => {
+  it("clears pending payment rows when a commitment is moved out of pending", async () => {
+    const db = getDb();
+    const [project] = await getDiscordBudgetProjects();
+    assert.ok(project, "expected at least one project for pending-payment regression test");
+
+    const publicCode = `TP${Date.now()}`;
+    const [commitment] = await db.insert(commitments).values({
+      projectId: project.id,
+      personLabel: "Pending Regression · Builder",
+      amount: "125.00",
+      currency: "USD",
+      status: "APPROVED",
+      publicCode,
+      agreementNeedsReview: false,
+    }).returning({ id: commitments.id });
+
+    try {
+      await db.insert(payments).values({
+        commitmentId: commitment.id,
+        amount: "125.00",
+        status: "Pending",
+        paidAt: new Date(),
+      });
+
+      const before = await getDiscordCommitments({ search: publicCode, limit: 20 });
+      assert.equal(before[0]?.pending, 125);
+
+      await __discordRouteTestHooks.clearPendingPaymentsForCommitment(commitment.id);
+
+      const after = await getDiscordCommitments({ search: publicCode, limit: 20 });
+      assert.equal(after[0]?.pending, 0);
+    } finally {
+      await db.delete(payments).where(eq(payments.commitmentId, commitment.id));
+      await db.delete(commitments).where(eq(commitments.id, commitment.id));
+    }
+  });
+
+  it("shows a pending-commitment selector on the pending payments panel", async () => {
+    const db = getDb();
+    const [project] = await getDiscordBudgetProjects();
+    assert.ok(project, "expected at least one project for pending-panel regression test");
+
+    const publicCode = `TP${Date.now()}B`;
+    const [commitment] = await db.insert(commitments).values({
+      projectId: project.id,
+      personLabel: "Pending Panel · Scripter",
+      amount: "75.00",
+      currency: "USD",
+      status: "APPROVED",
+      publicCode,
+      agreementNeedsReview: false,
+    }).returning({ id: commitments.id });
+
+    try {
+      await db.insert(payments).values({
+        commitmentId: commitment.id,
+        amount: "75.00",
+        status: "Pending",
+        paidAt: new Date(),
+      });
+
+      const payload = await __discordRouteTestHooks.pendingPaymentsView({
+        assetBase: null,
+        userId: "test-user",
+      });
+
+      const selectRow = payload.components?.find((row) =>
+        row.components.some((component) => component.type === 3 && component.custom_id === "commitment:select"),
+      );
+
+      assert.ok(selectRow, "expected pending payments view to expose a commitment picker");
+      const selectComponent = selectRow.components.find((component) => component.type === 3);
+      assert.ok(selectComponent && "options" in selectComponent && Array.isArray(selectComponent.options));
+      assert.equal(selectComponent.options.length > 0, true);
+      assert.equal(JSON.stringify(payload).includes("Mark another pending"), true);
+    } finally {
+      await db.delete(payments).where(eq(payments.commitmentId, commitment.id));
+      await db.delete(commitments).where(eq(commitments.id, commitment.id));
+    }
+  });
+
+  it("only allows approved or planned commitments to enter pending selection mode", () => {
+    assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("APPROVED", 100), true);
+    assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("PLANNED", 100), true);
+    assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("PAID", 100), false);
+    assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("CANCELLED", 100), false);
+  });
+});

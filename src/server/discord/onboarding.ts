@@ -38,6 +38,7 @@ import {
   projectOnboardings,
 } from "../../db/schema";
 import { getProjectById, getProjectsWithStudios, nextCommitmentPublicCode } from "@/lib/budget/queries";
+import { composeDiscordCommitmentLabel } from "@/lib/commitment-person-slot";
 
 /* ------------------------------------------------------------------ config */
 
@@ -88,6 +89,7 @@ const COLOR = {
 
 const EPHEMERAL = 64;
 const FOOTER = "ForestlyGames onboarding";
+type AgreementReviewDefault = "needs_review" | "review_done";
 
 /* -------------------------------------------------------------- interaction */
 
@@ -186,6 +188,16 @@ async function addThreadMember(threadId: string, userId: string): Promise<boolea
 async function removeThreadMember(threadId: string, userId: string): Promise<boolean> {
   const res = await discordFetch(`/channels/${threadId}/thread-members/${userId}`, { method: "DELETE" });
   return !!res && (res.ok || res.status === 204);
+}
+
+async function renameThread(threadId: string, name: string): Promise<boolean> {
+  const trimmed = name.trim();
+  if (!trimmed) return false;
+  const res = await discordFetch(`/channels/${threadId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name: trimmed.slice(0, 100) }),
+  });
+  return !!res && res.ok;
 }
 
 async function grantRole(userId: string, roleId: string): Promise<boolean> {
@@ -313,8 +325,71 @@ function parseDate(value: string): string | null {
   return Number.isNaN(d.getTime()) ? null : v;
 }
 
+export function agreementDeadlineField(projectDueDate: string | null): {
+  label: string;
+  placeholder: string;
+} {
+  if (projectDueDate) {
+    return {
+      label: `Deadline (project due ${projectDueDate})`,
+      placeholder: "Enter YYYY-MM-DD",
+    };
+  }
+  return {
+    label: "Deadline (YYYY-MM-DD)",
+    placeholder: "2026-08-01",
+  };
+}
+
 function fmtUsd(amount: number): string {
   return `$${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+export function buildAgreementThreadName(personLabel: string, role: string | null | undefined): string {
+  const person = personLabel.trim() || "hire";
+  const roleLabel = (role ?? "").trim();
+  return roleLabel ? `${person} - ${roleLabel}`.slice(0, 100) : person.slice(0, 100);
+}
+
+export function buildAgreementReviewChoice(line: string, reviewDefault: AgreementReviewDefault): string {
+  return `${line}:${reviewDefault === "needs_review" ? "r" : "d"}`;
+}
+
+export function parseAgreementReviewChoice(value: string): { line: string; reviewDefault: AgreementReviewDefault } {
+  const [lineRaw = "new", reviewRaw = "r"] = value.split(":");
+  return {
+    line: lineRaw || "new",
+    reviewDefault: reviewRaw === "d" ? "review_done" : "needs_review",
+  };
+}
+
+export function agreementReviewPromptPayload(opts: {
+  onboardingId: string;
+  personLabel: string;
+  projectName: string;
+  line: string;
+  lineLabel: string;
+}): Payload {
+  return {
+    flags: EPHEMERAL,
+    embeds: [
+      embed({
+        title: `Agreement · ${opts.personLabel}`,
+        description: `Using **${opts.lineLabel}** for **${opts.projectName}**.\nPick the review state before entering the terms.`,
+        color: COLOR.azure,
+        fields: [
+          { name: "Budget item", value: opts.lineLabel, inline: true },
+          { name: "Review default", value: "Needs review", inline: true },
+        ],
+      }),
+    ],
+    components: [
+      actionRow(
+        button({ id: `onb:agrreview:${opts.onboardingId}:${buildAgreementReviewChoice(opts.line, "needs_review")}`, label: "Needs review", style: 1, emoji: "🟡" }),
+        button({ id: `onb:agrreview:${opts.onboardingId}:${buildAgreementReviewChoice(opts.line, "review_done")}`, label: "Review done", style: 2, emoji: "✅" }),
+      ),
+    ],
+  };
 }
 
 async function upsertDiscordUser(id: string, label: string): Promise<void> {
@@ -373,6 +448,12 @@ async function loadHireLabel(personId: string): Promise<string> {
   const db = getDb();
   const [hire] = await db.select().from(discordUsers).where(eq(discordUsers.id, personId)).limit(1);
   return hire?.displayName ?? hire?.username ?? `user ${personId}`;
+}
+
+async function getOpenRoleLabel(openRoleId: string): Promise<string | null> {
+  const db = getDb();
+  const [openRole] = await db.select({ role: openRoles.role }).from(openRoles).where(eq(openRoles.id, openRoleId)).limit(1);
+  return openRole?.role ?? null;
 }
 
 async function createOnboardingRecord(input: {
@@ -630,6 +711,7 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
 
   await upsertDiscordUser(person.id, person.label);
   await addThreadMember(threadId, person.id);
+  await renameThread(threadId, buildAgreementThreadName(person.label, null));
 
   // Upsert the agreement-thread row and link it to the onboarding.
   await db
@@ -673,6 +755,17 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
     { label: "➕ New budget line", value: "new", description: "No open role — create a fresh commitment" },
   ];
 
+  if (roles.length === 0) {
+    const project = await getProjectById(onboarding.projectId);
+    return agreementReviewPromptPayload({
+      onboardingId: onboarding.id,
+      personLabel: person.label,
+      projectName: project?.project.name ?? "project",
+      line: "new",
+      lineLabel: "New budget line",
+    });
+  }
+
   return {
     flags: EPHEMERAL,
     embeds: [
@@ -686,7 +779,7 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
       actionRow({
         type: 3,
         custom_id: `onb:agrline:${onboarding.id}`,
-        placeholder: "Choose a budget line…",
+        placeholder: "Choose a budget item…",
         options,
       }),
     ],
@@ -695,11 +788,27 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
 
 /* ------------------------------------------------------- budget line -> modal */
 
-export function buildAgreementTermsModal(customId: string, i: RawInteraction) {
+export async function buildAgreementTermsModal(
+  customId: string,
+  i: RawInteraction,
+  opts?: { projectDueDate?: string | null },
+) {
   const onboardingId = customId.split(":")[2] ?? "";
-  const line = (i.data?.values ?? [])[0] ?? "new";
+  const choice = customId.startsWith("onb:agrreview:")
+    ? parseAgreementReviewChoice(customId.split(":").slice(3).join(":"))
+    : parseAgreementReviewChoice(((i.data?.values ?? [])[0] ?? "new:r"));
+  let projectDueDate = opts?.projectDueDate ?? null;
+  if (projectDueDate == null && onboardingId) {
+    const db = getDb();
+    const [onboarding] = await db.select().from(projectOnboardings).where(eq(projectOnboardings.id, onboardingId)).limit(1);
+    if (onboarding) {
+      const project = await getProjectById(onboarding.projectId);
+      projectDueDate = project?.project.targetDeadline ?? null;
+    }
+  }
+  const deadlineField = agreementDeadlineField(projectDueDate);
   return {
-    custom_id: `onb:agrterms:${onboardingId}:${line}`,
+    custom_id: `onb:agrterms:${onboardingId}:${choice.line}:${choice.reviewDefault}`,
     title: "Agreement terms",
     components: [
       {
@@ -717,7 +826,7 @@ export function buildAgreementTermsModal(customId: string, i: RawInteraction) {
       {
         type: 1,
         components: [
-          { type: 4, custom_id: "due_date", label: "Deadline (YYYY-MM-DD)", style: 1, required: true, min_length: 10, max_length: 10, placeholder: "2026-08-01" },
+          { type: 4, custom_id: "due_date", label: deadlineField.label, style: 1, required: true, min_length: 10, max_length: 10, placeholder: deadlineField.placeholder },
         ],
       },
       {
@@ -734,6 +843,7 @@ export async function handleAgreementTermsSubmit(i: RawInteraction): Promise<Pay
   const parts = (i.data?.custom_id ?? "").split(":");
   const onboardingId = parts[2] ?? "";
   const line = parts[3] ?? "new";
+  const reviewDefault = parts[4] === "review_done" ? "review_done" : "needs_review";
   const threadId = i.channel_id ?? "";
 
   const role = modalValue(i, "role");
@@ -767,6 +877,7 @@ export async function handleAgreementTermsSubmit(i: RawInteraction): Promise<Pay
       proposedDueDate: dueDate,
       notes: notes ?? undefined,
       status: "awaiting_signoff",
+      evidence: { reviewDefault },
       hireAgreedAt: null,
       managerAgreedAt: null,
       ownerAgreedAt: null,
@@ -778,6 +889,9 @@ export async function handleAgreementTermsSubmit(i: RawInteraction): Promise<Pay
     .update(projectOnboardings)
     .set({ role, updatedAt: new Date() })
     .where(eq(projectOnboardings.id, onboardingId));
+
+  const hireLabel = await loadHireLabel(onboarding.discordUserId);
+  await renameThread(threadId, buildAgreementThreadName(hireLabel, role));
 
   const project = await getProjectById(onboarding.projectId);
   const signoff = signoffPayload({
@@ -906,6 +1020,13 @@ export async function authorizeOnboardingComponent(
     return { ok: true };
   }
 
+  if (kind === "agrline" || kind === "agrreview") {
+    if (!isManagerOrOwner(i)) {
+      return { ok: false, payload: ephemeral({ title: "Not allowed", description: "Only managers or owners can set up agreement terms.", color: COLOR.gold }) };
+    }
+    return { ok: true };
+  }
+
   if (kind === "sign") {
     const who = parts[2] ?? "";
     const onboardingId = parts[3] ?? "";
@@ -967,6 +1088,27 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
       managerId,
       managerLabel: i ? interactionUserLabel(i) : `user ${managerId}`,
       role: null,
+    });
+  }
+
+  if (kind === "agrline") {
+    const onboardingId = parts[2] ?? "";
+    const line = i?.data?.values?.[0] ?? "new";
+    const ctx = await loadSignoffContext(onboardingId);
+    if (!ctx) {
+      return ephemeral({ title: "Expired", description: "This agreement is no longer active.", color: COLOR.gold });
+    }
+    const project = await getProjectById(ctx.onboarding.projectId);
+    const lineLabel =
+      line === "new"
+        ? "New budget line"
+        : (await getOpenRoleLabel(line)) ?? "Open budget item";
+    return agreementReviewPromptPayload({
+      onboardingId,
+      personLabel: await loadHireLabel(ctx.onboarding.discordUserId),
+      projectName: project?.project.name ?? "project",
+      line,
+      lineLabel,
     });
   }
 
@@ -1049,9 +1191,16 @@ async function finalizeAgreement(ctx: SignoffContext): Promise<void> {
   if (onboarding.channelAccessGrantedAt) return;
 
   const [hire] = await db.select().from(discordUsers).where(eq(discordUsers.id, onboarding.discordUserId)).limit(1);
-  const personLabel = hire?.displayName ?? hire?.username ?? `user ${onboarding.discordUserId}`;
+  const personName = hire?.displayName ?? hire?.username ?? `user ${onboarding.discordUserId}`;
+  const roleLabel = agreement.proposedRole ?? onboarding.role ?? "Developer";
+  const personLabel = composeDiscordCommitmentLabel({
+    type: "person_hire",
+    person: personName,
+    position: roleLabel,
+  });
   const amount = Number(agreement.proposedAmountUsd ?? 0);
   const project = await getProjectById(onboarding.projectId);
+  const reviewDefault = agreement.evidence?.reviewDefault === "review_done" ? "review_done" : "needs_review";
 
   // 1. Create the commitment (owner already approved -> no review needed).
   const publicCode = await nextCommitmentPublicCode();
@@ -1064,7 +1213,7 @@ async function finalizeAgreement(ctx: SignoffContext): Promise<void> {
       dueDate: agreement.proposedDueDate ?? null,
       status: "APPROVED",
       publicCode,
-      agreementNeedsReview: false,
+      agreementNeedsReview: reviewDefault !== "review_done",
       notes: agreement.notes ?? null,
     })
     .returning({ id: commitments.id });

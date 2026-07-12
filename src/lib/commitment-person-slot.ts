@@ -17,12 +17,22 @@ export type ParsedCommitmentPersonSlot = {
   suppressRawSubtext: boolean;
 };
 
+export type DiscordCommitmentIdentity = {
+  type: "person_hire" | "budget_item" | "open_role";
+  typeLabel: "Person hire" | "Budget item" | "Open role";
+  primaryLabel: string;
+  person: string | null;
+  position: string | null;
+  budgetItemName: string | null;
+  isOpenRole: boolean;
+};
+
 function isPlaceholderPerson(s: string): boolean {
   const t = s.trim();
   if (!t) return true;
   const compact = t.replace(/\s/g, "");
   return (
-    /^[\?…\.]+$/u.test(compact) ||
+    /^[\?.…]+$/u.test(compact) ||
     /^n\/a$/iu.test(t) ||
     /^tbd$/iu.test(t) ||
     /^open$/iu.test(t) ||
@@ -30,10 +40,18 @@ function isPlaceholderPerson(s: string): boolean {
   );
 }
 
+function splitCommitmentLabel(raw: string): string[] {
+  return raw
+    .trim()
+    .split(/\s*·\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
 /** Parse `person_label` into person / slot semantics for display and forms. */
 export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSlot {
-  const t = raw.trim();
-  if (!t) {
+  const trimmed = raw.trim();
+  if (!trimmed) {
     return {
       kind: "budget_line",
       person: null,
@@ -42,17 +60,18 @@ export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSl
       suppressRawSubtext: true,
     };
   }
-  const parts = t.split(/(?:Â·|·)/).map((s) => s.trim()).filter(Boolean);
-  if (parts.length === 1) {
-    const only = parts[0] ?? "";
+
+  const parts = splitCommitmentLabel(trimmed);
+  if (parts.length <= 1) {
     return {
       kind: "budget_line",
       person: null,
-      slot: only,
-      displayPrimary: only,
+      slot: trimmed,
+      displayPrimary: trimmed,
       suppressRawSubtext: true,
     };
   }
+
   const personPart = parts[0] ?? "";
   const slotPart = parts.slice(1).join(" · ");
   if (isPlaceholderPerson(personPart)) {
@@ -64,11 +83,12 @@ export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSl
       suppressRawSubtext: true,
     };
   }
+
   return {
     kind: "person_slot",
     person: personPart,
     slot: slotPart || null,
-    displayPrimary: `${personPart} · ${slotPart}`,
+    displayPrimary: slotPart ? `${personPart} · ${slotPart}` : personPart,
     suppressRawSubtext: true,
   };
 }
@@ -118,4 +138,59 @@ export function composeCommitmentPersonLabel(input: ComposeCommitmentLabelInput)
     return `OPEN · ${role}`;
   }
   return `${person} · ${role}`;
+}
+
+export function describeDiscordCommitmentIdentity(raw: string): DiscordCommitmentIdentity {
+  const parsed = parseCommitmentPersonSlot(raw);
+
+  if (parsed.kind === "person_slot") {
+    return {
+      type: "person_hire",
+      typeLabel: "Person hire",
+      primaryLabel: parsed.person ?? parsed.displayPrimary,
+      person: parsed.person,
+      position: parsed.slot,
+      budgetItemName: null,
+      isOpenRole: false,
+    };
+  }
+
+  if (parsed.kind === "open_role") {
+    return {
+      type: "open_role",
+      typeLabel: "Open role",
+      primaryLabel: parsed.slot ?? "Open role",
+      person: null,
+      position: parsed.slot,
+      budgetItemName: null,
+      isOpenRole: true,
+    };
+  }
+
+  return {
+    type: "budget_item",
+    typeLabel: "Budget item",
+    primaryLabel: parsed.slot ?? parsed.displayPrimary,
+    person: null,
+    position: null,
+    budgetItemName: parsed.slot ?? parsed.displayPrimary,
+    isOpenRole: false,
+  };
+}
+
+export function composeDiscordCommitmentLabel(input:
+  | { type: "person_hire"; person: string; position: string }
+  | { type: "budget_item"; budgetItemName: string }
+): string {
+  if (input.type === "budget_item") {
+    const budgetItemName = input.budgetItemName.trim();
+    if (!budgetItemName) throw new Error("Budget item name is required");
+    return budgetItemName;
+  }
+
+  const person = input.person.trim();
+  const position = input.position.trim();
+  if (!person) throw new Error("Person is required");
+  if (!position) throw new Error("Position is required");
+  return `${person} · ${position}`;
 }

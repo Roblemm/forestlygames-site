@@ -20,22 +20,6 @@ export const guildCommands = [
     description: "List commitments and their status in a Discord-friendly view",
     type: 1,
     default_member_permissions: "0",
-    options: [
-      {
-        name: "status",
-        description: "Filter by commitment status",
-        type: 3,
-        required: false,
-        choices: [
-          { name: "Approved", value: "APPROVED" },
-          { name: "Planned", value: "PLANNED" },
-          { name: "Paid", value: "PAID" },
-          { name: "Cancelled", value: "CANCELLED" },
-          { name: "Needs review", value: "NEEDS_REVIEW" },
-        ],
-      },
-      { name: "search", description: "Search by project or person", type: 3, required: false },
-    ],
   },
   {
     name: "commitment",
@@ -44,28 +28,6 @@ export const guildCommands = [
     default_member_permissions: "0",
     options: [
       { name: "search", description: "Search by project or person", type: 3, required: false },
-    ],
-  },
-  {
-    name: "status",
-    description: "Quickly change a commitment status or review flag",
-    type: 1,
-    default_member_permissions: "0",
-    options: [
-      { name: "search", description: "Search by project or person", type: 3, required: false },
-      {
-        name: "set",
-        description: "Status or review state to apply",
-        type: 3,
-        required: false,
-        choices: [
-          { name: "Approved", value: "APPROVED" },
-          { name: "Planned", value: "PLANNED" },
-          { name: "Cancelled", value: "CANCELLED" },
-          { name: "Needs review", value: "NEEDS_REVIEW" },
-          { name: "Review done", value: "REVIEW_DONE" },
-        ],
-      },
     ],
   },
   {
@@ -103,7 +65,7 @@ export const guildCommands = [
     ],
   },
   {
-    name: "view",
+    name: "projects",
     description: "Open a project budget panel with commitment add and edit actions",
     type: 1,
     default_member_permissions: "0",
