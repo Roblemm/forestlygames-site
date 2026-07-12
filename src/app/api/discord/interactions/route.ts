@@ -716,8 +716,8 @@ function wizardEmbed(opts: WizardOpts): DiscordEmbed {
     ),
     title: opts.title,
     description: [
-      `**Step ${opts.step} of ${opts.totalSteps}** · ${opts.prompt}`,
-      opts.ctx.userId ? `Started by <@${opts.ctx.userId}> · ${relTs(new Date())}` : relTs(new Date()),
+      `**Step ${opts.step} of ${opts.totalSteps}** Â· ${opts.prompt}`,
+      opts.ctx.userId ? `Started by <@${opts.ctx.userId}> Â· ${relTs(new Date())}` : relTs(new Date()),
     ].join("\n"),
     color: accent,
     fields: opts.state,
@@ -726,7 +726,7 @@ function wizardEmbed(opts: WizardOpts): DiscordEmbed {
 }
 
 function wizardNotChosen(): string {
-  return "_Pending…_";
+  return "_Pendingâ€¦_";
 }
 
 function wizardNavRow(opts: {
@@ -737,18 +737,18 @@ function wizardNavRow(opts: {
   const buttons: DiscordButton[] = [];
   if (opts.back) {
     buttons.push(
-      button({ id: opts.back.id, label: opts.back.label, style: BTN_SECONDARY, emoji: "⬅️" }),
+      button({ id: opts.back.id, label: opts.back.label, style: BTN_SECONDARY, emoji: "â¬…ï¸" }),
     );
   }
   buttons.push(
-    button({ id: `${opts.flow}:cancel`, label: "Cancel", style: BTN_SECONDARY, emoji: "❌" }),
+    button({ id: `${opts.flow}:cancel`, label: "Cancel", style: BTN_SECONDARY, emoji: "âŒ" }),
   );
   buttons.push(
     button({
       id: `${opts.flow}:restart`,
       label: "Start over",
       style: BTN_SECONDARY,
-      emoji: "🔄",
+      emoji: "ðŸ”„",
     }),
   );
   if (opts.extras) buttons.push(...opts.extras);
@@ -773,8 +773,8 @@ function wizardErrorPayload(
     ],
     components: [
       row(
-        button({ id: `${flow}:restart`, label: "Start over", style: BTN_PRIMARY, emoji: "🔄" }),
-        button({ id: "v:panel", label: "Admin panel", style: BTN_SECONDARY, emoji: "🌲" }),
+        button({ id: `${flow}:restart`, label: "Start over", style: BTN_PRIMARY, emoji: "ðŸ”„" }),
+        button({ id: "v:panel", label: "Admin panel", style: BTN_SECONDARY, emoji: "ðŸŒ²" }),
       ),
     ],
   };
@@ -786,7 +786,7 @@ function wizardCanceledPayload(ctx: ViewCtx, flow: "hire" | "pay"): DiscordPaylo
     embeds: [
       makeEmbed(ctx, {
         ...author(ctx, isPay ? "Record a payment" : "Create a commitment", ASSET_FOOTER_ICON),
-        title: `❌  ${isPay ? "Payment" : "Hire"} wizard canceled`,
+        title: `âŒ  ${isPay ? "Payment" : "Hire"} wizard canceled`,
         description: "No changes were made.",
         color: COLOR_GOLD,
         ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -794,8 +794,8 @@ function wizardCanceledPayload(ctx: ViewCtx, flow: "hire" | "pay"): DiscordPaylo
     ],
     components: [
       row(
-        button({ id: `${flow}:restart`, label: "Start again", style: BTN_PRIMARY, emoji: "🔄" }),
-        button({ id: "v:panel", label: "Admin panel", style: BTN_SECONDARY, emoji: "🌲" }),
+        button({ id: `${flow}:restart`, label: "Start again", style: BTN_PRIMARY, emoji: "ðŸ”„" }),
+        button({ id: "v:panel", label: "Admin panel", style: BTN_SECONDARY, emoji: "ðŸŒ²" }),
       ),
     ],
   };
@@ -813,11 +813,11 @@ async function hireStudioStep(ctx: ViewCtx): Promise<DiscordPayload> {
     value: s.slug,
     description: clipLabel(
       s.budgetPolicy === "hard_cap"
-        ? `Hard cap ${fmtCompactUsd(s.cap)} · ${s.projectCount} project${s.projectCount === 1 ? "" : "s"}`
-        : `Flexible · ${s.projectCount} project${s.projectCount === 1 ? "" : "s"}`,
+        ? `Hard cap ${fmtCompactUsd(s.cap)} Â· ${s.projectCount} project${s.projectCount === 1 ? "" : "s"}`
+        : `Flexible Â· ${s.projectCount} project${s.projectCount === 1 ? "" : "s"}`,
       95,
     ),
-    emoji: { name: s.slug === "gmg" ? "🔥" : s.budgetPolicy === "hard_cap" ? "🌳" : "🌿" },
+    emoji: { name: s.slug === "gmg" ? "ðŸ”¥" : s.budgetPolicy === "hard_cap" ? "ðŸŒ³" : "ðŸŒ¿" },
   }));
 
   return {
@@ -827,7 +827,7 @@ async function hireStudioStep(ctx: ViewCtx): Promise<DiscordPayload> {
         flow: "hire",
         step: 1,
         totalSteps: 4,
-        title: "🪶  Hire · Pick a studio",
+        title: "ðŸª¶  Hire Â· Pick a studio",
         prompt: "Choose the studio that will own this commitment.",
         state: [
           { name: "Studio", value: wizardNotChosen(), inline: true },
@@ -837,7 +837,7 @@ async function hireStudioStep(ctx: ViewCtx): Promise<DiscordPayload> {
       }),
     ],
     components: [
-      selectRow(stringSelect({ id: "hire:next_studio", placeholder: "Pick a studio…", options })),
+      selectRow(stringSelect({ id: "hire:next_studio", placeholder: "Pick a studioâ€¦", options })),
       wizardNavRow({ flow: "hire" }),
     ],
   };
@@ -861,10 +861,10 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
           flow: "hire",
           step: 2,
           totalSteps: 4,
-          title: "🪶  Hire · No hireable projects",
+          title: "ðŸª¶  Hire Â· No hireable projects",
           prompt: `${studio.name} has no active projects or released projects with budget left.`,
           state: [
-            { name: "Studio", value: `✓ ${studio.name}`, inline: true },
+            { name: "Studio", value: `âœ“ ${studio.name}`, inline: true },
             { name: "Project", value: "_None available_", inline: true },
             { name: "Currency", value: wizardNotChosen(), inline: true },
           ],
@@ -886,7 +886,7 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
         : `${p.status}${p.isOverhead ? " - overhead" : ""} - ${fmtCompactUsd(Math.max(p.remainingBudget, 0))} available`,
       95,
     ),
-    emoji: { name: p.isOverhead ? "🌿" : p.status === "Released" ? "🚀" : "🌳" },
+    emoji: { name: p.isOverhead ? "ðŸŒ¿" : p.status === "Released" ? "ðŸš€" : "ðŸŒ³" },
   }));
 
   return {
@@ -896,17 +896,17 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
         flow: "hire",
         step: 2,
         totalSteps: 4,
-        title: "🪶  Hire · Pick a project",
+        title: "ðŸª¶  Hire Â· Pick a project",
         prompt: `Pick which ${studio.name} project or overhead line this commitment funds.`,
         state: [
-          { name: "Studio", value: `✓ ${studio.name}`, inline: true },
+          { name: "Studio", value: `âœ“ ${studio.name}`, inline: true },
           { name: "Project", value: wizardNotChosen(), inline: true },
           { name: "Currency", value: wizardNotChosen(), inline: true },
         ],
       }),
     ],
     components: [
-      selectRow(stringSelect({ id: `hire:next_project:${studio.slug}`, placeholder: "Pick a project…", options })),
+      selectRow(stringSelect({ id: `hire:next_project:${studio.slug}`, placeholder: "Pick a projectâ€¦", options })),
       wizardNavRow({ flow: "hire", back: { id: "hire:to_studio", label: "Back" } }),
     ],
   };
@@ -926,14 +926,14 @@ async function hireCommitmentStep(ctx: ViewCtx, projectId: string): Promise<Disc
     ...openRoleChoices.slice(0, 24).map((role) => ({
       label: clipLabel(role.role, 90),
       value: buildHireCommitmentChoiceValue(role.id),
-      description: clipLabel(`Open budget item · ${fmtCompactUsd(role.reservedUsd)} reserved`, 95),
-      emoji: { name: "🌿" },
+      description: clipLabel(`Open budget item Â· ${fmtCompactUsd(role.reservedUsd)} reserved`, 95),
+      emoji: { name: "ðŸŒ¿" },
     })),
     {
       label: "Add new commitment",
       value: buildHireCommitmentChoiceValue(null),
       description: "This hire or budget item is not one of the open lines above",
-      emoji: { name: "➕" },
+      emoji: { name: "âž•" },
     },
   ];
 
@@ -944,17 +944,17 @@ async function hireCommitmentStep(ctx: ViewCtx, projectId: string): Promise<Disc
         flow: "hire",
         step: 3,
         totalSteps: 5,
-        title: "🪶  Hire · Match a budget item",
+        title: "ðŸª¶  Hire Â· Match a budget item",
         prompt: "Open budget items are shown first. Pick one to update, or choose to add a new commitment.",
         state: [
-          { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
-          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Studio", value: `âœ“ ${proj.studio.name}`, inline: true },
+          { name: "Project", value: `âœ“ ${clip(proj.project.name, 36)}`, inline: true },
           { name: "Budget item", value: wizardNotChosen(), inline: true },
         ],
       }),
     ],
     components: [
-      selectRow(stringSelect({ id: `hire:next_commitment:${projectId}`, placeholder: "Pick an open budget item…", options })),
+      selectRow(stringSelect({ id: `hire:next_commitment:${projectId}`, placeholder: "Pick an open budget itemâ€¦", options })),
       wizardNavRow({
         flow: "hire",
         back: { id: `hire:to_project:${proj.studio.slug}`, label: "Back" },
@@ -972,29 +972,29 @@ async function hireTypeStep(ctx: ViewCtx, projectId: string, openRoleId: string 
   const openRole = await getHireOpenRole(projectId, openRoleId);
   const options: DiscordSelectOption[] = [
     {
-      label: "Person · Needs review",
+      label: "Person Â· Needs review",
       value: hireTypeSelectionValue("person_hire", "needs_review"),
       description: "Default path for a new hire or contractor line",
-      emoji: { name: "👤" },
+      emoji: { name: "ðŸ‘¤" },
       default: true,
     },
     {
-      label: "Person · Review done",
+      label: "Person Â· Review done",
       value: hireTypeSelectionValue("person_hire", "review_done"),
       description: "Use when this commitment is already reviewed",
-      emoji: { name: "✅" },
+      emoji: { name: "âœ…" },
     },
     {
-      label: "Budget item · Needs review",
+      label: "Budget item Â· Needs review",
       value: hireTypeSelectionValue("budget_item", "needs_review"),
       description: "For ads or other non-person budget lines",
-      emoji: { name: "🧾" },
+      emoji: { name: "ðŸ§¾" },
     },
     {
-      label: "Budget item · Review done",
+      label: "Budget item Â· Review done",
       value: hireTypeSelectionValue("budget_item", "review_done"),
       description: "Non-person line that is already reviewed",
-      emoji: { name: "📌" },
+      emoji: { name: "ðŸ“Œ" },
     },
   ];
 
@@ -1005,18 +1005,18 @@ async function hireTypeStep(ctx: ViewCtx, projectId: string, openRoleId: string 
         flow: "hire",
         step: 4,
         totalSteps: 5,
-        title: "🪶  Hire · What kind of commitment is this?",
+        title: "ðŸª¶  Hire Â· What kind of commitment is this?",
         prompt: "Separate the commitment type from its review state. Needs review is the default.",
         state: [
-          { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
-          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
-          { name: "Budget item", value: openRole ? `✓ ${clip(openRole.role, 36)}` : "✓ New commitment", inline: true },
+          { name: "Studio", value: `âœ“ ${proj.studio.name}`, inline: true },
+          { name: "Project", value: `âœ“ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Budget item", value: openRole ? `âœ“ ${clip(openRole.role, 36)}` : "âœ“ New commitment", inline: true },
           { name: "Review", value: "Needs review (default)", inline: true },
         ],
       }),
     ],
     components: [
-      selectRow(stringSelect({ id: `hire:next_type:${projectId}:${buildHireCommitmentChoiceValue(openRoleId)}`, placeholder: "Pick person or budget item…", options })),
+      selectRow(stringSelect({ id: `hire:next_type:${projectId}:${buildHireCommitmentChoiceValue(openRoleId)}`, placeholder: "Pick person or budget itemâ€¦", options })),
       wizardNavRow({
         flow: "hire",
         back: { id: openRoleChoices.length > 0 ? `hire:to_commitment:${projectId}` : `hire:to_project:${proj.studio.slug}`, label: "Back" },
@@ -1044,13 +1044,13 @@ async function hireCurrencyStep(
       label: "USD",
       value: "USD",
       description: "Amount entered as US dollars",
-      emoji: { name: "💵" },
+      emoji: { name: "ðŸ’µ" },
     },
     {
       label: "Robux",
       value: "ROBUX",
-      description: clipLabel(`Amount entered as Robux · rate $${robuxRate.toFixed(4)}/R$1`, 95),
-      emoji: { name: "🟢" },
+      description: clipLabel(`Amount entered as Robux Â· rate $${robuxRate.toFixed(4)}/R$1`, 95),
+      emoji: { name: "ðŸŸ¢" },
     },
   ];
 
@@ -1061,14 +1061,14 @@ async function hireCurrencyStep(
         flow: "hire",
         step: 5,
         totalSteps: 5,
-        title: "🪶  Hire · Pick a currency",
+        title: "ðŸª¶  Hire Â· Pick a currency",
         prompt: "Choose whether you'll enter the amount in USD or native Robux.",
         state: [
-          { name: "Studio", value: `✓ ${studioName}`, inline: true },
-          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
-          { name: "Type", value: commitmentType === "person_hire" ? "✓ Person" : "✓ Budget item", inline: true },
-          { name: "Budget item", value: openRole ? `✓ ${clip(openRole.role, 36)}` : "✓ New commitment", inline: true },
-          { name: "Review", value: hireReviewNeedsReview(reviewDefault) ? "✓ Needs review" : "✓ Review done", inline: true },
+          { name: "Studio", value: `âœ“ ${studioName}`, inline: true },
+          { name: "Project", value: `âœ“ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Type", value: commitmentType === "person_hire" ? "âœ“ Person" : "âœ“ Budget item", inline: true },
+          { name: "Budget item", value: openRole ? `âœ“ ${clip(openRole.role, 36)}` : "âœ“ New commitment", inline: true },
+          { name: "Review", value: hireReviewNeedsReview(reviewDefault) ? "âœ“ Needs review" : "âœ“ Review done", inline: true },
           { name: "Currency", value: wizardNotChosen(), inline: true },
         ],
       }),
@@ -1077,7 +1077,7 @@ async function hireCurrencyStep(
       selectRow(
         stringSelect({
           id: `hire:next_currency:${projectId}:${buildHireCommitmentChoiceValue(openRoleId)}:${commitmentType === "person_hire" ? "p" : "b"}:${reviewDefault === "needs_review" ? "r" : "d"}`,
-          placeholder: "Pick a currency…",
+          placeholder: "Pick a currencyâ€¦",
           options,
         }),
       ),
@@ -1101,7 +1101,7 @@ async function hireFinalModal(
   if (commitmentType === "budget_item") {
     return {
       custom_id: buildHireModalCustomId({ projectId, currency, openRoleId, commitmentType, reviewDefault }),
-      title: isRobux ? "Hire · Robux budget item" : "Hire · USD budget item",
+      title: isRobux ? "Hire Â· Robux budget item" : "Hire Â· USD budget item",
       components: [
         textInput({
           id: "budget_item",
@@ -1140,7 +1140,7 @@ async function hireFinalModal(
 
   return {
     custom_id: buildHireModalCustomId({ projectId, currency, openRoleId, commitmentType, reviewDefault }),
-    title: isRobux ? "Hire · Robux commitment" : "Hire · USD commitment",
+    title: isRobux ? "Hire Â· Robux commitment" : "Hire Â· USD commitment",
     components: [
       textInput({
         id: "person",
@@ -1196,11 +1196,11 @@ async function payStudioStep(ctx: ViewCtx): Promise<DiscordPayload> {
     value: s.slug,
     description: clipLabel(
       s.budgetPolicy === "hard_cap"
-        ? `Hard cap ${fmtCompactUsd(s.cap)} · paid ${fmtCompactUsd(s.paid)}`
-        : `Flexible · paid ${fmtCompactUsd(s.paid)}`,
+        ? `Hard cap ${fmtCompactUsd(s.cap)} Â· paid ${fmtCompactUsd(s.paid)}`
+        : `Flexible Â· paid ${fmtCompactUsd(s.paid)}`,
       95,
     ),
-    emoji: { name: s.slug === "gmg" ? "🔥" : s.budgetPolicy === "hard_cap" ? "🌳" : "🌿" },
+    emoji: { name: s.slug === "gmg" ? "ðŸ”¥" : s.budgetPolicy === "hard_cap" ? "ðŸŒ³" : "ðŸŒ¿" },
   }));
 
   return {
@@ -1210,7 +1210,7 @@ async function payStudioStep(ctx: ViewCtx): Promise<DiscordPayload> {
         flow: "pay",
         step: 1,
         totalSteps: 4,
-        title: "💰  Pay · Pick a studio",
+        title: "ðŸ’°  Pay Â· Pick a studio",
         prompt: "Choose the studio whose commitment you'll pay.",
         state: [
           { name: "Studio", value: wizardNotChosen(), inline: true },
@@ -1221,7 +1221,7 @@ async function payStudioStep(ctx: ViewCtx): Promise<DiscordPayload> {
       }),
     ],
     components: [
-      selectRow(stringSelect({ id: "pay:next_studio", placeholder: "Pick a studio…", options })),
+      selectRow(stringSelect({ id: "pay:next_studio", placeholder: "Pick a studioâ€¦", options })),
       wizardNavRow({ flow: "pay" }),
     ],
   };
@@ -1245,10 +1245,10 @@ async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discord
           flow: "pay",
           step: 2,
           totalSteps: 4,
-          title: "💰  Pay · Nothing payable",
+          title: "ðŸ’°  Pay Â· Nothing payable",
           prompt: `${studio.name} has no approved unpaid commitments right now.`,
           state: [
-            { name: "Studio", value: `✓ ${studio.name}`, inline: true },
+            { name: "Studio", value: `âœ“ ${studio.name}`, inline: true },
             { name: "Project", value: "_None available_", inline: true },
             { name: "Commitment", value: wizardNotChosen(), inline: true },
             { name: "Method", value: wizardNotChosen(), inline: true },
@@ -1264,10 +1264,10 @@ async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discord
     label: clipLabel(p.isOverhead ? `${p.name} (Overhead)` : p.name, 90),
     value: p.id,
     description: clipLabel(
-      `${p.status}${p.isOverhead ? " · overhead" : ""} · ${p.openCommitmentCount ?? 0} payable · ${fmtCompactUsd(p.remainingBudget ?? 0)} left`,
+      `${p.status}${p.isOverhead ? " Â· overhead" : ""} Â· ${p.openCommitmentCount ?? 0} payable Â· ${fmtCompactUsd(p.remainingBudget ?? 0)} left`,
       95,
     ),
-    emoji: { name: p.isOverhead ? "🌿" : "🌳" },
+    emoji: { name: p.isOverhead ? "ðŸŒ¿" : "ðŸŒ³" },
   }));
 
   return {
@@ -1277,10 +1277,10 @@ async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discord
         flow: "pay",
         step: 2,
         totalSteps: 4,
-        title: "💰  Pay · Pick a project",
+        title: "ðŸ’°  Pay Â· Pick a project",
         prompt: `Pick the ${studio.name} project the payment is for.`,
         state: [
-          { name: "Studio", value: `✓ ${studio.name}`, inline: true },
+          { name: "Studio", value: `âœ“ ${studio.name}`, inline: true },
           { name: "Project", value: wizardNotChosen(), inline: true },
           { name: "Commitment", value: wizardNotChosen(), inline: true },
           { name: "Method", value: wizardNotChosen(), inline: true },
@@ -1288,7 +1288,7 @@ async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discord
       }),
     ],
     components: [
-      selectRow(stringSelect({ id: `pay:next_project:${studio.slug}`, placeholder: "Pick a project…", options })),
+      selectRow(stringSelect({ id: `pay:next_project:${studio.slug}`, placeholder: "Pick a projectâ€¦", options })),
       wizardNavRow({ flow: "pay", back: { id: "pay:to_studio", label: "Back" } }),
     ],
   };
@@ -1311,11 +1311,11 @@ async function payCommitmentStep(ctx: ViewCtx, projectId: string): Promise<Disco
           flow: "pay",
           step: 3,
           totalSteps: 4,
-          title: "💰  Pay · No open commitments",
+          title: "ðŸ’°  Pay Â· No open commitments",
           prompt: `${proj.project.name} has no open commitments to pay.`,
           state: [
-            { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
-            { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+            { name: "Studio", value: `âœ“ ${proj.studio.name}`, inline: true },
+            { name: "Project", value: `âœ“ ${clip(proj.project.name, 36)}`, inline: true },
             { name: "Commitment", value: "_None available_", inline: true },
             { name: "Method", value: wizardNotChosen(), inline: true },
           ],
@@ -1334,14 +1334,14 @@ async function payCommitmentStep(ctx: ViewCtx, projectId: string): Promise<Disco
     const label = clipLabel(commitmentDisplayName(c.personLabel, 90), 90);
     const status = c.status === "PARTIAL" ? "partial" : c.status === "APPROVED" ? "approved" : c.status.toLowerCase();
     const description = clipLabel(
-      `${remaining.text} left · ${amount} ${c.currency === "ROBUX" ? "R$" : "USD"} · ${status}`,
+      `${remaining.text} left Â· ${amount} ${c.currency === "ROBUX" ? "R$" : "USD"} Â· ${status}`,
       95,
     );
     return {
       label,
       value: c.publicCode ?? c.id,
       description,
-      emoji: { name: c.currency === "ROBUX" ? "🟢" : "💵" },
+      emoji: { name: c.currency === "ROBUX" ? "ðŸŸ¢" : "ðŸ’µ" },
     };
   });
 
@@ -1352,11 +1352,11 @@ async function payCommitmentStep(ctx: ViewCtx, projectId: string): Promise<Disco
         flow: "pay",
         step: 3,
         totalSteps: 4,
-        title: "💰  Pay · Pick a commitment",
+        title: "ðŸ’°  Pay Â· Pick a commitment",
         prompt: "Pick the commitment you'll record a payment against.",
         state: [
-          { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
-          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Studio", value: `âœ“ ${proj.studio.name}`, inline: true },
+          { name: "Project", value: `âœ“ ${clip(proj.project.name, 36)}`, inline: true },
           { name: "Commitment", value: wizardNotChosen(), inline: true },
           { name: "Method", value: wizardNotChosen(), inline: true },
         ],
@@ -1365,7 +1365,7 @@ async function payCommitmentStep(ctx: ViewCtx, projectId: string): Promise<Disco
     components: [
       selectRow(stringSelect({
         id: `pay:next_commitment:${projectId}`,
-        placeholder: "Pick a commitment…",
+        placeholder: "Pick a commitmentâ€¦",
         options,
       })),
       wizardNavRow({ flow: "pay", back: { id: `pay:to_project:${proj.studio.slug}`, label: "Back" } }),
@@ -1403,8 +1403,8 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
   const accountOptions: DiscordSelectOption[] = accounts.slice(0, 24).map((a) => ({
     label: clipLabel(a.accountName, 90),
     value: clipLabel(a.accountName, 90),
-    description: clipLabel(`${a.accountType} · ${fmtCompactUsd(toNumber(a.usdEquivalent))} available`, 95),
-    emoji: { name: "💳" },
+    description: clipLabel(`${a.accountType} Â· ${fmtCompactUsd(toNumber(a.usdEquivalent))} available`, 95),
+    emoji: { name: "ðŸ’³" },
   }));
 
   const options: DiscordSelectOption[] = [
@@ -1413,7 +1413,7 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
       label: "Other / manual entry",
       value: PAY_METHOD_MANUAL,
       description: "I'll type the method into the next form",
-      emoji: { name: "📝" },
+      emoji: { name: "ðŸ“" },
     },
   ];
 
@@ -1424,12 +1424,12 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
         flow: "pay",
         step: 4,
         totalSteps: 4,
-        title: "💰  Pay · Pick a method",
+        title: "ðŸ’°  Pay Â· Pick a method",
         prompt: "Pick where the money is coming from.",
         state: [
-          { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
-          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
-          { name: "Commitment", value: `✓ ${commitmentDisplayName(commitment.personLabel, 36)}`, inline: false },
+          { name: "Studio", value: `âœ“ ${proj.studio.name}`, inline: true },
+          { name: "Project", value: `âœ“ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Commitment", value: `âœ“ ${commitmentDisplayName(commitment.personLabel, 36)}`, inline: false },
           { name: "Currency", value: currency === "ROBUX" ? "Robux" : "USD", inline: true },
           { name: "Remaining", value: remainingDisplay, inline: true },
           { name: "Method", value: wizardNotChosen(), inline: true },
@@ -1437,7 +1437,7 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
       }),
     ],
     components: [
-      selectRow(stringSelect({ id: `pay:next_method:${code}`, placeholder: "Pick a payment method…", options })),
+      selectRow(stringSelect({ id: `pay:next_method:${code}`, placeholder: "Pick a payment methodâ€¦", options })),
       wizardNavRow({ flow: "pay", back: { id: `pay:to_commitment:${commitment.projectId}`, label: "Back" } }),
     ],
   };
@@ -1497,7 +1497,7 @@ function payFinalModal(commitmentCode: string, method: string, currency: string)
   );
   return {
     custom_id: `${MODAL_PAY_PREFIX}${commitmentCode}:${method}`,
-    title: isRobux ? "Pay · Robux" : "Pay · USD",
+    title: isRobux ? "Pay Â· Robux" : "Pay Â· USD",
     components: fields,
   };
 }
@@ -1641,17 +1641,17 @@ async function routeWizardComponent(
 
 function viewNavRow(active: string): DiscordActionRow {
   return row(
-    button({ id: "v:panel", label: "Home", style: active === "panel" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🌲" }),
-    button({ id: "v:projects:0", label: "View", style: active.startsWith("projects") || active.startsWith("project") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🔎" }),
-    button({ id: "v:budget:0", label: "Budget", style: active.startsWith("budget") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "📊" }),
-    button({ id: "v:pending", label: "Pending", style: active === "pending" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏳" }),
+    button({ id: "v:panel", label: "Home", style: active === "panel" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "ðŸŒ²" }),
+    button({ id: "v:projects:0", label: "View", style: active.startsWith("projects") || active.startsWith("project") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "ðŸ”Ž" }),
+    button({ id: "v:budget:0", label: "Budget", style: active.startsWith("budget") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "ðŸ“Š" }),
+    button({ id: "v:pending", label: "Pending", style: active === "pending" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "â³" }),
   );
 }
 
 function viewAuxRow(active: string): DiscordActionRow {
   return row(
-    button({ id: "v:due:7", label: "Due 7d", style: active === "due:7" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏰" }),
-    button({ id: "v:review", label: "Reviews", style: active === "review" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🪶" }),
+    button({ id: "v:due:7", label: "Due 7d", style: active === "due:7" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "â°" }),
+    button({ id: "v:review", label: "Reviews", style: active === "review" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "ðŸª¶" }),
   );
 }
 
@@ -1692,7 +1692,7 @@ async function panelView(ctx: ViewCtx): Promise<DiscordPayload> {
       name: "Due in 7 days",
       value: heroNumber(
         fmtCompactUsd(dueTotal),
-        `${due.length} payment${due.length === 1 ? "" : "s"}${dueUrgent > 0 ? ` · ${dueUrgent} soon` : ""}`,
+        `${due.length} payment${due.length === 1 ? "" : "s"}${dueUrgent > 0 ? ` Â· ${dueUrgent} soon` : ""}`,
         dueUrgent > 0 ? ANSI.BOLD_RED : dueTotal > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN,
       ),
       inline: true,
@@ -1710,9 +1710,9 @@ async function panelView(ctx: ViewCtx): Promise<DiscordPayload> {
 
   const embeds: DiscordEmbed[] = [
     makeEmbed(ctx, {
-      ...author(ctx, "ForestlyGames · Budget Command", ASSET_GAMES_ICON),
-      title: "🌲  Budget Panel",
-      description: `Private budget controls · updated ${relTs(new Date())}`,
+      ...author(ctx, "ForestlyGames Â· Budget Command", ASSET_GAMES_ICON),
+      title: "ðŸŒ²  Budget Panel",
+      description: `Private budget controls Â· updated ${relTs(new Date())}`,
       color: COLOR_FOREST,
       fields: heroFields,
       ...thumbnail(ctx, ASSET_PANEL_THUMB),
@@ -1722,7 +1722,7 @@ async function panelView(ctx: ViewCtx): Promise<DiscordPayload> {
   if (studios.length > 0) {
     embeds.push(
       makeEmbed(ctx, {
-        title: "🏛️  Budget left by studio",
+        title: "ðŸ›ï¸  Budget left by studio",
         color: COLOR_CANOPY,
         description: studiosPulseBlock(studios),
       }),
@@ -1731,7 +1731,7 @@ async function panelView(ctx: ViewCtx): Promise<DiscordPayload> {
 
   embeds.push(
     makeEmbed(ctx, {
-      title: "🪶  Next actions",
+      title: "ðŸª¶  Next actions",
       color: COLOR_AZURE,
       fields: buildNextActionFields(due14, reviews),
     }),
@@ -1748,7 +1748,7 @@ function studiosPulseBlock(studios: StudioOverview[]): string {
     const free = s.budgetPolicy === "hard_cap" ? s.unallocated : 0;
     const planned = s.budgetPolicy === "hard_cap" ? s.allocated : Math.max(s.allocated, s.paid);
     return {
-      flag: s.slug === "gmg" ? paint(ANSI.RED, "●") : flag(s.budgetPolicy === "hard_cap" ? "good" : "info"),
+      flag: s.slug === "gmg" ? paint(ANSI.RED, "â—") : flag(s.budgetPolicy === "hard_cap" ? "good" : "info"),
       name: clip(s.name, 13),
       budget: s.budgetPolicy === "hard_cap" ? fmtCompactUsd(s.cap) : "flex",
       free: s.budgetPolicy === "hard_cap" ? fmtCompactUsd(free) : "flex",
@@ -1782,8 +1782,8 @@ function buildNextActionFields(
     value: nextDue
       ? [
           `**${clip(nextDue.projectName, 30)}**`,
-          `${commitmentDisplayName(nextDue.personLabel, 24)} · ${fmtCompactUsd(nextDue.amountRemaining)}`,
-          nextDue.dueDate ? `${shortCalendar(nextDue.dueDate)} · ${relTs(nextDue.dueDate)}` : "no date",
+          `${commitmentDisplayName(nextDue.personLabel, 24)} Â· ${fmtCompactUsd(nextDue.amountRemaining)}`,
+          nextDue.dueDate ? `${shortCalendar(nextDue.dueDate)} Â· ${relTs(nextDue.dueDate)}` : "no date",
         ].join("\n")
       : "_Nothing due._",
     inline: true,
@@ -1796,7 +1796,7 @@ function buildNextActionFields(
       ? [
           `**${clip(watchedProject.projectName, 30)}**`,
           `${fmtCompactUsd(watchedProject.totalDue)} due in 14 days`,
-          `${watchedProject.itemCount} payment${watchedProject.itemCount === 1 ? "" : "s"} · next ${shortCalendar(watchedProject.nextDueDate)}`,
+          `${watchedProject.itemCount} payment${watchedProject.itemCount === 1 ? "" : "s"} Â· next ${shortCalendar(watchedProject.nextDueDate)}`,
         ].join("\n")
       : "_No due payments._",
     inline: true,
@@ -1852,7 +1852,7 @@ async function studiosView(ctx: ViewCtx): Promise<DiscordPayload> {
     return {
       embeds: [
         makeEmbed(ctx, {
-          title: "🏛️  Studios",
+          title: "ðŸ›ï¸  Studios",
           description: "No studios are configured yet.",
           ...thumbnail(ctx, ASSET_FOREST_MARK),
         }),
@@ -1874,9 +1874,9 @@ async function studiosView(ctx: ViewCtx): Promise<DiscordPayload> {
   return {
     embeds: [
       makeEmbed(ctx, {
-        ...author(ctx, "ForestlyGames · Studios", ASSET_GAMES_ICON),
-        title: "🏛️  Studios Overview",
-        description: `Per-studio budgets and money left · ${relTs(new Date())}`,
+        ...author(ctx, "ForestlyGames Â· Studios", ASSET_GAMES_ICON),
+        title: "ðŸ›ï¸  Studios Overview",
+        description: `Per-studio budgets and money left Â· ${relTs(new Date())}`,
         color: COLOR_FOREST,
         fields: hero,
         ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -1895,9 +1895,9 @@ function studioButtonsRow(studios: StudioOverview[]): DiscordActionRow {
   const buttons = studios.slice(0, 5).map((s) =>
     button({
       id: `v:studio:${s.slug}`,
-      label: s.name.length > 22 ? `${s.name.slice(0, 21)}…` : s.name,
+      label: s.name.length > 22 ? `${s.name.slice(0, 21)}â€¦` : s.name,
       style: BTN_PRIMARY,
-      emoji: s.slug === "gmg" ? "🔥" : s.budgetPolicy === "hard_cap" ? "🌳" : "🌿",
+      emoji: s.slug === "gmg" ? "ðŸ”¥" : s.budgetPolicy === "hard_cap" ? "ðŸŒ³" : "ðŸŒ¿",
     }),
   );
   return row(...buttons);
@@ -1950,13 +1950,13 @@ async function studioView(slug: string, ctx: ViewCtx): Promise<DiscordPayload> {
 
   const policyChip =
     s.budgetPolicy === "hard_cap"
-      ? `Fixed budget · ${formatUsd(s.cap)} total`
+      ? `Fixed budget Â· ${formatUsd(s.cap)} total`
       : "Flexible policy";
 
   const headerEmbed = makeEmbed(ctx, {
     ...author(ctx, s.name, isGmg ? ASSET_DEVS_ICON : ASSET_GAMES_ICON),
-    title: `${isGmg ? "🔥" : "🌳"}  ${s.name}`,
-    description: `${policyChip} · ${s.projectCount} project${s.projectCount === 1 ? "" : "s"} · ${relTs(new Date())}`,
+    title: `${isGmg ? "ðŸ”¥" : "ðŸŒ³"}  ${s.name}`,
+    description: `${policyChip} Â· ${s.projectCount} project${s.projectCount === 1 ? "" : "s"} Â· ${relTs(new Date())}`,
     color: studioColor,
     fields: heroFields,
     ...thumbnail(ctx, isGmg ? ASSET_FOREST_MARK : ASSET_LOGO),
@@ -2003,7 +2003,7 @@ async function studioView(slug: string, ctx: ViewCtx): Promise<DiscordPayload> {
     embeds,
     components: [
       viewNavRow("studios"),
-      row(button({ id: `v:studio:${slug}:detail`, label: "Projects detail", style: BTN_PRIMARY, emoji: "🔍" })),
+      row(button({ id: `v:studio:${slug}:detail`, label: "Projects detail", style: BTN_PRIMARY, emoji: "ðŸ”" })),
     ],
   };
 }
@@ -2067,9 +2067,9 @@ async function studioDetailView(slug: string, ctx: ViewCtx): Promise<DiscordPayl
   ];
 
   const headerEmbed = makeEmbed(ctx, {
-    ...author(ctx, `${s.name} · Projects`, isGmg ? ASSET_DEVS_ICON : ASSET_GAMES_ICON),
-    title: `${isGmg ? "🔥" : "🔍"}  Projects in ${s.name}`,
-    description: `${projects.length} project${projects.length === 1 ? "" : "s"} · sorted by budget left · ${relTs(new Date())}`,
+    ...author(ctx, `${s.name} Â· Projects`, isGmg ? ASSET_DEVS_ICON : ASSET_GAMES_ICON),
+    title: `${isGmg ? "ðŸ”¥" : "ðŸ”"}  Projects in ${s.name}`,
+    description: `${projects.length} project${projects.length === 1 ? "" : "s"} Â· sorted by budget left Â· ${relTs(new Date())}`,
     color: detailColor,
     fields: heroFields,
     ...thumbnail(ctx, isGmg ? ASSET_FOREST_MARK : ASSET_LOGO),
@@ -2091,7 +2091,7 @@ async function studioDetailView(slug: string, ctx: ViewCtx): Promise<DiscordPayl
     embeds,
     components: [
       viewNavRow("studios"),
-      row(button({ id: `v:studio:${slug}`, label: "Back to summary", style: BTN_SECONDARY, emoji: "⬅️" })),
+      row(button({ id: `v:studio:${slug}`, label: "Back to summary", style: BTN_SECONDARY, emoji: "â¬…ï¸" })),
     ],
   };
 }
@@ -2126,11 +2126,11 @@ function projectsBlock(
     { key: "paid", header: "Paid", width: 7, align: "right" },
     { key: "used", header: "Used", width: 18 },
   ]);
-  const more = sorted.length > top.length ? `\n${paint(ANSI.GRAY, `…and ${sorted.length - top.length} more`)}` : "";
+  const more = sorted.length > top.length ? `\n${paint(ANSI.GRAY, `â€¦and ${sorted.length - top.length} more`)}` : "";
   return ansiBlock(`${tableStr}${more}`);
 }
 
-/** GMG-only: one stacked bar + legend (amounts, no %). Not a strict partition of cap — shows relative scale. */
+/** GMG-only: one stacked bar + legend (amounts, no %). Not a strict partition of cap â€” shows relative scale. */
 function gmgCapStackedBlock(k: GmgKpis): string {
   const committedUsd = Math.max(0, k.cap - k.leftAfterDetailedCommitments);
   const segments = [
@@ -2149,7 +2149,7 @@ async function gmgView(ctx: ViewCtx): Promise<DiscordPayload> {
       embeds: [
         makeEmbed(ctx, {
           ...author(ctx, "Get Mad Games", ASSET_DEVS_ICON),
-          title: "🔥  GMG budget unavailable",
+          title: "ðŸ”¥  GMG budget unavailable",
           description: "GMG does not have a fixed budget set yet. Set the policy and budget in `/admin` or run `npx tsx scripts/ensure-gmg.ts`.",
           color: COLOR_GMG,
           ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -2188,8 +2188,8 @@ async function gmgView(ctx: ViewCtx): Promise<DiscordPayload> {
   const embeds: DiscordEmbed[] = [
     makeEmbed(ctx, {
       ...author(ctx, "Get Mad Games", ASSET_DEVS_ICON),
-      title: "🔥  GMG studio budget",
-      description: `Fixed cap **${formatUsd(k.cap)}** · Coffee, game budgets, and what is still free · ${relTs(new Date())}`,
+      title: "ðŸ”¥  GMG studio budget",
+      description: `Fixed cap **${formatUsd(k.cap)}** Â· Coffee, game budgets, and what is still free Â· ${relTs(new Date())}`,
       color: COLOR_GMG,
       fields: headerFields,
       ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -2217,7 +2217,7 @@ async function gmgView(ctx: ViewCtx): Promise<DiscordPayload> {
         title: "Setup note",
         color: COLOR_GMG_DEEP,
         description:
-          "Set the **Coffee** payout account in admin budget settings so “Coffee spent” matches real Coffee payouts.",
+          "Set the **Coffee** payout account in admin budget settings so â€œCoffee spentâ€ matches real Coffee payouts.",
       }),
     );
   }
@@ -2227,7 +2227,7 @@ async function gmgView(ctx: ViewCtx): Promise<DiscordPayload> {
     components: [
       viewNavRow("gmg"),
       viewAuxRow("gmg"),
-      row(button({ id: "v:studio:gmg", label: "GMG studio detail", style: BTN_PRIMARY, emoji: "🔥" })),
+      row(button({ id: "v:studio:gmg", label: "GMG studio detail", style: BTN_PRIMARY, emoji: "ðŸ”¥" })),
     ],
   };
 }
@@ -2244,7 +2244,7 @@ async function dueView(days: number, ctx: ViewCtx): Promise<DiscordPayload> {
     return {
       embeds: [
         makeEmbed(ctx, {
-          title: `⏰  Due Soon · ${safeDays} Days`,
+          title: `â°  Due Soon Â· ${safeDays} Days`,
           description: "No open obligations in this window.",
           color: COLOR_FOREST,
           fields: [
@@ -2281,7 +2281,7 @@ async function dueView(days: number, ctx: ViewCtx): Promise<DiscordPayload> {
       name: "Urgent",
       value: heroNumber(
         String(urgent),
-        urgent === 0 ? "in next 48h" : "≤ 2 days",
+        urgent === 0 ? "in next 48h" : "â‰¤ 2 days",
         urgent > 0 ? ANSI.BOLD_RED : ANSI.BOLD_GREEN,
       ),
       inline: true,
@@ -2308,7 +2308,7 @@ async function dueView(days: number, ctx: ViewCtx): Promise<DiscordPayload> {
     shownItems += slice.length;
     const headerLine =
       dateValue !== null
-        ? `${shortCalendar(dateValue)} · ${relTs(dateValue)}`
+        ? `${shortCalendar(dateValue)} Â· ${relTs(dateValue)}`
         : "Undated";
     const d = dateValue !== null ? daysUntil(dateValue, today) : Number.POSITIVE_INFINITY;
     const state: "danger" | "warn" | "good" | "muted" =
@@ -2340,7 +2340,7 @@ async function dueView(days: number, ctx: ViewCtx): Promise<DiscordPayload> {
   if (more > 0) {
     groupEmbeds.push(
       makeEmbed(ctx, {
-        title: `…and ${more} more`,
+        title: `â€¦and ${more} more`,
         color: COLOR_AZURE,
         description: "Use the Due buttons to widen the window.",
       }),
@@ -2350,8 +2350,8 @@ async function dueView(days: number, ctx: ViewCtx): Promise<DiscordPayload> {
   return {
     embeds: [
       makeEmbed(ctx, {
-        title: `⏰  Due Soon · ${safeDays} Days`,
-        description: `Sorted by due date · ${relTs(new Date())}`,
+        title: `â°  Due Soon Â· ${safeDays} Days`,
+        description: `Sorted by due date Â· ${relTs(new Date())}`,
         color: urgent > 0 ? COLOR_DANGER : COLOR_GOLD,
         fields: headerFields,
         ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -2383,7 +2383,7 @@ async function pressureView(ctx: ViewCtx): Promise<DiscordPayload> {
     return {
       embeds: [
         makeEmbed(ctx, {
-          title: "🔥  Project Budget Risk",
+          title: "ðŸ”¥  Project Budget Risk",
           description: "No projects found.",
           color: COLOR_FOREST,
           ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -2404,7 +2404,7 @@ async function pressureView(ctx: ViewCtx): Promise<DiscordPayload> {
     {
       name: "Needs Attention",
       value: heroNumber(
-        clip(topPressure?.name ?? "—", 14),
+        clip(topPressure?.name ?? "â€”", 14),
         topPressure
           ? `${topPressure.remaining < 0 ? "over " : "left "}${fmtCompactUsd(Math.abs(topPressure.remaining))}`
           : "n/a",
@@ -2425,7 +2425,7 @@ async function pressureView(ctx: ViewCtx): Promise<DiscordPayload> {
       name: "Almost Full",
       value: heroNumber(
         String(tight.length),
-        tight.length === 0 ? "headroom ok" : "≤15% left",
+        tight.length === 0 ? "headroom ok" : "â‰¤15% left",
         tight.length > 0 ? ANSI.BOLD_YELLOW : ANSI.BOLD_GREEN,
       ),
       inline: true,
@@ -2453,8 +2453,8 @@ async function pressureView(ctx: ViewCtx): Promise<DiscordPayload> {
   return {
     embeds: [
       makeEmbed(ctx, {
-        title: "🔥  Project Budget Risk",
-        description: `Active games sorted by remaining budget · ${relTs(new Date())}`,
+        title: "ðŸ”¥  Project Budget Risk",
+        description: `Active games sorted by remaining budget Â· ${relTs(new Date())}`,
         color: over.length > 0 ? COLOR_DANGER : tight.length > 0 ? COLOR_GOLD : COLOR_CANOPY,
         fields: headerFields,
         ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -2591,7 +2591,7 @@ async function resourcesView(ctx: ViewCtx): Promise<DiscordPayload> {
   const embeds: DiscordEmbed[] = [
     makeEmbed(ctx, {
       title: "Money & accounts",
-      description: `Available money and payment accounts � ${relTs(new Date())}` ,
+      description: `Available money and payment accounts · ${relTs(new Date())}` ,
       color: COLOR_FOREST,
       fields: headerFields,
       ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -2627,7 +2627,7 @@ async function resourcesView(ctx: ViewCtx): Promise<DiscordPayload> {
         const free = accountFreeUsd(total, usage);
         return [
           `**${clip(r.accountName, 48)}**`,
-          `Total ${fmtCompactUsd(total)} � Paid ${fmtCompactUsd(paid)} � Planned ${fmtCompactUsd(budgeted)} � Free ${fmtCompactUsd(free)}`,
+          `Total ${fmtCompactUsd(total)} · Paid ${fmtCompactUsd(paid)} · Planned ${fmtCompactUsd(budgeted)} · Free ${fmtCompactUsd(free)}`,
           ansiBlock(
             allocationBar({
               total,
@@ -2645,7 +2645,7 @@ async function resourcesView(ctx: ViewCtx): Promise<DiscordPayload> {
         title: "Accounts",
         color: COLOR_AZURE,
         description: [
-          `${paint(ANSI.GREEN, "green")} paid � ${paint(ANSI.YELLOW, "yellow")} planned � ${paint(ANSI.GRAY, "light")} free`,
+          `${paint(ANSI.GREEN, "green")} paid · ${paint(ANSI.YELLOW, "yellow")} planned · ${paint(ANSI.GRAY, "light")} free`,
           accountBlock,
           hiddenAccounts > 0 ? `...and ${hiddenAccounts} more` : "",
         ]
@@ -2675,10 +2675,10 @@ function allocationBar(opts: { total: number; paid: number; budgeted: number; wi
   const over = Math.max(opts.budgeted - opts.total, opts.paid - opts.total, 0);
   const [paidW, budgetedW, freeW, overW] = segmentWidths([paid, budgetedOnly, free, over], opts.width);
   return [
-    paint(ANSI.GREEN, "�".repeat(paidW)),
-    paint(ANSI.YELLOW, "�".repeat(budgetedW)),
-    paint(ANSI.GRAY, "�".repeat(freeW)),
-    paint(ANSI.RED, "�".repeat(overW)),
+    paint(ANSI.GREEN, "¦".repeat(paidW)),
+    paint(ANSI.YELLOW, "¦".repeat(budgetedW)),
+    paint(ANSI.GRAY, "¦".repeat(freeW)),
+    paint(ANSI.RED, "¦".repeat(overW)),
   ].join("");
 }
 
@@ -2781,7 +2781,7 @@ async function budgetListView(page: number, ctx: ViewCtx): Promise<DiscordPayloa
     if (project.pendingPayments > 0) details.push(`Pending ${fmtCompactUsd(project.pendingPayments)}`);
     return [
       `${tone} **${clip(formatDiscordProjectLabel(project), 48)}**`,
-      details.join(" � "),
+      details.join(" · "),
     ].join("\n");
   });
 
@@ -2804,7 +2804,7 @@ async function budgetListView(page: number, ctx: ViewCtx): Promise<DiscordPayloa
         color: COLOR_CANOPY,
         description: projectBlocks.length > 0 ? projectBlocks.join("\n\n") : "No projects found.",
         fields: [
-          { name: "Key", value: "[OK] on track � [PEND] pending payment � [OVER] over budget � [OFF] cancelled", inline: false },
+          { name: "Key", value: "[OK] on track · [PEND] pending payment · [OVER] over budget · [OFF] cancelled", inline: false },
         ],
       }),
     ],
@@ -2832,7 +2832,7 @@ function commitmentRowsBlock(rows: DiscordProjectCommitmentRow[]): string {
       status: commitment.status,
       agreementNeedsReview: commitment.agreementNeedsReview,
       dueDate: commitment.dueDate,
-    }).replace("\n · ", "\n"),
+    }).replace("\n Â· ", "\n"),
   );
   const more = rows.length > items.length ? `\n\n...and ${rows.length - items.length} more` : "";
   return `${items.join("\n\n")}${more}`;
@@ -2911,13 +2911,13 @@ async function projectCommitmentPickerView(projectId: string, ctx: ViewCtx): Pro
   const options = panel.commitments.slice(0, 25).map((commitment) => ({
     label: clipLabel(commitmentDisplayName(commitment.personLabel, 70), 80),
     value: commitment.id,
-    description: clipLabel(`${commitment.status} · ${fmtCompactUsd(commitment.amount)} · paid ${fmtCompactUsd(commitment.paid)}`, 95),
+    description: clipLabel(`${commitment.status} Â· ${fmtCompactUsd(commitment.amount)} Â· paid ${fmtCompactUsd(commitment.paid)}`, 95),
   }));
 
   return {
     embeds: [
       makeEmbed(ctx, {
-        title: `Edit commitment · ${clip(panel.project.name, 60)}`,
+        title: `Edit commitment Â· ${clip(panel.project.name, 60)}`,
         description: "Pick the commitment you want to edit.",
         color: COLOR_FOREST,
       }),
@@ -2969,7 +2969,7 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
       embeds: [
         makeEmbed(ctx, {
           title: "Pending payments",
-          description: `No pending payments right now · ${relTs(new Date())}`,
+          description: `No pending payments right now Â· ${relTs(new Date())}`,
           color: COLOR_CANOPY,
           fields: [
             { name: "Pending", value: "0", inline: true },
@@ -3005,7 +3005,7 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
     embeds: [
       makeEmbed(ctx, {
         title: "Pending payments",
-        description: `Requested payments still waiting to clear · ${relTs(new Date())}`,
+        description: `Requested payments still waiting to clear Â· ${relTs(new Date())}`,
         color: COLOR_GOLD,
         fields: [
           { name: "Pending", value: heroNumber(String(summary.count), "payment requests", ANSI.BOLD_YELLOW), inline: true },
@@ -3180,7 +3180,7 @@ async function commitmentsView(
     embeds: [
       makeEmbed(ctx, {
         title: "Commitments",
-        description: `Stacked view · page ${page + 1} of ${totalPages} · ${relTs(new Date())}`,
+        description: `Stacked view Â· page ${page + 1} of ${totalPages} Â· ${relTs(new Date())}`,
         color: totalReview > 0 ? COLOR_GOLD : COLOR_FOREST,
         fields: [
           { name: "Showing", value: String(rows.length), inline: true },
@@ -3557,8 +3557,8 @@ function buildAutosyncEmbed(ctx: ViewCtx, matches: AutosyncMatch[], index: numbe
     const skipped = matches.filter((m) => m.status === "skipped").length;
     return {
       embeds: [makeEmbed(ctx, {
-        title: "✅  Autosync complete",
-        description: `${confirmed} link${confirmed === 1 ? "" : "s"} created · ${skipped} skipped. Restart the worker to scan the newly linked channels.`,
+        title: "âœ…  Autosync complete",
+        description: `${confirmed} link${confirmed === 1 ? "" : "s"} created Â· ${skipped} skipped. Restart the worker to scan the newly linked channels.`,
         color: confirmed > 0 ? COLOR_CANOPY : COLOR_GOLD,
       })],
     };
@@ -3570,7 +3570,7 @@ function buildAutosyncEmbed(ctx: ViewCtx, matches: AutosyncMatch[], index: numbe
   const hasMapping = !!(match.channelId || match.categoryId);
   return {
     embeds: [makeEmbed(ctx, {
-      title: `🔗  Autosync · ${index + 1} of ${matches.length}`,
+      title: `ðŸ”—  Autosync Â· ${index + 1} of ${matches.length}`,
       description: `Link **${match.projectName}** to Discord?`,
       color: confColor,
       fields: [
@@ -3582,9 +3582,9 @@ function buildAutosyncEmbed(ctx: ViewCtx, matches: AutosyncMatch[], index: numbe
       ...thumbnail(ctx, ASSET_FOREST_MARK),
     })],
     components: [row(
-      ...(hasMapping ? [button({ id: `autosync:c:${sessionKey}`, label: "Confirm", style: BTN_SUCCESS, emoji: "✅" })] : []),
-      button({ id: `autosync:s:${sessionKey}`, label: "Skip", style: BTN_SECONDARY, emoji: "⏭️" }),
-      button({ id: `autosync:done:${sessionKey}`, label: "Done", style: BTN_SECONDARY, emoji: "🛑" }),
+      ...(hasMapping ? [button({ id: `autosync:c:${sessionKey}`, label: "Confirm", style: BTN_SUCCESS, emoji: "âœ…" })] : []),
+      button({ id: `autosync:s:${sessionKey}`, label: "Skip", style: BTN_SECONDARY, emoji: "â­ï¸" }),
+      button({ id: `autosync:done:${sessionKey}`, label: "Done", style: BTN_SECONDARY, emoji: "ðŸ›‘" }),
     )],
   };
 }
@@ -3665,9 +3665,9 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
       embeds: [
         makeEmbed(ctx, {
           ...author(ctx, "Commitment added", ASSET_GAMES_ICON),
-          title: "✅  Commitment created",
+          title: "âœ…  Commitment created",
           color: COLOR_CANOPY,
-          description: `Saved to the budget · ${relTs(new Date())}`,
+          description: `Saved to the budget Â· ${relTs(new Date())}`,
           fields: [
             {
               name: "Amount",
@@ -3688,8 +3688,8 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
       ],
       components: [
         row(
-          button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "🌲" }),
-          button({ id: "v:studios", label: "Studios", style: BTN_SECONDARY, emoji: "🏛️" }),
+          button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "ðŸŒ²" }),
+          button({ id: "v:studios", label: "Studios", style: BTN_SECONDARY, emoji: "ðŸ›ï¸" }),
         ),
       ],
     };
@@ -3726,9 +3726,9 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
       embeds: [
         makeEmbed(ctx, {
           ...author(ctx, "Payment recorded", ASSET_GAMES_ICON),
-          title: "💰  Payment recorded",
+          title: "ðŸ’°  Payment recorded",
           color: COLOR_CANOPY,
-          description: `Payment saved · ${relTs(new Date())}`,
+          description: `Payment saved Â· ${relTs(new Date())}`,
           fields: [
             {
               name: "Amount",
@@ -3742,8 +3742,8 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
       ],
       components: [
         row(
-          button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "🌲" }),
-          button({ id: "v:gmg", label: "GMG Budget", style: BTN_SECONDARY, emoji: "🔥" }),
+          button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "ðŸŒ²" }),
+          button({ id: "v:gmg", label: "GMG Budget", style: BTN_SECONDARY, emoji: "ðŸ”¥" }),
         ),
       ],
     };
@@ -4000,10 +4000,10 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
     const more = items.length - shown.length;
     return {
       embeds: [makeEmbed(ctx, {
-        title: `${isDecisions ? "🧭" : "🚧"}  ${isDecisions ? "Decisions" : "Blockers"} · last ${days}d`,
-        description: `${items.length} ${label}${projectFilter ? ` · project "${projectFilter}"` : ""} · ${relTs(new Date())}`,
+        title: `${isDecisions ? "ðŸ§­" : "ðŸš§"}  ${isDecisions ? "Decisions" : "Blockers"} Â· last ${days}d`,
+        description: `${items.length} ${label}${projectFilter ? ` Â· project "${projectFilter}"` : ""} Â· ${relTs(new Date())}`,
         color: isDecisions ? COLOR_AZURE : COLOR_DANGER,
-        fields: [{ name: `Extracted ${isDecisions ? "Decisions" : "Blockers"}`, value: more > 0 ? `${tableBlock}\n…and ${more} more` : tableBlock }],
+        fields: [{ name: `Extracted ${isDecisions ? "Decisions" : "Blockers"}`, value: more > 0 ? `${tableBlock}\nâ€¦and ${more} more` : tableBlock }],
         ...thumbnail(ctx, ASSET_FOREST_MARK),
       })],
     };
@@ -4038,10 +4038,10 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
       };
     }
 
-    const header = `**Ops Briefing** · generated ${relTs(generatedAt)} · ${withData}/${scanned} channels had ops data\n\n`;
+    const header = `**Ops Briefing** Â· generated ${relTs(generatedAt)} Â· ${withData}/${scanned} channels had ops data\n\n`;
     const fullText = header + narrative;
 
-    // Split into chunks of ≤1900 chars at paragraph boundaries to fit Discord message limit
+    // Split into chunks of â‰¤1900 chars at paragraph boundaries to fit Discord message limit
     const chunks: string[] = [];
     let remaining = fullText;
     while (remaining.length > 0) {
@@ -4107,8 +4107,8 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
 
     return {
       embeds: [makeEmbed(ctx, {
-        title: "🔄  Channel Sync State",
-        description: `Last catchup per channel · ${relTs(new Date())}`,
+        title: "ðŸ”„  Channel Sync State",
+        description: `Last catchup per channel Â· ${relTs(new Date())}`,
         color: errorCount > 0 ? COLOR_DANGER : COLOR_AZURE,
         fields: [
           { name: "Channels", value: heroNumber(String(syncRows.length), "tracked", ANSI.BOLD_CYAN), inline: true },
@@ -4131,8 +4131,8 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
     const meta = startupRow?.metadata as { threads?: number; channels?: number; messages?: number; warnings?: string[] } | null;
     return {
       embeds: [makeEmbed(ctx, {
-        title: "🧵  Thread Status",
-        description: `From last worker startup${startupRow?.lastSync ? ` · ${relTs(startupRow.lastSync)}` : " · worker has not run"} · restart with \`npm run discord:worker\` to rejoin`,
+        title: "ðŸ§µ  Thread Status",
+        description: `From last worker startup${startupRow?.lastSync ? ` Â· ${relTs(startupRow.lastSync)}` : " Â· worker has not run"} Â· restart with \`npm run discord:worker\` to rejoin`,
         color: COLOR_AZURE,
         fields: [
           { name: "Threads Joined", value: heroNumber(String(meta?.threads ?? "?"), "on last startup", ANSI.BOLD_CYAN), inline: true },
@@ -4161,7 +4161,7 @@ async function handleOpsCommand(interaction: DiscordInteraction, ctx: ViewCtx): 
 
     if (unlinkedProjects.length === 0) {
       return { embeds: [makeEmbed(ctx, {
-        title: "✅  All projects linked",
+        title: "âœ…  All projects linked",
         description: "Every project already has at least one Discord channel mapping.",
         color: COLOR_CANOPY,
         ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -4445,16 +4445,16 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
 
   const amountField =
     isRobux && nativeRobuxAmount != null
-      ? heroNumber(fmtRobux(nativeRobuxAmount), `≈ ${fmtCompactUsd(storedAmountUsd)} USD`, ANSI.BOLD_GREEN)
+      ? heroNumber(fmtRobux(nativeRobuxAmount), `â‰ˆ ${fmtCompactUsd(storedAmountUsd)} USD`, ANSI.BOLD_GREEN)
       : heroNumber(fmtCompactUsd(storedAmountUsd), "paid", ANSI.BOLD_GREEN);
 
   return {
     embeds: [
       makeEmbed(ctx, {
         ...author(ctx, "Payment recorded", ASSET_GAMES_ICON),
-        title: "💰  Payment recorded",
+        title: "ðŸ’°  Payment recorded",
         color: COLOR_CANOPY,
-        description: `Payment saved from /pay · ${relTs(new Date())}`,
+        description: `Payment saved from /pay Â· ${relTs(new Date())}`,
         fields: [
           { name: "Amount", value: amountField, inline: true },
           { name: "Payee / Slot", value: commitmentDisplayName(commitment.personLabel, 24), inline: true },
@@ -4478,8 +4478,8 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
     ],
     components: [
       row(
-        button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "🌲" }),
-        button({ id: "pay:restart", label: "Record another", style: BTN_SECONDARY, emoji: "💰" }),
+        button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "ðŸŒ²" }),
+        button({ id: "pay:restart", label: "Record another", style: BTN_SECONDARY, emoji: "ðŸ’°" }),
       ),
     ],
   };
@@ -4607,16 +4607,16 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
 
   const amountField =
     isRobux && nativeRobuxAmount != null
-      ? heroNumber(fmtRobux(nativeRobuxAmount), `≈ ${fmtCompactUsd(storedAmountUsd)} USD`, ANSI.BOLD_GREEN)
+      ? heroNumber(fmtRobux(nativeRobuxAmount), `â‰ˆ ${fmtCompactUsd(storedAmountUsd)} USD`, ANSI.BOLD_GREEN)
       : heroNumber(fmtCompactUsd(storedAmountUsd), "committed", ANSI.BOLD_GREEN);
 
   return {
     embeds: [
       makeEmbed(ctx, {
         ...author(ctx, "Commitment added", ASSET_GAMES_ICON),
-        title: "✅  Commitment created",
+        title: "âœ…  Commitment created",
         color: COLOR_CANOPY,
-        description: `Created from /hire · ${relTs(new Date())}`,
+        description: `Created from /hire Â· ${relTs(new Date())}`,
         fields: [
           { name: "Amount", value: amountField, inline: true },
           { name: "Commitment", value: commitmentDisplayName(personLabel, 24), inline: true },
@@ -4640,8 +4640,8 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
     ],
     components: [
       row(
-        button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "🌲" }),
-        button({ id: "hire:restart", label: "Create another", style: BTN_SECONDARY, emoji: "🪶" }),
+        button({ id: "v:panel", label: "Open admin panel", style: BTN_PRIMARY, emoji: "ðŸŒ²" }),
+        button({ id: "hire:restart", label: "Create another", style: BTN_SECONDARY, emoji: "ðŸª¶" }),
       ),
     ],
   };
@@ -4758,9 +4758,9 @@ function formatAnnouncementAmount(amount: number, currency: string): string {
  * Resolve `{ name, role }` from a commitment's `person_label`.
  *
  * Possible label shapes (from `composeCommitmentPersonLabel`):
- *   "Coffee · Builder"  → { name: "Coffee", role: "Builder" }
- *   "??? · Scripter"    → { name: null,     role: "Scripter" }  (open hire)
- *   "Ads"               → { name: null,     role: "Ads" }       (budget line)
+ *   "Coffee Â· Builder"  â†’ { name: "Coffee", role: "Builder" }
+ *   "??? Â· Scripter"    â†’ { name: null,     role: "Scripter" }  (open hire)
+ *   "Ads"               â†’ { name: null,     role: "Ads" }       (budget line)
  */
 function announcementIdentity(personLabel: string): { name: string | null; role: string } {
   const parsed = parseCommitmentPersonSlot(personLabel);
@@ -4786,7 +4786,7 @@ function buildPayAnnouncementEmbed(opts: {
   const subject = announcementSubject({ name: opts.name, role: opts.role });
   return makeEmbed(opts.ctx, {
     color: COLOR_CANOPY,
-    description: `💰  ${subject} was paid **${opts.amountText}** for **${opts.projectName}** on <t:${unix}:D>!`,
+    description: `ðŸ’°  ${subject} was paid **${opts.amountText}** for **${opts.projectName}** on <t:${unix}:D>!`,
   });
 }
 
@@ -4801,7 +4801,7 @@ function buildHireAnnouncementEmbed(opts: {
   const subject = announcementSubject({ name: opts.name, role: opts.role });
   return makeEmbed(opts.ctx, {
     color: COLOR_GOLD,
-    description: `🪶  ${subject} was hired for **${opts.amountText}** on **${opts.projectName}** on <t:${unix}:D>!`,
+    description: `ðŸª¶  ${subject} was hired for **${opts.amountText}** on **${opts.projectName}** on <t:${unix}:D>!`,
   });
 }
 
@@ -4817,11 +4817,11 @@ async function sendFollowup(applicationId: string, token: string, payload: Disco
     if (res.ok) return;
     const text = await res.text();
     console.error("[discord followup]", res.status, text);
-    // Best-effort fallback so the user doesn't see infinite "thinking…"
+    // Best-effort fallback so the user doesn't see infinite "thinkingâ€¦"
     const fallback = {
       embeds: [
         {
-          title: "⚠️  Discord rejected the response",
+          title: "âš ï¸  Discord rejected the response",
           description:
             "Your action ran, but the response payload was rejected by Discord. Check the server logs for `[discord followup]` to see why.",
           color: COLOR_DANGER,
@@ -4900,7 +4900,7 @@ export async function POST(request: Request) {
         flags: EPHEMERAL,
         embeds: [
           makeEmbed(ctx, {
-            title: "🔒  Not authorized",
+            title: "ðŸ”’  Not authorized",
             description: "Your Discord user is not on the admin allowlist.",
             color: COLOR_GOLD,
             fields: [
