@@ -260,6 +260,14 @@ function parseTierRatingModalCustomId(customId: string): number | null {
   return tier >= 1 && tier <= 3 ? tier : null;
 }
 
+function isImmediateReviewCommand(name: string): boolean {
+  return name === "rate" || name === "tier" || name === "review";
+}
+
+function isImmediateReviewButton(customId: string): boolean {
+  return customId.startsWith("app:rate:") || customId.startsWith("app:tier:");
+}
+
 function isPublicApplicationAction(interaction: DiscordInteraction): boolean {
   if (interaction.type === 3) {
     const [, action] = (interaction.data?.custom_id ?? "").split(":");
@@ -656,6 +664,19 @@ export async function POST(request: Request) {
     }
   }
 
+  if (interaction.type === 3 && isImmediateReviewButton(interaction.data?.custom_id ?? "")) {
+    try {
+      const payload = await handleApplicationButton(interaction);
+      return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: payload });
+    } catch (error) {
+      console.error("[application bot review button]", error);
+      return Response.json({
+        type: RESPONSE_CHANNEL_MESSAGE,
+        data: plainResponse("The application review action failed. Check the app server logs for details."),
+      });
+    }
+  }
+
   if (interaction.type === 3) {
     after(async () => {
       let payload: DiscordPayload;
@@ -672,6 +693,19 @@ export async function POST(request: Request) {
   }
 
   if (interaction.type === 5) {
+    if ((interaction.data?.custom_id ?? "").startsWith("app:tier_rating:")) {
+      try {
+        const payload = await handleTierRatingModalSubmit(interaction);
+        return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: payload });
+      } catch (error) {
+        console.error("[application bot review modal]", error);
+        return Response.json({
+          type: RESPONSE_CHANNEL_MESSAGE,
+          data: plainResponse("The application review action failed. Check the app server logs for details."),
+        });
+      }
+    }
+
     after(async () => {
       let payload: DiscordPayload;
       try {
@@ -720,6 +754,19 @@ export async function POST(request: Request) {
     });
   }
 
+  if (isImmediateReviewCommand(command.name)) {
+    try {
+      const payload = await handleApplicationCommand(interaction);
+      return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: payload });
+    } catch (error) {
+      console.error("[application bot review command]", error);
+      return Response.json({
+        type: RESPONSE_CHANNEL_MESSAGE,
+        data: plainResponse("The application review action failed. Check the app server logs for details."),
+      });
+    }
+  }
+
   after(async () => {
     let payload: DiscordPayload;
     try {
@@ -737,6 +784,8 @@ export async function POST(request: Request) {
 export const __applicationRouteTestHooks = {
   buildRenameRoleModal,
   buildTierRatingModal,
+  isImmediateReviewButton,
+  isImmediateReviewCommand,
   parseRenameModalCustomId,
   parseTierRatingModalCustomId,
   modalValue,
