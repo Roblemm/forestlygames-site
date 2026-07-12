@@ -1,4 +1,4 @@
-import { after } from "next/server";
+﻿import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import nacl from "tweetnacl";
 
@@ -2913,7 +2913,7 @@ async function projectCommitmentPickerView(projectId: string, ctx: ViewCtx): Pro
   const options = panel.commitments.slice(0, 25).map((commitment) => ({
     label: clipLabel(commitmentDisplayName(commitment.personLabel, 70), 80),
     value: commitment.id,
-    description: clipLabel(`${commitment.status} Â· ${fmtCompactUsd(commitment.amount)} Â· paid ${fmtCompactUsd(commitment.paid)}`, 95),
+    description: clipLabel(`${commitment.status} - ${fmtCompactUsd(commitment.amount)} - paid ${fmtCompactUsd(commitment.paid)}`, 95),
   }));
 
   return {

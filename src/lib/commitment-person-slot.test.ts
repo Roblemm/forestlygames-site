@@ -10,12 +10,12 @@ import {
 describe("isAgreementReviewablePersonLabel", () => {
   it("keeps named person commitments in the agreement review queue", () => {
     assert.equal(isAgreementReviewablePersonLabel("Umar - Management"), true);
-    assert.equal(isAgreementReviewablePersonLabel("Umar · Management"), true);
+    assert.equal(isAgreementReviewablePersonLabel("Umar - Management"), true);
   });
 
   it("filters open slots and budget lines out of the agreement review queue", () => {
-    assert.equal(isAgreementReviewablePersonLabel("OPEN · Scripter"), false);
-    assert.equal(isAgreementReviewablePersonLabel("??? · UI Designer"), false);
+    assert.equal(isAgreementReviewablePersonLabel("OPEN - Scripter"), false);
+    assert.equal(isAgreementReviewablePersonLabel("??? - UI Designer"), false);
     assert.equal(isAgreementReviewablePersonLabel("Ads"), false);
   });
 });
@@ -23,7 +23,7 @@ describe("isAgreementReviewablePersonLabel", () => {
 describe("describeDiscordCommitmentIdentity", () => {
   it("separates person hires into person and position", () => {
     assert.deepEqual(
-      describeDiscordCommitmentIdentity("Jordan · Scripter"),
+      describeDiscordCommitmentIdentity("Jordan - Scripter"),
       {
         type: "person_hire",
         typeLabel: "Person hire",
@@ -53,7 +53,7 @@ describe("describeDiscordCommitmentIdentity", () => {
 
   it("treats open placeholders as open roles", () => {
     assert.deepEqual(
-      describeDiscordCommitmentIdentity("OPEN · Builder"),
+      describeDiscordCommitmentIdentity("OPEN - Builder"),
       {
         type: "open_role",
         typeLabel: "Open role",
@@ -71,7 +71,7 @@ describe("composeDiscordCommitmentLabel", () => {
   it("builds person-hire labels from separate person and position fields", () => {
     assert.equal(
       composeDiscordCommitmentLabel({ type: "person_hire", person: "Jordan", position: "Scripter" }),
-      "Jordan · Scripter",
+      "Jordan - Scripter",
     );
   });
 

@@ -1,5 +1,5 @@
 /**
- * Commitments store one `person_label` string, often `Person · Role` or `OPEN · Role`
+ * Commitments store one `person_label` string, often `Person - Role` or `OPEN - Role`
  * for open slots, or a single budget line name. Parse and compose without a DB migration.
  */
 
@@ -43,7 +43,7 @@ function isPlaceholderPerson(s: string): boolean {
 function splitCommitmentLabel(raw: string): string[] {
   return raw
     .trim()
-    .split(/\s*·\s*/)
+    .split(/\s*(?:·|�)\s*|\s+-\s+/)
     .map((part) => part.trim())
     .filter(Boolean);
 }
@@ -73,13 +73,13 @@ export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSl
   }
 
   const personPart = parts[0] ?? "";
-  const slotPart = parts.slice(1).join(" · ");
+  const slotPart = parts.slice(1).join(" - ");
   if (isPlaceholderPerson(personPart)) {
     return {
       kind: "open_role",
       person: null,
       slot: slotPart || null,
-      displayPrimary: slotPart ? `OPEN · ${slotPart}` : "OPEN",
+      displayPrimary: slotPart ? `OPEN - ${slotPart}` : "OPEN",
       suppressRawSubtext: true,
     };
   }
@@ -88,7 +88,7 @@ export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSl
     kind: "person_slot",
     person: personPart,
     slot: slotPart || null,
-    displayPrimary: slotPart ? `${personPart} · ${slotPart}` : personPart,
+    displayPrimary: slotPart ? `${personPart} - ${slotPart}` : personPart,
     suppressRawSubtext: true,
   };
 }
@@ -135,9 +135,9 @@ export function composeCommitmentPersonLabel(input: ComposeCommitmentLabelInput)
   }
   const person = input.person.trim();
   if (!person) {
-    return `OPEN · ${role}`;
+    return `OPEN - ${role}`;
   }
-  return `${person} · ${role}`;
+  return `${person} - ${role}`;
 }
 
 export function describeDiscordCommitmentIdentity(raw: string): DiscordCommitmentIdentity {
@@ -192,5 +192,5 @@ export function composeDiscordCommitmentLabel(input:
   const position = input.position.trim();
   if (!person) throw new Error("Person is required");
   if (!position) throw new Error("Position is required");
-  return `${person} · ${position}`;
+  return `${person} - ${position}`;
 }
