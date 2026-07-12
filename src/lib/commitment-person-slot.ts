@@ -32,7 +32,7 @@ function isPlaceholderPerson(s: string): boolean {
   if (!t) return true;
   const compact = t.replace(/\s/g, "");
   return (
-    /^[\?.…]+$/u.test(compact) ||
+    /^[\?.\u2026]+$/u.test(compact) ||
     /^n\/a$/iu.test(t) ||
     /^tbd$/iu.test(t) ||
     /^open$/iu.test(t) ||
@@ -43,7 +43,7 @@ function isPlaceholderPerson(s: string): boolean {
 function splitCommitmentLabel(raw: string): string[] {
   return raw
     .trim()
-    .split(/\s*(?:·|�)\s*|\s+-\s+/)
+    .split(/\s*\u00B7\s*|\s+-\s+/u)
     .map((part) => part.trim())
     .filter(Boolean);
 }
