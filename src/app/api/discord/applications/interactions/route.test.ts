@@ -68,4 +68,14 @@ describe("application tier rating prompts", () => {
     assert.equal(__applicationRouteTestHooks.parseTierRatingModalCustomId("app:tier_rating:3"), 3);
     assert.equal(__applicationRouteTestHooks.parseTierRatingModalCustomId("app:tier_rating:4"), null);
   });
+
+  it("routes review actions through the immediate response path", () => {
+    assert.equal(__applicationRouteTestHooks.isImmediateReviewButton("app:rate:7"), true);
+    assert.equal(__applicationRouteTestHooks.isImmediateReviewButton("app:tier:2"), true);
+    assert.equal(__applicationRouteTestHooks.isImmediateReviewButton("app:accept"), false);
+    assert.equal(__applicationRouteTestHooks.isImmediateReviewCommand("rate"), true);
+    assert.equal(__applicationRouteTestHooks.isImmediateReviewCommand("tier"), true);
+    assert.equal(__applicationRouteTestHooks.isImmediateReviewCommand("review"), true);
+    assert.equal(__applicationRouteTestHooks.isImmediateReviewCommand("rename"), false);
+  });
 });
