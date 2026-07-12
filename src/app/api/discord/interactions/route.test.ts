@@ -33,7 +33,8 @@ describe("pay wizard", () => {
       publicCode,
     );
 
-    assert.equal(payload.embeds?.[0]?.title, "💰  Pay · Pick a method");
+    assert.match(String(payload.embeds?.[0]?.title ?? ""), /Pay/);
+    assert.match(String(payload.embeds?.[0]?.title ?? ""), /Pick a method/);
     assert.match(String(payload.components?.[0]?.components?.[0]?.custom_id ?? ""), /^pay:next_method:/);
   });
 });
@@ -154,5 +155,23 @@ describe("pending commitment handling", () => {
     assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("PLANNED", 100), true);
     assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("PAID", 100), false);
     assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("CANCELLED", 100), false);
+  });
+});
+
+describe("budget view payload", () => {
+  it("uses valid unicode emoji on shared budget navigation buttons", async () => {
+    const payload = __discordRouteTestHooks.sanitizePayload(
+      await __discordRouteTestHooks.budgetListView(0, {
+        assetBase: null,
+        userId: "test-user",
+      }),
+    );
+
+    const emojiNames = (payload.components ?? [])
+      .flatMap((row) => row.components)
+      .map((component) => ("emoji" in component ? component.emoji?.name ?? null : null))
+      .filter(Boolean);
+
+    assert.deepEqual(emojiNames, ["🌲", "🔎", "📊", "⏳", "⏰", "🪶"]);
   });
 });

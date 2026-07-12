@@ -1445,6 +1445,7 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
 
 export const __discordRouteTestHooks = {
   payMethodStep,
+  budgetListView,
   buildHireCommitmentChoiceValue,
   parseHireCommitmentChoiceValue,
   hireTypeSelectionValue,
@@ -1455,6 +1456,7 @@ export const __discordRouteTestHooks = {
   clearPendingPaymentsForCommitment,
   pendingPaymentsView,
   canMarkCommitmentPending,
+  sanitizePayload,
 };
 
 function payFinalModal(commitmentCode: string, method: string, currency: string): DiscordModalPayload {
@@ -1641,17 +1643,17 @@ async function routeWizardComponent(
 
 function viewNavRow(active: string): DiscordActionRow {
   return row(
-    button({ id: "v:panel", label: "Home", style: active === "panel" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "ðŸŒ²" }),
-    button({ id: "v:projects:0", label: "View", style: active.startsWith("projects") || active.startsWith("project") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "ðŸ”Ž" }),
-    button({ id: "v:budget:0", label: "Budget", style: active.startsWith("budget") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "ðŸ“Š" }),
-    button({ id: "v:pending", label: "Pending", style: active === "pending" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "â³" }),
+    button({ id: "v:panel", label: "Home", style: active === "panel" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🌲" }),
+    button({ id: "v:projects:0", label: "View", style: active.startsWith("projects") || active.startsWith("project") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🔎" }),
+    button({ id: "v:budget:0", label: "Budget", style: active.startsWith("budget") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "📊" }),
+    button({ id: "v:pending", label: "Pending", style: active === "pending" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏳" }),
   );
 }
 
 function viewAuxRow(active: string): DiscordActionRow {
   return row(
-    button({ id: "v:due:7", label: "Due 7d", style: active === "due:7" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "â°" }),
-    button({ id: "v:review", label: "Reviews", style: active === "review" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "ðŸª¶" }),
+    button({ id: "v:due:7", label: "Due 7d", style: active === "due:7" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏰" }),
+    button({ id: "v:review", label: "Reviews", style: active === "review" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🪶" }),
   );
 }
 
