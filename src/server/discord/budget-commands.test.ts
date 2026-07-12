@@ -6,6 +6,7 @@ import {
   formatCommitmentListItem,
   formatDiscordProjectLabel,
   paginateDiscordProjects,
+  sortProjectsByAdminOrder,
   sortDiscordProjects,
   summarizePendingPayments,
   type DiscordBudgetProject,
@@ -36,7 +37,7 @@ describe("budget command names", () => {
   it("uses normal slash command names without fg prefixes", () => {
     assert.deepEqual(
       BUDGET_COMMAND_NAMES,
-      ["pay", "hire", "commitments", "commitment", "status", "pending", "paid", "project", "view", "budget", "resources", "reviews", "onboard", "begin-agreement", "add-here", "remove-here", "ops"],
+      ["pay", "hire", "commitments", "commitment", "pending", "paid", "project", "projects", "budget", "resources", "reviews", "onboard", "begin-agreement", "add-here", "remove-here", "ops"],
     );
     assert.equal(BUDGET_COMMAND_NAMES.some((name) => name.startsWith("fg_")), false);
   });
@@ -50,13 +51,20 @@ describe("budget command names", () => {
 
   it("does not ask users for internal commitment codes", () => {
     const publicCommands = guildCommands.filter((command) =>
-      ["commitments", "commitment", "status", "pending", "paid"].includes(command.name),
+      ["commitments", "commitment", "pending", "paid"].includes(command.name),
     );
     const serialized = JSON.stringify(publicCommands).toLowerCase();
 
     assert.equal(serialized.includes('"code"'), false);
     assert.equal(serialized.includes("commitment code"), false);
     assert.equal(serialized.includes("c034"), false);
+  });
+
+  it("opens /commitments as a panel instead of asking for slash-command filters", () => {
+    const commitments = guildCommands.find((command) => command.name === "commitments");
+
+    assert.ok(commitments);
+    assert.deepEqual(commitments.options ?? [], []);
   });
 
   it("leaves onboarding commands visible by default and relies on handler auth", () => {
@@ -92,6 +100,22 @@ describe("budget project sorting", () => {
     assert.deepEqual(
       sorted.map((row) => row.id),
       ["planning", "active-new", "active-old", "released", "cancelled-new"],
+    );
+  });
+
+  it("keeps filtered project subsets in the same admin order", () => {
+    const ordered = sortProjectsByAdminOrder(
+      [
+        project({ id: "active-old", name: "Active Old", status: "Active", createdAt: "2026-07-01T10:00:00.000Z" }),
+        project({ id: "cancelled-new", name: "Cancelled New", status: "Cancelled", createdAt: "2026-07-04T10:00:00.000Z" }),
+        project({ id: "planning", name: "Planning", status: "Planning", createdAt: "2026-07-02T10:00:00.000Z" }),
+      ],
+      ["planning", "active-new", "active-old", "released", "cancelled-new"],
+    );
+
+    assert.deepEqual(
+      ordered.map((row) => row.id),
+      ["planning", "active-old", "cancelled-new"],
     );
   });
 });

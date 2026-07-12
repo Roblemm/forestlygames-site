@@ -11,6 +11,7 @@ import {
   discordRoles,
   discordSyncState,
   discordUsers,
+  openRoles,
   payments,
   projectActivityLog,
   projectDiscordLinks,
@@ -46,7 +47,11 @@ import {
   type DiscordProjectCommitmentRow,
 } from "@/lib/budget/queries";
 import { syncCommitmentPaidStatusFromLedger } from "@/lib/budget/payment-ledger";
-import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
+import {
+  composeDiscordCommitmentLabel,
+  describeDiscordCommitmentIdentity,
+  parseCommitmentPersonSlot,
+} from "@/lib/commitment-person-slot";
 import {
   ANSI,
   ansiBlock,
@@ -67,6 +72,7 @@ import {
   formatDiscordProjectLabel,
   paginateDiscordProjects,
   formatCommitmentListItem,
+  sortProjectsByAdminOrder,
   sortDiscordProjects,
   summarizePendingPayments,
   type DiscordCommitmentListItem,
@@ -84,7 +90,7 @@ import {
   type RawInteraction,
 } from "@/server/discord/onboarding";
 import { formatUsd } from "@/lib/format-money";
-import { and, desc, eq, gte, ilike, notInArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, isNull, notInArray, or } from "drizzle-orm";
 
 export const runtime = "nodejs";
 
@@ -124,11 +130,28 @@ const MODAL_PAY_PREFIX = "m:pay:";
 const MODAL_HIRE_PREFIX = "m:hire:";
 const MODAL_PROJECT_ADD_PREFIX = "m:project:add:";
 const MODAL_PROJECT_EDIT_PREFIX = "m:project:edit:";
+const MODAL_COMMITMENTS_SEARCH_PREFIX = "m:commitments:search:";
+const PENDING_BOARD_CHANNEL_ID = "1525637524138233977";
 
 const PAY_METHOD_MANUAL = "__manual__";
+const HIRE_NEW_COMMITMENT = "__new__";
 
 const HIRE_CURRENCIES = ["USD", "ROBUX"] as const;
 type HireCurrency = (typeof HIRE_CURRENCIES)[number];
+type HireCommitmentType = "person_hire" | "budget_item";
+
+type HireReviewDefault = "needs_review" | "review_done";
+
+type HireOpenRoleChoice = {
+  id: string;
+  role: string;
+  reservedUsd: number;
+};
+
+type HireTypeSelection = {
+  commitmentType: HireCommitmentType;
+  reviewDefault: HireReviewDefault;
+};
 
 type DiscordEmbed = {
   title?: string;
@@ -361,8 +384,225 @@ function clipLabel(value: string, max = 100): string {
   return clip(value, max);
 }
 
+function isUuidLike(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.trim());
+}
+
+async function loadCommitmentByPublicCodeOrId(commitmentKey: string) {
+  const key = commitmentKey.trim();
+  if (!key) return null;
+
+  const db = getDb();
+  if (isUuidLike(key)) {
+    const [commitment] = await db
+      .select()
+      .from(commitments)
+      .where(eq(commitments.id, key))
+      .limit(1);
+    return commitment ?? null;
+  }
+
+  const [commitment] = await db
+    .select()
+    .from(commitments)
+    .where(eq(commitments.publicCode, key.toUpperCase()))
+    .limit(1);
+  return commitment ?? null;
+}
+
 function isHireCurrency(value: string): value is HireCurrency {
   return (HIRE_CURRENCIES as readonly string[]).includes(value);
+}
+
+function parseHireCommitmentType(value: string): HireCommitmentType | null {
+  return value === "person_hire" || value === "budget_item" ? value : null;
+}
+
+function parseHireReviewDefault(value: string): HireReviewDefault {
+  return value === "review_done" ? "review_done" : "needs_review";
+}
+
+function hireReviewNeedsReview(value: HireReviewDefault): boolean {
+  return value !== "review_done";
+}
+
+function buildHireCommitmentChoiceValue(openRoleId: string | null): string {
+  return openRoleId ? openRoleId.trim() : "n";
+}
+
+function parseHireCommitmentChoiceValue(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === "n" || trimmed === HIRE_NEW_COMMITMENT) return null;
+  return trimmed;
+}
+
+function hireTypeSelectionValue(type: HireCommitmentType, review: HireReviewDefault): string {
+  return `${type === "person_hire" ? "p" : "b"}:${review === "needs_review" ? "r" : "d"}`;
+}
+
+function parseHireTypeSelection(value: string): HireTypeSelection | null {
+  const [typeRaw, reviewRaw] = value.split(":");
+  const commitmentType =
+    typeRaw === "p" ? "person_hire" : typeRaw === "b" ? "budget_item" : parseHireCommitmentType(typeRaw ?? "");
+  if (!commitmentType) return null;
+  const reviewDefault =
+    reviewRaw === "r" ? "needs_review" : reviewRaw === "d" ? "review_done" : parseHireReviewDefault(reviewRaw ?? "");
+  return { commitmentType, reviewDefault };
+}
+
+function buildHireModalCustomId(args: {
+  projectId: string;
+  currency: HireCurrency;
+  openRoleId: string | null;
+  commitmentType: HireCommitmentType;
+  reviewDefault: HireReviewDefault;
+}): string {
+  return `${MODAL_HIRE_PREFIX}${args.projectId}:${args.currency}:${buildHireCommitmentChoiceValue(args.openRoleId)}:${args.commitmentType === "person_hire" ? "p" : "b"}:${args.reviewDefault === "needs_review" ? "r" : "d"}`;
+}
+
+function parseHireModalCustomId(customId: string): {
+  projectId: string;
+  currency: HireCurrency | null;
+  openRoleId: string | null;
+  commitmentType: HireCommitmentType | null;
+  reviewDefault: HireReviewDefault | null;
+} {
+  const rest = customId.slice(MODAL_HIRE_PREFIX.length).split(":");
+  const projectId = (rest[0] ?? "").trim();
+  const currencyRaw = (rest[1] ?? "USD").toUpperCase();
+  const selection = parseHireTypeSelection(`${rest[3] ?? ""}:${rest[4] ?? ""}`);
+  return {
+    projectId,
+    currency: isHireCurrency(currencyRaw) ? currencyRaw : null,
+    openRoleId: parseHireCommitmentChoiceValue(rest[2] ?? ""),
+    commitmentType: selection?.commitmentType ?? null,
+    reviewDefault: selection?.reviewDefault ?? null,
+  };
+}
+
+async function getOpenHireRoles(projectId: string): Promise<HireOpenRoleChoice[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: openRoles.id,
+      role: openRoles.role,
+      reservedUsd: openRoles.reservedUsd,
+    })
+    .from(openRoles)
+    .where(and(eq(openRoles.projectId, projectId), eq(openRoles.status, "Open"), isNull(openRoles.filledByCommitmentId)))
+    .orderBy(openRoles.createdAt);
+
+  return rows.map((row) => ({
+    id: row.id,
+    role: row.role,
+    reservedUsd: toNumber(row.reservedUsd),
+  }));
+}
+
+async function getHireOpenRole(projectId: string, openRoleId: string | null): Promise<HireOpenRoleChoice | null> {
+  if (!openRoleId) return null;
+  const rows = await getOpenHireRoles(projectId);
+  return rows.find((row) => row.id === openRoleId) ?? null;
+}
+
+type CommitmentsPanelStatus = "ALL" | "NEEDS_REVIEW" | "APPROVED" | "PLANNED" | "PAID" | "PENDING" | "CANCELLED";
+
+type CommitmentsPanelState = {
+  page: number;
+  status: CommitmentsPanelStatus;
+  search: string;
+  projectId: string | null;
+};
+
+function defaultCommitmentsPanelState(): CommitmentsPanelState {
+  return {
+    page: 0,
+    status: "ALL",
+    search: "",
+    projectId: null,
+  };
+}
+
+function parseCommitmentsPanelStatus(value: string): CommitmentsPanelStatus {
+  return value === "NEEDS_REVIEW"
+    || value === "APPROVED"
+    || value === "PLANNED"
+    || value === "PAID"
+    || value === "PENDING"
+    || value === "CANCELLED"
+    ? value
+    : "ALL";
+}
+
+function normalizeCommitmentsPanelState(
+  input?: Partial<CommitmentsPanelState> | null,
+): CommitmentsPanelState {
+  const base = defaultCommitmentsPanelState();
+  return {
+    page: Math.max(0, Math.trunc(input?.page ?? base.page)),
+    status: parseCommitmentsPanelStatus(input?.status ?? base.status),
+    search: String(input?.search ?? base.search).trim().slice(0, 60),
+    projectId: input?.projectId?.trim() ? input.projectId.trim() : null,
+  };
+}
+
+async function getAdminOrderedProjects(): Promise<DiscordBudgetProject[]> {
+  return sortDiscordProjects(await getDiscordBudgetProjects());
+}
+
+async function sortWizardProjectsInAdminOrder<T extends { id: string }>(projectsList: T[]): Promise<T[]> {
+  const orderedIds = (await getAdminOrderedProjects()).map((project) => project.id);
+  return sortProjectsByAdminOrder(projectsList, orderedIds);
+}
+
+function canMarkCommitmentPending(status: string, remaining: number): boolean {
+  return (status === "APPROVED" || status === "PLANNED") && remaining > 0.005;
+}
+
+function commitmentSessionKey(sessionKey: string): string {
+  return `commitments:session:${sessionKey}`;
+}
+
+async function loadCommitmentsPanelState(sessionKey: string): Promise<CommitmentsPanelState | null> {
+  if (!sessionKey) return null;
+  const db = getDb();
+  const [row] = await db
+    .select({ metadata: discordSyncState.metadata })
+    .from(discordSyncState)
+    .where(eq(discordSyncState.key, commitmentSessionKey(sessionKey)))
+    .limit(1);
+  if (!row?.metadata) return null;
+  return normalizeCommitmentsPanelState(row.metadata as Partial<CommitmentsPanelState>);
+}
+
+async function saveCommitmentsPanelState(sessionKey: string, state: CommitmentsPanelState): Promise<void> {
+  const guildId = process.env.DISCORD_GUILD_ID?.trim();
+  if (!sessionKey || !guildId) return;
+  const db = getDb();
+  await db
+    .insert(discordSyncState)
+    .values({
+      key: commitmentSessionKey(sessionKey),
+      guildId,
+      scope: "commitments_session",
+      metadata: normalizeCommitmentsPanelState(state) as Record<string, unknown>,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: discordSyncState.key,
+      set: {
+        metadata: normalizeCommitmentsPanelState(state) as Record<string, unknown>,
+        updatedAt: new Date(),
+      },
+    });
+}
+
+async function createCommitmentsPanelSession(initial?: Partial<CommitmentsPanelState>): Promise<string | null> {
+  const guildId = process.env.DISCORD_GUILD_ID?.trim();
+  if (!guildId) return null;
+  const sessionKey = Date.now().toString(36);
+  await saveCommitmentsPanelState(sessionKey, normalizeCommitmentsPanelState(initial));
+  return sessionKey;
 }
 
 function parseUsdAmount(value: string): number | null {
@@ -609,10 +849,11 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
     getHireableProjectsForStudio(studioSlug),
   ]);
   const studio = studios[0];
+  const orderedProjects = await sortWizardProjectsInAdminOrder(projectsList);
   if (!studio) {
     return wizardErrorPayload(ctx, "hire", "Studio not found", `No studio exists with slug \`${studioSlug}\`.`);
   }
-  if (projectsList.length === 0) {
+  if (orderedProjects.length === 0) {
     return {
       embeds: [
         wizardEmbed({
@@ -636,7 +877,7 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
     };
   }
 
-  const options: DiscordSelectOption[] = projectsList.slice(0, 25).map((p) => ({
+  const options: DiscordSelectOption[] = orderedProjects.slice(0, 25).map((p) => ({
     label: clipLabel(p.isOverhead ? `${p.name} (Overhead)` : p.name, 90),
     value: p.id,
     description: clipLabel(
@@ -671,11 +912,131 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
   };
 }
 
-async function hireCurrencyStep(ctx: ViewCtx, projectId: string): Promise<DiscordPayload> {
+async function hireCommitmentStep(ctx: ViewCtx, projectId: string): Promise<DiscordPayload> {
   const proj = await getProjectById(projectId);
   if (!proj || !proj.studio) {
     return wizardErrorPayload(ctx, "hire", "Project not found", "That project no longer exists. Start over to pick another.");
   }
+  const openRoleChoices = await getOpenHireRoles(projectId);
+  if (openRoleChoices.length === 0) {
+    return hireTypeStep(ctx, projectId, null);
+  }
+
+  const options: DiscordSelectOption[] = [
+    ...openRoleChoices.slice(0, 24).map((role) => ({
+      label: clipLabel(role.role, 90),
+      value: buildHireCommitmentChoiceValue(role.id),
+      description: clipLabel(`Open budget item · ${fmtCompactUsd(role.reservedUsd)} reserved`, 95),
+      emoji: { name: "🌿" },
+    })),
+    {
+      label: "Add new commitment",
+      value: buildHireCommitmentChoiceValue(null),
+      description: "This hire or budget item is not one of the open lines above",
+      emoji: { name: "➕" },
+    },
+  ];
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "hire",
+        step: 3,
+        totalSteps: 5,
+        title: "🪶  Hire · Match a budget item",
+        prompt: "Open budget items are shown first. Pick one to update, or choose to add a new commitment.",
+        state: [
+          { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
+          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Budget item", value: wizardNotChosen(), inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: `hire:next_commitment:${projectId}`, placeholder: "Pick an open budget item…", options })),
+      wizardNavRow({
+        flow: "hire",
+        back: { id: `hire:to_project:${proj.studio.slug}`, label: "Back" },
+      }),
+    ],
+  };
+}
+
+async function hireTypeStep(ctx: ViewCtx, projectId: string, openRoleId: string | null): Promise<DiscordPayload> {
+  const proj = await getProjectById(projectId);
+  if (!proj || !proj.studio) {
+    return wizardErrorPayload(ctx, "hire", "Project not found", "That project no longer exists. Start over to pick another.");
+  }
+  const openRoleChoices = await getOpenHireRoles(projectId);
+  const openRole = await getHireOpenRole(projectId, openRoleId);
+  const options: DiscordSelectOption[] = [
+    {
+      label: "Person · Needs review",
+      value: hireTypeSelectionValue("person_hire", "needs_review"),
+      description: "Default path for a new hire or contractor line",
+      emoji: { name: "👤" },
+      default: true,
+    },
+    {
+      label: "Person · Review done",
+      value: hireTypeSelectionValue("person_hire", "review_done"),
+      description: "Use when this commitment is already reviewed",
+      emoji: { name: "✅" },
+    },
+    {
+      label: "Budget item · Needs review",
+      value: hireTypeSelectionValue("budget_item", "needs_review"),
+      description: "For ads or other non-person budget lines",
+      emoji: { name: "🧾" },
+    },
+    {
+      label: "Budget item · Review done",
+      value: hireTypeSelectionValue("budget_item", "review_done"),
+      description: "Non-person line that is already reviewed",
+      emoji: { name: "📌" },
+    },
+  ];
+
+  return {
+    embeds: [
+      wizardEmbed({
+        ctx,
+        flow: "hire",
+        step: 4,
+        totalSteps: 5,
+        title: "🪶  Hire · What kind of commitment is this?",
+        prompt: "Separate the commitment type from its review state. Needs review is the default.",
+        state: [
+          { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
+          { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Budget item", value: openRole ? `✓ ${clip(openRole.role, 36)}` : "✓ New commitment", inline: true },
+          { name: "Review", value: "Needs review (default)", inline: true },
+        ],
+      }),
+    ],
+    components: [
+      selectRow(stringSelect({ id: `hire:next_type:${projectId}:${buildHireCommitmentChoiceValue(openRoleId)}`, placeholder: "Pick person or budget item…", options })),
+      wizardNavRow({
+        flow: "hire",
+        back: { id: openRoleChoices.length > 0 ? `hire:to_commitment:${projectId}` : `hire:to_project:${proj.studio.slug}`, label: "Back" },
+      }),
+    ],
+  };
+}
+
+async function hireCurrencyStep(
+  ctx: ViewCtx,
+  projectId: string,
+  openRoleId: string | null,
+  commitmentType: HireCommitmentType,
+  reviewDefault: HireReviewDefault,
+): Promise<DiscordPayload> {
+  const proj = await getProjectById(projectId);
+  if (!proj || !proj.studio) {
+    return wizardErrorPayload(ctx, "hire", "Project not found", "That project no longer exists. Start over to pick another.");
+  }
+  const openRole = await getHireOpenRole(projectId, openRoleId);
   const robuxRate = await getRobuxToUsdRate();
   const studioName = proj.studio.name;
   const options: DiscordSelectOption[] = [
@@ -698,39 +1059,101 @@ async function hireCurrencyStep(ctx: ViewCtx, projectId: string): Promise<Discor
       wizardEmbed({
         ctx,
         flow: "hire",
-        step: 3,
-        totalSteps: 4,
+        step: 5,
+        totalSteps: 5,
         title: "🪶  Hire · Pick a currency",
         prompt: "Choose whether you'll enter the amount in USD or native Robux.",
         state: [
           { name: "Studio", value: `✓ ${studioName}`, inline: true },
           { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
+          { name: "Type", value: commitmentType === "person_hire" ? "✓ Person" : "✓ Budget item", inline: true },
+          { name: "Budget item", value: openRole ? `✓ ${clip(openRole.role, 36)}` : "✓ New commitment", inline: true },
+          { name: "Review", value: hireReviewNeedsReview(reviewDefault) ? "✓ Needs review" : "✓ Review done", inline: true },
           { name: "Currency", value: wizardNotChosen(), inline: true },
         ],
       }),
     ],
     components: [
       selectRow(
-        stringSelect({ id: `hire:next_currency:${projectId}`, placeholder: "Pick a currency…", options }),
+        stringSelect({
+          id: `hire:next_currency:${projectId}:${buildHireCommitmentChoiceValue(openRoleId)}:${commitmentType === "person_hire" ? "p" : "b"}:${reviewDefault === "needs_review" ? "r" : "d"}`,
+          placeholder: "Pick a currency…",
+          options,
+        }),
       ),
       wizardNavRow({
         flow: "hire",
-        back: { id: `hire:to_project:${proj.studio.slug}`, label: "Back" },
+        back: { id: `hire:to_type:${projectId}:${buildHireCommitmentChoiceValue(openRoleId)}`, label: "Back" },
       }),
     ],
   };
 }
 
-function hireFinalModal(projectId: string, currency: HireCurrency): DiscordModalPayload {
+async function hireFinalModal(
+  projectId: string,
+  currency: HireCurrency,
+  openRoleId: string | null,
+  commitmentType: HireCommitmentType,
+  reviewDefault: HireReviewDefault,
+): Promise<DiscordModalPayload> {
   const isRobux = currency === "ROBUX";
+  const openRole = await getHireOpenRole(projectId, openRoleId);
+  if (commitmentType === "budget_item") {
+    return {
+      custom_id: buildHireModalCustomId({ projectId, currency, openRoleId, commitmentType, reviewDefault }),
+      title: isRobux ? "Hire · Robux budget item" : "Hire · USD budget item",
+      components: [
+        textInput({
+          id: "budget_item",
+          label: "Budget item",
+          placeholder: "Ads, trailer, art outsourcing, etc.",
+          value: openRole?.role,
+          minLength: 1,
+          maxLength: 120,
+        }),
+        textInput({
+          id: "amount",
+          label: isRobux ? "Amount (Robux)" : "Amount (USD)",
+          placeholder: isRobux ? "25000" : "1250 or 1,250.00",
+          minLength: 1,
+          maxLength: 24,
+        }),
+        textInput({
+          id: "due_date",
+          label: "Due date",
+          placeholder: "YYYY-MM-DD",
+          required: true,
+          maxLength: 10,
+          minLength: 10,
+        }),
+        textInput({
+          id: "notes",
+          label: "Notes",
+          style: TEXT_INPUT_PARAGRAPH,
+          placeholder: "Optional agreement or scope details",
+          required: false,
+          maxLength: 500,
+        }),
+      ],
+    };
+  }
+
   return {
-    custom_id: `${MODAL_HIRE_PREFIX}${projectId}:${currency}`,
+    custom_id: buildHireModalCustomId({ projectId, currency, openRoleId, commitmentType, reviewDefault }),
     title: isRobux ? "Hire · Robux commitment" : "Hire · USD commitment",
     components: [
       textInput({
         id: "person",
-        label: "Person or slot",
-        placeholder: "Builder, artist, Jath, etc.",
+        label: "Person",
+        placeholder: "Jath, Coffee, Forestly, etc.",
+        minLength: 1,
+        maxLength: 120,
+      }),
+      textInput({
+        id: "position",
+        label: "Position",
+        placeholder: "Builder, Scripter, UI Designer, etc.",
+        value: openRole?.role,
         minLength: 1,
         maxLength: 120,
       }),
@@ -810,10 +1233,11 @@ async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discord
     getPayableProjectsForStudio(studioSlug),
   ]);
   const studio = studios[0];
+  const orderedProjects = await sortWizardProjectsInAdminOrder(projectsList);
   if (!studio) {
     return wizardErrorPayload(ctx, "pay", "Studio not found", `No studio exists with slug \`${studioSlug}\`.`);
   }
-  if (projectsList.length === 0) {
+  if (orderedProjects.length === 0) {
     return {
       embeds: [
         wizardEmbed({
@@ -836,7 +1260,7 @@ async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discord
     };
   }
 
-  const options: DiscordSelectOption[] = projectsList.slice(0, 25).map((p) => ({
+  const options: DiscordSelectOption[] = orderedProjects.slice(0, 25).map((p) => ({
     label: clipLabel(p.isOverhead ? `${p.name} (Overhead)` : p.name, 90),
     value: p.id,
     description: clipLabel(
@@ -951,12 +1375,7 @@ async function payCommitmentStep(ctx: ViewCtx, projectId: string): Promise<Disco
 
 async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<DiscordPayload> {
   const code = commitmentCode.toUpperCase();
-  const db = getDb();
-  const [commitment] = await db
-    .select()
-    .from(commitments)
-    .where(or(eq(commitments.publicCode, code), eq(commitments.id, commitmentCode)))
-    .limit(1);
+  const commitment = await loadCommitmentByPublicCodeOrId(commitmentCode);
   if (!commitment) {
     return wizardErrorPayload(ctx, "pay", "Commitment not found", "That payment line could not be found.");
   }
@@ -1023,6 +1442,20 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
     ],
   };
 }
+
+export const __discordRouteTestHooks = {
+  payMethodStep,
+  buildHireCommitmentChoiceValue,
+  parseHireCommitmentChoiceValue,
+  hireTypeSelectionValue,
+  parseHireTypeSelection,
+  buildHireModalCustomId,
+  parseHireModalCustomId,
+  setCommitmentStatus,
+  clearPendingPaymentsForCommitment,
+  pendingPaymentsView,
+  canMarkCommitmentPending,
+};
 
 function payFinalModal(commitmentCode: string, method: string, currency: string): DiscordModalPayload {
   const isRobux = currency === "ROBUX";
@@ -1104,15 +1537,52 @@ async function routeWizardComponent(
         const slug = rest.join(":");
         return { kind: "payload", payload: await hireProjectStep(ctx, slug) };
       }
-      return { kind: "payload", payload: await hireCurrencyStep(ctx, projectId) };
+      return { kind: "payload", payload: await hireCommitmentStep(ctx, projectId) };
+    }
+    if (action === "to_commitment") {
+      const projectId = rest.join(":");
+      return { kind: "payload", payload: await hireCommitmentStep(ctx, projectId) };
+    }
+    if (action === "next_commitment") {
+      const projectId = rest.join(":");
+      const openRoleId = parseHireCommitmentChoiceValue(interactionFirstValue(interaction));
+      return { kind: "payload", payload: await hireTypeStep(ctx, projectId, openRoleId) };
+    }
+    if (action === "to_type") {
+      const projectId = rest[0] ?? "";
+      const openRoleId = parseHireCommitmentChoiceValue(rest[1] ?? "");
+      return { kind: "payload", payload: await hireTypeStep(ctx, projectId, openRoleId) };
+    }
+    if (action === "next_type") {
+      const projectId = rest[0] ?? "";
+      const openRoleId = parseHireCommitmentChoiceValue(rest[1] ?? "");
+      const selection = parseHireTypeSelection(interactionFirstValue(interaction));
+      if (!selection) {
+        return { kind: "payload", payload: await hireTypeStep(ctx, projectId, openRoleId) };
+      }
+      return {
+        kind: "payload",
+        payload: await hireCurrencyStep(ctx, projectId, openRoleId, selection.commitmentType, selection.reviewDefault),
+      };
     }
     if (action === "next_currency") {
-      const projectId = rest.join(":");
+      const projectId = rest[0] ?? "";
+      const openRoleId = parseHireCommitmentChoiceValue(rest[1] ?? "");
+      const selection = parseHireTypeSelection(`${rest[2] ?? ""}:${rest[3] ?? ""}`);
       const value = interactionFirstValue(interaction);
-      if (!isHireCurrency(value)) {
-        return { kind: "payload", payload: await hireCurrencyStep(ctx, projectId) };
+      if (!isHireCurrency(value) || !selection) {
+        if (!selection) {
+          return { kind: "payload", payload: await hireTypeStep(ctx, projectId, openRoleId) };
+        }
+        return {
+          kind: "payload",
+          payload: await hireCurrencyStep(ctx, projectId, openRoleId, selection.commitmentType, selection.reviewDefault),
+        };
       }
-      return { kind: "modal", modal: hireFinalModal(projectId, value) };
+      return {
+        kind: "modal",
+        modal: await hireFinalModal(projectId, value, openRoleId, selection.commitmentType, selection.reviewDefault),
+      };
     }
   }
 
@@ -1155,12 +1625,7 @@ async function routeWizardComponent(
       if (!method) {
         return { kind: "payload", payload: await payMethodStep(ctx, code) };
       }
-      const db = getDb();
-      const [c] = await db
-        .select({ currency: commitments.currency })
-        .from(commitments)
-        .where(or(eq(commitments.publicCode, code.toUpperCase()), eq(commitments.id, code)))
-        .limit(1);
+      const c = await loadCommitmentByPublicCodeOrId(code);
       const currency = c?.currency ?? "USD";
       return { kind: "modal", modal: payFinalModal(code.toUpperCase(), method, currency) };
     }
@@ -1180,7 +1645,6 @@ function viewNavRow(active: string): DiscordActionRow {
     button({ id: "v:projects:0", label: "View", style: active.startsWith("projects") || active.startsWith("project") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🔎" }),
     button({ id: "v:budget:0", label: "Budget", style: active.startsWith("budget") ? BTN_SUCCESS : BTN_SECONDARY, emoji: "📊" }),
     button({ id: "v:pending", label: "Pending", style: active === "pending" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏳" }),
-    button({ id: "v:resources", label: "Money", style: active === "resources" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "💎" }),
   );
 }
 
@@ -1188,9 +1652,6 @@ function viewAuxRow(active: string): DiscordActionRow {
   return row(
     button({ id: "v:due:7", label: "Due 7d", style: active === "due:7" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⏰" }),
     button({ id: "v:review", label: "Reviews", style: active === "review" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🪶" }),
-    button({ id: "v:gmg", label: "PartnerStudio", style: active === "gmg" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🔥" }),
-    button({ id: "v:pressure", label: "Risk", style: active === "pressure" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "⚠️" }),
-    button({ id: "v:studios", label: "Studios", style: active === "studios" ? BTN_SUCCESS : BTN_SECONDARY, emoji: "🏛️" }),
   );
 }
 
@@ -2115,7 +2576,7 @@ async function resourcesView(ctx: ViewCtx): Promise<DiscordPayload> {
       name: "Accounts",
       value: heroNumber(
         fmtCompactUsd(accountTotal),
-        `${accountRows.length} account${accountRows.length === 1 ? "" : "s"}`,
+        `${accountRows.length} account${accountRows.length === 1 ? "" : "s"}` ,
         ANSI.BOLD_CYAN,
       ),
       inline: true,
@@ -2129,8 +2590,8 @@ async function resourcesView(ctx: ViewCtx): Promise<DiscordPayload> {
 
   const embeds: DiscordEmbed[] = [
     makeEmbed(ctx, {
-      title: "💎  Money & accounts",
-      description: `Available money and payment accounts · ${relTs(new Date())}`,
+      title: "Money & accounts",
+      description: `Available money and payment accounts � ${relTs(new Date())}` ,
       color: COLOR_FOREST,
       fields: headerFields,
       ...thumbnail(ctx, ASSET_FOREST_MARK),
@@ -2138,55 +2599,58 @@ async function resourcesView(ctx: ViewCtx): Promise<DiscordPayload> {
   ];
 
   if (resourceRows.length > 0) {
-    const rows = resourceRows.slice(0, 8).map((r) => ({
-      name: clip(r.ownerLabel ? `${r.resourceType} · ${r.ownerLabel}` : r.resourceType, 22),
-      value: fmtCompactUsd(toNumber(r.usdEquivalent)),
-    }));
+    const visibleResources = resourceRows.slice(0, 8);
+    const resourceBlock = visibleResources
+      .map((r) => {
+        const label = clip(r.ownerLabel ? `${r.resourceType} - ${r.ownerLabel}` : r.resourceType, 48);
+        return `**${label}**\n${fmtCompactUsd(toNumber(r.usdEquivalent))}`;
+      })
+      .join("\n\n");
+    const hiddenResources = resourceRows.length - visibleResources.length;
     embeds.push(
       makeEmbed(ctx, {
         title: "Other Money",
         color: COLOR_CANOPY,
-        description: ansiBlock(
-          ansiTable(rows, [
-            { key: "name", header: "Name", width: 22 },
-            { key: "value", header: "USD", width: 7, align: "right" },
-          ]),
-        ),
+        description: hiddenResources > 0 ? `${resourceBlock}\n\n...and ${hiddenResources} more` : resourceBlock,
       }),
     );
   }
 
   if (accountRows.length > 0) {
-    const rows = accountRows.slice(0, 8).map((r) => ({
-      name: clip(r.accountName, 18),
-      value: fmtCompactUsd(toNumber(r.usdEquivalent)),
-      paid: fmtCompactUsd(accountUsage[r.accountName]?.paid ?? 0),
-      budgeted: fmtCompactUsd(accountUsage[r.accountName]?.budgeted ?? 0),
-      free: fmtCompactUsd(accountFreeUsd(toNumber(r.usdEquivalent), accountUsage[r.accountName])),
-      plan: allocationBar({
-        total: toNumber(r.usdEquivalent),
-        paid: accountUsage[r.accountName]?.paid ?? 0,
-        budgeted: accountUsage[r.accountName]?.budgeted ?? 0,
-        width: 10,
-      }),
-    }));
+    const visibleAccounts = accountRows.slice(0, 8);
+    const accountBlock = visibleAccounts
+      .map((r) => {
+        const total = toNumber(r.usdEquivalent);
+        const usage = accountUsage[r.accountName];
+        const paid = usage?.paid ?? 0;
+        const budgeted = usage?.budgeted ?? 0;
+        const free = accountFreeUsd(total, usage);
+        return [
+          `**${clip(r.accountName, 48)}**`,
+          `Total ${fmtCompactUsd(total)} � Paid ${fmtCompactUsd(paid)} � Planned ${fmtCompactUsd(budgeted)} � Free ${fmtCompactUsd(free)}`,
+          ansiBlock(
+            allocationBar({
+              total,
+              paid,
+              budgeted,
+              width: 18,
+            }),
+          ),
+        ].join("\n");
+      })
+      .join("\n\n");
+    const hiddenAccounts = accountRows.length - visibleAccounts.length;
     embeds.push(
       makeEmbed(ctx, {
         title: "Accounts",
         color: COLOR_AZURE,
-        description: ansiBlock(
-          [
-            `${paint(ANSI.GREEN, "green")} paid · ${paint(ANSI.YELLOW, "yellow")} planned · ${paint(ANSI.GRAY, "light")} free`,
-            ansiTable(rows, [
-              { key: "name", header: "Account", width: 18 },
-              { key: "value", header: "USD", width: 7, align: "right" },
-              { key: "paid", header: "Paid", width: 6, align: "right" },
-              { key: "budgeted", header: "Planned", width: 7, align: "right" },
-              { key: "free", header: "Free", width: 7, align: "right" },
-              { key: "plan", header: "Plan", width: 10 },
-            ]),
-          ].join("\n"),
-        ),
+        description: [
+          `${paint(ANSI.GREEN, "green")} paid � ${paint(ANSI.YELLOW, "yellow")} planned � ${paint(ANSI.GRAY, "light")} free`,
+          accountBlock,
+          hiddenAccounts > 0 ? `...and ${hiddenAccounts} more` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       }),
     );
   }
@@ -2211,10 +2675,10 @@ function allocationBar(opts: { total: number; paid: number; budgeted: number; wi
   const over = Math.max(opts.budgeted - opts.total, opts.paid - opts.total, 0);
   const [paidW, budgetedW, freeW, overW] = segmentWidths([paid, budgetedOnly, free, over], opts.width);
   return [
-    paint(ANSI.GREEN, "█".repeat(paidW)),
-    paint(ANSI.YELLOW, "█".repeat(budgetedW)),
-    paint(ANSI.GRAY, "░".repeat(freeW)),
-    paint(ANSI.RED, "█".repeat(overW)),
+    paint(ANSI.GREEN, "�".repeat(paidW)),
+    paint(ANSI.YELLOW, "�".repeat(budgetedW)),
+    paint(ANSI.GRAY, "�".repeat(freeW)),
+    paint(ANSI.RED, "�".repeat(overW)),
   ].join("");
 }
 
@@ -2301,20 +2765,31 @@ async function budgetListView(page: number, ctx: ViewCtx): Promise<DiscordPayloa
   const totalOpen = sorted.reduce((sum, project) => sum + project.openCommitments, 0);
   const totalPending = sorted.reduce((sum, project) => sum + project.pendingPayments, 0);
 
-  const rows = paged.items.map((project) => ({
-    flag: flag(project.remaining < 0 ? "danger" : project.status === "Cancelled" ? "muted" : "good"),
-    name: clip(formatDiscordProjectLabel(project), 18),
-    status: clip(project.status, 9),
-    budget: fmtCompactUsd(project.budget),
-    left: fmtCompactUsd(project.remaining),
-    pending: project.pendingPayments > 0 ? fmtCompactUsd(project.pendingPayments) : "-",
-  }));
+  const projectBlocks = paged.items.map((project) => {
+    const tone = project.status === "Cancelled"
+      ? "[OFF]"
+      : project.remaining < 0
+        ? "[OVER]"
+        : project.pendingPayments > 0
+          ? "[PEND]"
+          : "[OK]";
+    const details = [
+      `Status ${project.status}`,
+      `Budget ${fmtCompactUsd(project.budget)}`,
+      `Left ${fmtCompactUsd(project.remaining)}`,
+    ];
+    if (project.pendingPayments > 0) details.push(`Pending ${fmtCompactUsd(project.pendingPayments)}`);
+    return [
+      `${tone} **${clip(formatDiscordProjectLabel(project), 48)}**`,
+      details.join(" � "),
+    ].join("\n");
+  });
 
   return {
     embeds: [
       makeEmbed(ctx, {
         title: "Project budgets",
-        description: `Admin Games order · page ${paged.page + 1} of ${paged.totalPages} · ${relTs(new Date())}`,
+        description: `Admin Games order - page ${paged.page + 1} of ${paged.totalPages} - ${relTs(new Date())}`,
         color: COLOR_FOREST,
         fields: [
           { name: "Budgeted", value: heroNumber(fmtCompactUsd(totalBudget), `${sorted.length} projects`, ANSI.BOLD_CYAN), inline: true },
@@ -2327,23 +2802,15 @@ async function budgetListView(page: number, ctx: ViewCtx): Promise<DiscordPayloa
       makeEmbed(ctx, {
         title: "Projects",
         color: COLOR_CANOPY,
-        description: rows.length > 0
-          ? ansiBlock(
-              ansiTable(rows, [
-                { key: "flag", header: " ", width: 1 },
-                { key: "name", header: "Project", width: 18 },
-                { key: "status", header: "Status", width: 9 },
-                { key: "budget", header: "Budget", width: 7, align: "right" },
-                { key: "left", header: "Left", width: 7, align: "right" },
-                { key: "pending", header: "Pend", width: 7, align: "right" },
-              ]),
-            )
-          : "No projects found.",
+        description: projectBlocks.length > 0 ? projectBlocks.join("\n\n") : "No projects found.",
+        fields: [
+          { name: "Key", value: "[OK] on track � [PEND] pending payment � [OVER] over budget � [OFF] cancelled", inline: false },
+        ],
       }),
     ],
     components: [
+      selectRow(stringSelect({ id: `project:select:${paged.page}`, placeholder: "Open one of these projects...", options: projectSelectOptions(paged.items) })),
       projectPageButtons("budget", paged.page, paged.hasPrev, paged.hasNext),
-      row(button({ id: "v:projects:0", label: "Open project panel", style: BTN_PRIMARY, emoji: "🔎" })),
       viewNavRow("budget"),
       viewAuxRow("budget"),
     ],
@@ -2401,6 +2868,25 @@ async function projectPanelView(projectId: string, ctx: ViewCtx): Promise<Discor
         title: "Commitments",
         color: COLOR_CANOPY,
         description: commitmentRowsBlock(projectCommitments),
+        fields: projectCommitments.length > 0
+          ? [
+              {
+                name: "Needs review",
+                value: String(projectCommitments.filter((row) => row.agreementNeedsReview).length),
+                inline: true,
+              },
+              {
+                name: "Budget items",
+                value: String(projectCommitments.filter((row) => describeDiscordCommitmentIdentity(row.personLabel).type === "budget_item").length),
+                inline: true,
+              },
+              {
+                name: "Filled open items",
+                value: String(projectCommitments.filter((row) => !!row.filledOpenRoleName).length),
+                inline: true,
+              },
+            ]
+          : undefined,
       }),
     ],
     components: [
@@ -2476,6 +2962,7 @@ async function projectEditModal(commitmentId: string, source?: "review"): Promis
 async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
   const rows = await getPendingPaymentsForDiscord();
   const summary = summarizePendingPayments(rows);
+  const pendingRows = rows.filter((row) => row.status === "Pending");
 
   if (summary.count === 0) {
     return {
@@ -2491,7 +2978,13 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
           ...thumbnail(ctx, ASSET_FOREST_MARK),
         }),
       ],
-      components: [viewNavRow("pending"), viewAuxRow("pending")],
+      components: [
+        row(
+          button({ id: "pending:mark_pick", label: "Mark another pending", style: BTN_PRIMARY }),
+        ),
+        viewNavRow("pending"),
+        viewAuxRow("pending"),
+      ],
     };
   }
 
@@ -2526,7 +3019,18 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
         description: `${queue}${more}`,
       }),
     ],
-    components: [viewNavRow("pending"), viewAuxRow("pending")],
+    components: [
+      selectRow(stringSelect({
+        id: "commitment:select",
+        placeholder: "Open a pending commitment...",
+        options: pendingCommitmentSelectOptions(pendingRows),
+      })),
+      row(
+        button({ id: "pending:mark_pick", label: "Mark another pending", style: BTN_PRIMARY }),
+      ),
+      viewNavRow("pending"),
+      viewAuxRow("pending"),
+    ],
   };
 }
 
@@ -2573,15 +3077,104 @@ function commitmentSelectOptions(rows: DiscordCommitmentListRow[]): DiscordSelec
   }));
 }
 
-async function commitmentsView(ctx: ViewCtx, opts?: { page?: number; status?: string; search?: string }): Promise<DiscordPayload> {
-  const rows = sortCommitmentRows(await getDiscordCommitments({ status: opts?.status, search: opts?.search, limit: 250 }));
+function pendingCommitmentSelectOptions(rows: Array<{
+  commitmentId: string;
+  personLabel: string;
+  projectName: string;
+  amount: number;
+}>): DiscordSelectOption[] {
+  return rows.slice(0, 25).map((row) => ({
+    label: clipLabel(commitmentDisplayName(row.personLabel, 90), 90),
+    value: row.commitmentId,
+    description: clipLabel(`${row.projectName} - ${fmtCompactUsd(row.amount)} pending`, 95),
+  }));
+}
+
+function commitmentsStatusButtons(sessionKey: string, status: CommitmentsPanelStatus): DiscordActionRow[] {
+  return [
+    row(
+      button({ id: `commitments:status:${sessionKey}:ALL`, label: "All", style: status === "ALL" ? BTN_SUCCESS : BTN_SECONDARY }),
+      button({ id: `commitments:status:${sessionKey}:NEEDS_REVIEW`, label: "Needs review", style: status === "NEEDS_REVIEW" ? BTN_SUCCESS : BTN_SECONDARY }),
+      button({ id: `commitments:status:${sessionKey}:APPROVED`, label: "Approved", style: status === "APPROVED" ? BTN_SUCCESS : BTN_SECONDARY }),
+      button({ id: `commitments:status:${sessionKey}:PLANNED`, label: "Planned", style: status === "PLANNED" ? BTN_SUCCESS : BTN_SECONDARY }),
+    ),
+    row(
+      button({ id: `commitments:status:${sessionKey}:PAID`, label: "Paid", style: status === "PAID" ? BTN_SUCCESS : BTN_SECONDARY }),
+      button({ id: `commitments:status:${sessionKey}:PENDING`, label: "Pending", style: status === "PENDING" ? BTN_SUCCESS : BTN_SECONDARY }),
+      button({ id: `commitments:status:${sessionKey}:CANCELLED`, label: "Cancelled", style: status === "CANCELLED" ? BTN_SUCCESS : BTN_SECONDARY }),
+      button({ id: `commitments:search:${sessionKey}`, label: "Search text", style: BTN_SECONDARY }),
+      button({ id: `commitments:clear:${sessionKey}`, label: "Clear", style: BTN_SECONDARY }),
+    ),
+  ];
+}
+
+function commitmentsProjectOptions(projectsList: DiscordBudgetProject[], selectedProjectId: string | null): DiscordSelectOption[] {
+  return [
+    {
+      label: "All projects",
+      value: "__all__",
+      description: "No project filter",
+      default: !selectedProjectId,
+    },
+    ...projectsList.slice(0, 24).map((project) => ({
+      label: clipLabel(formatDiscordProjectLabel(project), 80),
+      value: project.id,
+      description: clipLabel(
+        `${project.status}${project.isOverhead ? " - overhead" : ""} - ${project.studioName} - left ${fmtCompactUsd(project.remaining)}`,
+        95,
+      ),
+      default: selectedProjectId === project.id,
+    })),
+  ];
+}
+
+function commitmentsSearchModal(sessionKey: string, currentSearch: string): DiscordModalPayload {
+  return {
+    custom_id: `${MODAL_COMMITMENTS_SEARCH_PREFIX}${sessionKey}`,
+    title: "Commitments search",
+    components: [
+      textInput({
+        id: "search",
+        label: "Search text",
+        placeholder: "Project, person, role, or status",
+        required: false,
+        maxLength: 60,
+        value: currentSearch,
+      }),
+    ],
+  };
+}
+
+async function commitmentsView(
+  ctx: ViewCtx,
+  opts?: { sessionKey?: string; state?: Partial<CommitmentsPanelState> },
+): Promise<DiscordPayload> {
+  const sessionKey = opts?.sessionKey ?? await createCommitmentsPanelSession() ?? "adhoc";
+  const sessionState = opts?.state
+    ? normalizeCommitmentsPanelState(opts.state)
+    : normalizeCommitmentsPanelState(await loadCommitmentsPanelState(sessionKey));
+  if (sessionKey !== "adhoc") {
+    await saveCommitmentsPanelState(sessionKey, sessionState);
+  }
+
+  const [rawRows, projectsList] = await Promise.all([
+    getDiscordCommitments({
+      status: sessionState.status === "ALL" ? undefined : sessionState.status,
+      search: sessionState.search || undefined,
+      projectId: sessionState.projectId ?? undefined,
+      limit: 250,
+    }),
+    getAdminOrderedProjects(),
+  ]);
+  const rows = sortCommitmentRows(rawRows);
   const pageSize = 6;
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
-  const page = Math.min(Math.max(Math.trunc(opts?.page ?? 0), 0), totalPages - 1);
+  const page = Math.min(sessionState.page, totalPages - 1);
   const slice = rows.slice(page * pageSize, page * pageSize + pageSize);
   const totalOpen = rows.filter((row) => row.status === "APPROVED" || row.status === "PLANNED").length;
   const totalReview = rows.filter((row) => row.agreementNeedsReview).length;
   const totalPending = rows.filter((row) => row.pending > 0).length;
+  const activeProject = projectsList.find((project) => project.id === sessionState.projectId) ?? null;
 
   return {
     embeds: [
@@ -2594,6 +3187,9 @@ async function commitmentsView(ctx: ViewCtx, opts?: { page?: number; status?: st
           { name: "Open", value: String(totalOpen), inline: true },
           { name: "Needs review", value: String(totalReview), inline: true },
           { name: "Pending", value: String(totalPending), inline: true },
+          { name: "Status", value: sessionState.status === "ALL" ? "All" : sessionState.status.replaceAll("_", " "), inline: true },
+          { name: "Project", value: clip(activeProject ? formatDiscordProjectLabel(activeProject) : "All projects", 40), inline: true },
+          { name: "Search", value: clip(sessionState.search || "_None_", 40), inline: true },
         ],
         ...thumbnail(ctx, ASSET_PANEL_THUMB),
       }),
@@ -2606,10 +3202,12 @@ async function commitmentsView(ctx: ViewCtx, opts?: { page?: number; status?: st
       }),
     ],
     components: [
-      ...(slice.length > 0 ? [selectRow(stringSelect({ id: "commitment:select", placeholder: "Open a commitment...", options: commitmentSelectOptions(slice) }))] : []),
+      ...(slice.length > 0 ? [selectRow(stringSelect({ id: `commitment:select:${sessionKey}`, placeholder: "Open a commitment...", options: commitmentSelectOptions(slice) }))] : []),
+      selectRow(stringSelect({ id: `commitments:project:${sessionKey}`, placeholder: "Filter by project...", options: commitmentsProjectOptions(projectsList, sessionState.projectId) })),
+      ...commitmentsStatusButtons(sessionKey, sessionState.status),
       row(
-        button({ id: `v:commitments:${page - 1}`, label: "Previous", style: BTN_SECONDARY, disabled: page <= 0 }),
-        button({ id: `v:commitments:${page + 1}`, label: "Next", style: BTN_SECONDARY, disabled: page >= totalPages - 1 }),
+        button({ id: `commitments:page:${sessionKey}:${page - 1}`, label: "Previous", style: BTN_SECONDARY, disabled: page <= 0 }),
+        button({ id: `commitments:page:${sessionKey}:${page + 1}`, label: "Next", style: BTN_SECONDARY, disabled: page >= totalPages - 1 }),
       ),
       viewNavRow("commitments"),
       viewAuxRow("commitments"),
@@ -2629,14 +3227,21 @@ async function commitmentPanelView(commitmentId: string, ctx: ViewCtx, opts?: { 
   const item = rows.find((row) => row.id === commitmentId || row.publicCode === commitmentId) ?? null;
   if (!item) return errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD);
   const canPay = item.remaining > 0.005 && item.status !== "CANCELLED";
+  const identity = describeDiscordCommitmentIdentity(item.personLabel);
 
   return {
     embeds: [
       makeEmbed(ctx, {
-        title: commitmentDisplayName(item.personLabel, 80),
+        title: clip(identity.primaryLabel || commitmentDisplayName(item.personLabel, 80), 80),
         description: formatCommitmentListItem(asCommitmentListItem(item)),
         color: item.agreementNeedsReview ? COLOR_GOLD : item.status === "PAID" ? COLOR_CANOPY : COLOR_FOREST,
         fields: [
+          { name: "Type", value: identity.typeLabel, inline: true },
+          { name: "Person", value: identity.person ?? "_None_", inline: true },
+          { name: "Position", value: identity.position ?? "_None_", inline: true },
+          { name: "Budget item", value: identity.budgetItemName ?? item.filledOpenRoleName ?? "_None_", inline: true },
+          { name: "Review", value: item.agreementNeedsReview ? "Needs review" : "Review done", inline: true },
+          { name: "Open item", value: item.filledOpenRoleName ?? "_None_", inline: true },
           { name: "Project", value: clip(item.projectName, 60), inline: true },
           { name: "Due", value: item.dueDate ? `${shortCalendar(item.dueDate)}\n${relTs(item.dueDate)}` : "_Not set_", inline: true },
           { name: "Notes", value: item.notes ? clip(item.notes, 200) : "_None_", inline: false },
@@ -2672,11 +3277,13 @@ async function setCommitmentStatus(commitmentId: string, status: "APPROVED" | "P
   const db = getDb();
   const [existing] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!existing) return errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD);
+  await clearPendingPaymentsForCommitment(commitmentId);
   await db.update(commitments).set({ status, updatedAt: new Date() }).where(eq(commitments.id, commitmentId));
   await syncCommitmentPaidStatusFromLedger(db, commitmentId);
   revalidatePath("/admin");
   revalidatePath("/admin/commitments");
   revalidatePath(`/admin/projects/${existing.projectId}`);
+  void syncPendingPaymentsBoard();
   return commitmentPanelView(commitmentId, ctx);
 }
 
@@ -2689,6 +3296,13 @@ async function setCommitmentReview(commitmentId: string, needsReview: boolean, c
   revalidatePath("/admin/commitments");
   revalidatePath(`/admin/projects/${existing.projectId}`);
   return commitmentPanelView(commitmentId, ctx, opts);
+}
+
+async function clearPendingPaymentsForCommitment(commitmentId: string): Promise<void> {
+  const db = getDb();
+  await db
+    .delete(payments)
+    .where(and(eq(payments.commitmentId, commitmentId), eq(payments.status, "Pending")));
 }
 
 async function createCommitmentPayment(opts: {
@@ -2705,6 +3319,9 @@ async function createCommitmentPayment(opts: {
     return errorPayload(ctx, "Nothing to pay", "This commitment does not have a remaining balance.", COLOR_GOLD);
   }
   const db = getDb();
+  if (opts.status === "Recorded") {
+    await clearPendingPaymentsForCommitment(item.id);
+  }
   await db.insert(payments).values({
     commitmentId: item.id,
     amount: amount.toFixed(2),
@@ -2718,6 +3335,7 @@ async function createCommitmentPayment(opts: {
   revalidatePath("/admin/payments");
   revalidatePath("/admin/commitments");
   revalidatePath(`/admin/projects/${item.projectId}`);
+  void syncPendingPaymentsBoard();
   return commitmentPanelView(item.id, ctx);
 }
 
@@ -2777,7 +3395,8 @@ async function applyCommitmentQuickAction(commitmentId: string, action: Commitme
 }
 
 function actionCanTarget(action: CommitmentQuickAction, row: DiscordCommitmentListRow): boolean {
-  if (action.kind === "pending" || action.kind === "paid") return row.remaining > 0.005 && row.status !== "CANCELLED";
+  if (action.kind === "pending") return canMarkCommitmentPending(row.status, row.remaining);
+  if (action.kind === "paid") return row.remaining > 0.005 && row.status !== "CANCELLED";
   return true;
 }
 
@@ -2881,7 +3500,13 @@ async function renderView(viewId: string, ctx: ViewCtx): Promise<DiscordPayload>
   if (viewId === "pending") return pendingPaymentsView(ctx);
   if (viewId.startsWith("projects:")) return projectsPickerView(Number(viewId.split(":")[1] ?? "0"), ctx);
   if (viewId.startsWith("budget:")) return budgetListView(Number(viewId.split(":")[1] ?? "0"), ctx);
-  if (viewId.startsWith("commitments:")) return commitmentsView(ctx, { page: Number(viewId.split(":")[1] ?? "0") });
+  if (viewId.startsWith("commitments:")) {
+    const raw = viewId.split(":")[1] ?? "";
+    if (/^\d+$/.test(raw)) {
+      return commitmentsView(ctx, { state: { page: Number(raw) } });
+    }
+    return commitmentsView(ctx, { sessionKey: raw });
+  }
   if (viewId.startsWith("project:")) return projectPanelView(viewId.slice("project:".length), ctx);
   if (viewId.startsWith("commitment:")) return commitmentPanelView(viewId.slice("commitment:".length), ctx);
   if (viewId.startsWith("due:")) return dueView(Number(viewId.split(":")[1] ?? "7"), ctx);
@@ -2974,28 +3599,12 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
   }
 
   if (name === "ops") return handleOpsCommand(interaction, ctx);
-  if (name === "view" || name === "fg_admin") return await projectsPickerView(0, ctx);
+  if (name === "projects" || name === "fg_admin") return await projectsPickerView(0, ctx);
   if (name === "budget") return await budgetListView(0, ctx);
-  if (name === "commitments") {
-    return commitmentsView(ctx, {
-      status: optionString(interaction, "status") || undefined,
-      search: optionString(interaction, "search") || undefined,
-    });
-  }
+  if (name === "commitments") return commitmentsView(ctx);
   if (name === "commitment") {
     const search = optionString(interaction, "search").trim();
     return runCommitmentSearchAction(ctx, search, { kind: "panel" });
-  }
-  if (name === "status") {
-    const search = optionString(interaction, "search").trim();
-    const next = optionString(interaction, "set").trim();
-    if (!next) return runCommitmentSearchAction(ctx, search, { kind: "panel" });
-    if (next === "NEEDS_REVIEW") return runCommitmentSearchAction(ctx, search, { kind: "review", needsReview: true });
-    if (next === "REVIEW_DONE") return runCommitmentSearchAction(ctx, search, { kind: "review", needsReview: false });
-    if (next === "APPROVED" || next === "PLANNED" || next === "CANCELLED") {
-      return runCommitmentSearchAction(ctx, search, { kind: "status", status: next });
-    }
-    return errorPayload(ctx, "Unsupported status", "Use APPROVED, PLANNED, CANCELLED, NEEDS_REVIEW, or REVIEW_DONE.", COLOR_GOLD);
   }
   if (name === "pending") {
     const search = optionString(interaction, "search").trim();
@@ -3632,6 +4241,7 @@ async function handleModalSubmit(interaction: DiscordInteraction, ctx: ViewCtx):
   if (id.startsWith(MODAL_HIRE_PREFIX)) return handleHireModal(interaction, ctx);
   if (id.startsWith(MODAL_PROJECT_ADD_PREFIX)) return handleProjectAddModal(interaction, ctx);
   if (id.startsWith(MODAL_PROJECT_EDIT_PREFIX)) return handleProjectEditModal(interaction, ctx);
+  if (id.startsWith(MODAL_COMMITMENTS_SEARCH_PREFIX)) return handleCommitmentsSearchModal(interaction, ctx);
   return errorPayload(ctx, "Unknown form", "That modal is not recognized by the budget bot.", COLOR_GOLD);
 }
 
@@ -3726,6 +4336,20 @@ async function handleProjectEditModal(interaction: DiscordInteraction, ctx: View
   };
 }
 
+async function handleCommitmentsSearchModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+  const sessionKey = (interaction.data?.custom_id ?? "").slice(MODAL_COMMITMENTS_SEARCH_PREFIX.length).trim();
+  const existing = normalizeCommitmentsPanelState(await loadCommitmentsPanelState(sessionKey));
+  const values = modalValues(interaction);
+  return commitmentsView(ctx, {
+    sessionKey,
+    state: {
+      ...existing,
+      page: 0,
+      search: (values.search ?? "").trim(),
+    },
+  });
+}
+
 async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
   const customId = interaction.data?.custom_id ?? "";
   const rest = customId.slice(MODAL_PAY_PREFIX.length).split(":");
@@ -3744,16 +4368,12 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
   const manualMethodInput = (values.method ?? "").trim();
   const finalMethod = isManualMethod ? manualMethodInput : method;
 
-  const db = getDb();
-  const [commitment] = await db
-    .select()
-    .from(commitments)
-    .where(or(eq(commitments.publicCode, code), eq(commitments.id, rawCode)))
-    .limit(1);
+  const commitment = await loadCommitmentByPublicCodeOrId(rawCode);
   if (!commitment) {
     return wizardErrorPayload(ctx, "pay", "Commitment not found", "That payment line could not be found.");
   }
 
+  const db = getDb();
   const currency = commitment.currency ?? "USD";
   const isRobux = currency === "ROBUX";
   let storedAmountUsd: number | null = null;
@@ -3867,25 +4487,37 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
 
 async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
   const customId = interaction.data?.custom_id ?? "";
-  const rest = customId.slice(MODAL_HIRE_PREFIX.length).split(":");
-  const projectId = (rest[0] ?? "").trim();
-  const currencyRaw = (rest[1] ?? "USD").toUpperCase();
+  const parsed = parseHireModalCustomId(customId);
 
-  if (!projectId) {
+  if (!parsed.projectId) {
     return wizardErrorPayload(ctx, "hire", "Missing project", "We lost track of the project. Start over to retry.");
   }
-  if (!isHireCurrency(currencyRaw)) {
+  if (!parsed.currency || !parsed.commitmentType || !parsed.reviewDefault) {
     return wizardErrorPayload(ctx, "hire", "Invalid currency", "Currency must be USD or Robux.");
   }
-  const currency = currencyRaw;
+  const { projectId, currency, openRoleId, commitmentType, reviewDefault } = parsed;
 
   const values = modalValues(interaction);
-  const person = (values.person ?? "").trim();
   const due = parseDueDateInput(values.due_date ?? "");
   const notes = (values.notes ?? "").trim();
+  let personLabel = "";
 
-  if (!person) {
-    return wizardErrorPayload(ctx, "hire", "Missing person", "Provide a person or slot label.");
+  if (commitmentType === "person_hire") {
+    const person = (values.person ?? "").trim();
+    const position = (values.position ?? "").trim();
+    if (!person) {
+      return wizardErrorPayload(ctx, "hire", "Missing person", "Provide the person's name.");
+    }
+    if (!position) {
+      return wizardErrorPayload(ctx, "hire", "Missing position", "Provide the position or role for this commitment.");
+    }
+    personLabel = composeDiscordCommitmentLabel({ type: "person_hire", person, position });
+  } else {
+    const budgetItemName = (values.budget_item ?? "").trim();
+    if (!budgetItemName) {
+      return wizardErrorPayload(ctx, "hire", "Missing budget item", "Provide the budget item name for this commitment.");
+    }
+    personLabel = composeDiscordCommitmentLabel({ type: "budget_item", budgetItemName });
   }
   if (due.error) {
     return wizardErrorPayload(ctx, "hire", "Invalid due date", "Use `YYYY-MM-DD` for the required due date.");
@@ -3920,24 +4552,31 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
 
   const db = getDb();
   const publicCode = await nextCommitmentPublicCode();
-  await db.insert(commitments).values({
+  const [created] = await db.insert(commitments).values({
     projectId,
-    personLabel: person,
+    personLabel,
     amount: storedAmountUsd.toFixed(2),
     currency,
     dueDate: due.value,
     status: "APPROVED",
     publicCode,
-    agreementNeedsReview: true,
+    agreementNeedsReview: hireReviewNeedsReview(reviewDefault),
     notes: notes.length > 0 ? notes : null,
-  });
+  }).returning({ id: commitments.id });
+
+  if (openRoleId) {
+    await db
+      .update(openRoles)
+      .set({ status: "Filled", filledByCommitmentId: created.id, updatedAt: new Date() })
+      .where(eq(openRoles.id, openRoleId));
+  }
   revalidatePath("/admin");
   revalidatePath("/admin/commitments");
   revalidatePath(`/admin/projects/${projectId}`);
 
   const studioName = project.studio?.name ?? "_Unknown studio_";
 
-  const identity = announcementIdentity(person);
+  const identity = announcementIdentity(personLabel);
   const announcementAmountText =
     isRobux && nativeRobuxAmount != null
       ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
@@ -3980,7 +4619,7 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
         description: `Created from /hire · ${relTs(new Date())}`,
         fields: [
           { name: "Amount", value: amountField, inline: true },
-          { name: "Person / Slot", value: commitmentDisplayName(person, 24), inline: true },
+          { name: "Commitment", value: commitmentDisplayName(personLabel, 24), inline: true },
           { name: "Studio", value: clip(studioName, 30), inline: true },
           { name: "Project", value: clip(project.project.name, 30), inline: true },
           { name: "Currency", value: currency, inline: true },
@@ -4030,6 +4669,82 @@ function sanitizePayload(payload: DiscordPayload): DiscordPayload {
     }))
     .filter((row) => row.components.length > 0);
   return { ...payload, components: cleaned };
+}
+
+type DiscordMessageRecord = { id: string };
+
+function pendingBoardStateKey(): string {
+  return `pending:board:${PENDING_BOARD_CHANNEL_ID}`;
+}
+
+async function discordBotWrite(
+  path: string,
+  method: "POST" | "PATCH",
+  body: Record<string, unknown>,
+): Promise<DiscordMessageRecord | null> {
+  const token = process.env.DISCORD_BOT_TOKEN?.trim();
+  if (!token) return null;
+  const res = await fetch(`https://discord.com/api/v10${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bot ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    console.error("[discord pending board]", method, path, res.status, await res.text().catch(() => ""));
+    return null;
+  }
+  return await res.json().catch(() => null);
+}
+
+async function syncPendingPaymentsBoard(): Promise<void> {
+  const guildId = process.env.DISCORD_GUILD_ID?.trim();
+  if (!guildId) return;
+
+  const payload = sanitizePayload(await pendingPaymentsView({ assetBase: null, userId: null }));
+  const body = {
+    content: payload.content,
+    embeds: payload.embeds,
+    components: payload.components,
+    allowed_mentions: { parse: [] },
+  };
+  const db = getDb();
+  const [state] = await db
+    .select({ metadata: discordSyncState.metadata })
+    .from(discordSyncState)
+    .where(eq(discordSyncState.key, pendingBoardStateKey()))
+    .limit(1);
+
+  const existingMessageId = typeof state?.metadata?.messageId === "string" ? state.metadata.messageId : null;
+  let message = existingMessageId
+    ? await discordBotWrite(`/channels/${PENDING_BOARD_CHANNEL_ID}/messages/${existingMessageId}`, "PATCH", body)
+    : null;
+
+  if (!message) {
+    message = await discordBotWrite(`/channels/${PENDING_BOARD_CHANNEL_ID}/messages`, "POST", body);
+  }
+  if (!message?.id) return;
+
+  await db
+    .insert(discordSyncState)
+    .values({
+      key: pendingBoardStateKey(),
+      guildId,
+      scope: "pending_board",
+      channelId: PENDING_BOARD_CHANNEL_ID,
+      metadata: { messageId: message.id } as Record<string, unknown>,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: discordSyncState.key,
+      set: {
+        channelId: PENDING_BOARD_CHANNEL_ID,
+        metadata: { messageId: message.id } as Record<string, unknown>,
+        updatedAt: new Date(),
+      },
+    });
 }
 
 /* ---------- public announcements ---------- */
@@ -4203,10 +4918,8 @@ export async function POST(request: Request) {
 
     if (raw.startsWith("onb:")) {
       const rawInteraction = interaction as unknown as RawInteraction;
-      // Budget-line select -> show the terms modal synchronously (modals can't
-      // be sent as a deferred followup).
-      if (raw.startsWith("onb:agrline:")) {
-        return modalResponse(buildAgreementTermsModal(raw, rawInteraction) as unknown as DiscordModalPayload);
+      if (raw.startsWith("onb:agrreview:")) {
+        return modalResponse(await buildAgreementTermsModal(raw, rawInteraction) as unknown as DiscordModalPayload);
       }
       // Sign-off / refresh buttons: authorize, then defer + edit the source message.
       const authz = await authorizeOnboardingComponent(raw, rawInteraction);
@@ -4246,6 +4959,47 @@ export async function POST(request: Request) {
       return updateMessageResponse(payload);
     }
 
+    if (raw.startsWith("commitments:")) {
+      const parts = raw.split(":");
+      const action = parts[1] ?? "";
+      const sessionKey = parts[2] ?? "";
+      const existing = normalizeCommitmentsPanelState(await loadCommitmentsPanelState(sessionKey));
+
+      if (action === "search") {
+        return modalResponse(commitmentsSearchModal(sessionKey, existing.search));
+      }
+      if (action === "clear") {
+        return updateMessageResponse(await commitmentsView(ctx, { sessionKey, state: defaultCommitmentsPanelState() }));
+      }
+      if (action === "status") {
+        return updateMessageResponse(await commitmentsView(ctx, {
+          sessionKey,
+          state: { ...existing, page: 0, status: parseCommitmentsPanelStatus(parts[3] ?? "ALL") },
+        }));
+      }
+      if (action === "page") {
+        return updateMessageResponse(await commitmentsView(ctx, {
+          sessionKey,
+          state: { ...existing, page: Number(parts[3] ?? "0") },
+        }));
+      }
+      if (action === "project") {
+        const projectValue = interactionFirstValue(interaction);
+        return updateMessageResponse(await commitmentsView(ctx, {
+          sessionKey,
+          state: { ...existing, page: 0, projectId: projectValue === "__all__" ? null : projectValue },
+        }));
+      }
+    }
+
+    if (raw === "pending:mark_pick") {
+      const payload = await safeRender(
+        () => runCommitmentSearchAction(ctx, "", { kind: "pending" }),
+        () => errorPayload(ctx, "Pending picker failed", "Something went wrong loading eligible commitments."),
+      );
+      return updateMessageResponse(payload);
+    }
+
     if (raw.startsWith("commitment:")) {
       if (raw.startsWith("commitment:pick:")) {
         const commitmentId = interactionFirstValue(interaction);
@@ -4260,14 +5014,15 @@ export async function POST(request: Request) {
         return updateMessageResponse(payload);
       }
 
-      if (raw === "commitment:select") {
+      if (raw === "commitment:select" || raw.startsWith("commitment:select:")) {
+        const sessionKey = raw.split(":")[2] ?? "";
         const commitmentId = interactionFirstValue(interaction);
         const payload = commitmentId
           ? await safeRender(
               () => commitmentPanelView(commitmentId, ctx),
               () => errorPayload(ctx, "Commitment failed", "Something went wrong rendering that commitment."),
             )
-          : await commitmentsView(ctx);
+          : await commitmentsView(ctx, sessionKey ? { sessionKey } : undefined);
         return updateMessageResponse(payload);
       }
 
@@ -4499,3 +5254,7 @@ export async function POST(request: Request) {
   });
   return Response.json({ type: RESPONSE_DEFERRED_CHANNEL_MESSAGE, data: { flags: EPHEMERAL } });
 }
+
+
+
+

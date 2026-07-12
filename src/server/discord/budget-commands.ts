@@ -5,11 +5,10 @@ export const BUDGET_COMMAND_NAMES = [
   "hire",
   "commitments",
   "commitment",
-  "status",
   "pending",
   "paid",
   "project",
-  "view",
+  "projects",
   "budget",
   "resources",
   "reviews",
@@ -100,6 +99,11 @@ export function compareDiscordProjects(a: DiscordBudgetProject, b: DiscordBudget
 
 export function sortDiscordProjects(projects: DiscordBudgetProject[]): DiscordBudgetProject[] {
   return [...projects].sort(compareDiscordProjects);
+}
+
+export function sortProjectsByAdminOrder<T extends { id: string }>(projects: T[], orderedProjectIds: string[]): T[] {
+  const rank = new Map(orderedProjectIds.map((id, index) => [id, index]));
+  return [...projects].sort((a, b) => (rank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.id) ?? Number.MAX_SAFE_INTEGER));
 }
 
 export function formatDiscordProjectLabel(project: Pick<DiscordBudgetProject, "name" | "isOverhead">): string {

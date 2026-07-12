@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
-import { commitments, fundingSources, payments, projects, studios } from "@/db/schema";
+import { commitments, fundingSources, openRoles, payments, projects, studios } from "@/db/schema";
 import { PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { toNumber } from "@/lib/budget/numbers";
 import { notArchivedFilter } from "@/lib/budget/query-helpers";
@@ -645,6 +645,7 @@ export type DiscordProjectCommitmentRow = {
   id: string;
   publicCode: string | null;
   personLabel: string;
+  filledOpenRoleName: string | null;
   amount: number;
   currency: string;
   status: string;
@@ -672,6 +673,7 @@ export async function getDiscordProjectPanel(projectId: string): Promise<Discord
       id: commitments.id,
       publicCode: commitments.publicCode,
       personLabel: commitments.personLabel,
+      filledOpenRoleName: openRoles.role,
       amount: commitments.amount,
       currency: commitments.currency,
       status: commitments.status,
@@ -680,6 +682,7 @@ export async function getDiscordProjectPanel(projectId: string): Promise<Discord
       agreementNeedsReview: commitments.agreementNeedsReview,
     })
     .from(commitments)
+    .leftJoin(openRoles, eq(openRoles.filledByCommitmentId, commitments.id))
     .where(eq(commitments.projectId, projectId))
     .orderBy(asc(commitments.dueDate), asc(commitments.createdAt));
 
@@ -713,6 +716,7 @@ export async function getDiscordProjectPanel(projectId: string): Promise<Discord
         id: row.id,
         publicCode: row.publicCode,
         personLabel: row.personLabel,
+        filledOpenRoleName: row.filledOpenRoleName,
         amount,
         currency: row.currency ?? "USD",
         status: row.status,
@@ -750,6 +754,7 @@ export type DiscordCommitmentListRow = {
   projectName: string;
   studioName: string;
   personLabel: string;
+  filledOpenRoleName: string | null;
   amount: number;
   currency: string;
   status: string;
@@ -765,6 +770,7 @@ export type DiscordCommitmentListRow = {
 export async function getDiscordCommitments(opts?: {
   status?: string;
   search?: string;
+  projectId?: string;
   limit?: number;
 }): Promise<DiscordCommitmentListRow[]> {
   const db = getDb();
@@ -776,6 +782,7 @@ export async function getDiscordCommitments(opts?: {
       projectName: projects.name,
       studioName: studios.name,
       personLabel: commitments.personLabel,
+      filledOpenRoleName: openRoles.role,
       amount: commitments.amount,
       currency: commitments.currency,
       status: commitments.status,
@@ -787,6 +794,7 @@ export async function getDiscordCommitments(opts?: {
     .from(commitments)
     .innerJoin(projects, eq(commitments.projectId, projects.id))
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
+    .leftJoin(openRoles, eq(openRoles.filledByCommitmentId, commitments.id))
     .where(notArchivedFilter())
     .orderBy(asc(commitments.dueDate), asc(commitments.createdAt));
 
@@ -813,6 +821,7 @@ export async function getDiscordCommitments(opts?: {
 
   const statusFilter = (opts?.status ?? "").trim().toUpperCase();
   const search = (opts?.search ?? "").trim().toLowerCase();
+  const projectId = (opts?.projectId ?? "").trim();
   const limit = opts?.limit ?? 100;
 
   return rows
@@ -830,8 +839,10 @@ export async function getDiscordCommitments(opts?: {
       };
     })
     .filter((row) => {
+      if (projectId && row.projectId !== projectId) return false;
+      if (statusFilter === "PENDING" && row.pending <= 0) return false;
       if (statusFilter === "NEEDS_REVIEW" && !row.agreementNeedsReview) return false;
-      if (statusFilter && statusFilter !== "NEEDS_REVIEW" && row.status !== statusFilter) return false;
+      if (statusFilter && statusFilter !== "NEEDS_REVIEW" && statusFilter !== "PENDING" && row.status !== statusFilter) return false;
       if (!search) return true;
       return [row.publicCode, row.projectName, row.personLabel, row.status]
         .filter(Boolean)

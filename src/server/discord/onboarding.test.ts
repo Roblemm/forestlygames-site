@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  agreementDeadlineField,
+  agreementReviewPromptPayload,
+  buildAgreementReviewChoice,
+  buildAgreementThreadName,
+  buildAgreementTermsModal,
   formatOnboardingErrorMessage,
   interactionUserLabel,
   isOnboardingCommandName,
@@ -10,6 +15,7 @@ import {
   onboardingPanelPayload,
   onboardingStartPayload,
   ONBOARDING_CONFIG,
+  parseAgreementReviewChoice,
   selectActiveOnboardingProjects,
 } from "./onboarding";
 
@@ -147,5 +153,56 @@ describe("onboarding panel responses", () => {
       }),
       false,
     );
+  });
+
+  it("builds agreement thread names from the onboarded person and role", () => {
+    assert.equal(
+      buildAgreementThreadName("Jordan", "Scripter"),
+      "Jordan - Scripter",
+    );
+  });
+
+  it("round-trips the agreement review choice before terms are entered", () => {
+    const value = buildAgreementReviewChoice("open-role-123", "review_done");
+    assert.equal(value, "open-role-123:d");
+    assert.deepEqual(parseAgreementReviewChoice(value), {
+      line: "open-role-123",
+      reviewDefault: "review_done",
+    });
+  });
+
+  it("defaults the agreement review prompt to needs review with an explicit override", () => {
+    const payload = agreementReviewPromptPayload({
+      onboardingId: "onb_123",
+      personLabel: "Jordan",
+      projectName: "Skybound",
+      line: "new",
+      lineLabel: "New budget line",
+    });
+    const serialized = JSON.stringify(payload);
+
+    assert.equal(payload.flags, 64);
+    assert.equal(serialized.includes("Needs review"), true);
+    assert.equal(serialized.includes("Review done"), true);
+    assert.equal(serialized.includes("onb:agrreview:onb_123:new:r"), true);
+    assert.equal(serialized.includes("onb:agrreview:onb_123:new:d"), true);
+  });
+
+  it("shows the project due date in the agreement deadline field when available", async () => {
+    assert.deepEqual(agreementDeadlineField("2026-08-15"), {
+      label: "Deadline (project due 2026-08-15)",
+      placeholder: "Enter YYYY-MM-DD",
+    });
+
+    const modal = await buildAgreementTermsModal(
+      "onb:agrreview:onb_123:new:r",
+      { data: { values: ["new:r"] } } as never,
+      { projectDueDate: "2026-08-15" },
+    );
+    const deadlineField = modal.components[2]?.components[0];
+
+    assert.equal(deadlineField?.custom_id, "due_date");
+    assert.equal(deadlineField?.label, "Deadline (project due 2026-08-15)");
+    assert.equal(deadlineField?.placeholder, "Enter YYYY-MM-DD");
   });
 });
