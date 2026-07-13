@@ -92,7 +92,9 @@ const COLOR = {
 
 const EPHEMERAL = 64;
 const FOOTER = "ForestlyGames onboarding";
+const ONBOARDING_DEBOUNCE_MS = 60_000;
 type AgreementReviewDefault = "needs_review" | "review_done";
+const onboardingDebounce = new Map<string, number>();
 
 /* -------------------------------------------------------------- interaction */
 
@@ -227,6 +229,14 @@ async function grantRole(userId: string, roleId: string): Promise<boolean> {
   return !!res && (res.ok || res.status === 204);
 }
 
+async function getGuildMember(userId: string): Promise<{ roles?: string[] } | null> {
+  const g = guildId();
+  if (!g) return null;
+  const res = await discordFetch(`/guilds/${g}/members/${userId}`, { method: "GET" });
+  if (!res || !res.ok) return null;
+  return (await res.json().catch(() => null)) as { roles?: string[] } | null;
+}
+
 async function getChannel(channelId: string): Promise<{ id: string; parent_id?: string | null; type?: number } | null> {
   const res = await discordFetch(`/channels/${channelId}`, { method: "GET" });
   if (!res || !res.ok) return null;
@@ -329,6 +339,10 @@ export function isManagerOrOwner(i: RawInteraction): boolean {
 
 export function isManagerOrProgramManagerOrOwner(i: RawInteraction): boolean {
   return isManagerOrOwner(i);
+}
+
+function isManagerRoleId(roleId: string): boolean {
+  return roleId === ONBOARDING_CONFIG.managerRoleId || roleId === ONBOARDING_CONFIG.programManagerRoleId || roleId === ONBOARDING_CONFIG.ownerRoleId;
 }
 
 /* ------------------------------------------------------------- option utils */
@@ -538,10 +552,21 @@ async function createOnboardingRecord(input: {
     upsertDiscordUser(input.managerId, input.managerLabel),
   ]);
 
+  const debounceKey = `${input.personId}:${input.projectId}`;
+  const lastAttempt = onboardingDebounce.get(debounceKey);
+  if (lastAttempt && Date.now() - lastAttempt < ONBOARDING_DEBOUNCE_MS) {
+    return ephemeral({
+      title: "Onboarding already started",
+      description: "That onboarding was just created. Give it a moment before trying again.",
+      color: COLOR.gold,
+    });
+  }
+
   const db = getDb();
   const [existing] = await db
     .select({
       id: projectOnboardings.id,
+      createdAt: projectOnboardings.createdAt,
       agreementThreadId: projectOnboardings.agreementThreadId,
       panelChannelId: projectOnboardings.panelChannelId,
       panelMessageId: projectOnboardings.panelMessageId,
@@ -552,17 +577,20 @@ async function createOnboardingRecord(input: {
     .limit(1);
 
   if (existing) {
-    const existingThreadId = existing.agreementThreadId ?? (await findLatestAgreementThreadIdForOnboarding({
-      discordUserId: input.personId,
-      projectId: input.projectId,
-    }));
+    const createdAtMs = existing.createdAt ? new Date(existing.createdAt).getTime() : 0;
+    if (Number.isFinite(createdAtMs) && Date.now() - createdAtMs < ONBOARDING_DEBOUNCE_MS) {
+      const existingThreadId = existing.agreementThreadId ?? (await findLatestAgreementThreadIdForOnboarding({
+        discordUserId: input.personId,
+        projectId: input.projectId,
+      }));
     return ephemeral({
-      title: "Onboarding already created",
+      title: "Onboarding already started",
       description: existingThreadId
-        ? `I already created the private agreement thread <#${existingThreadId}> for this hire. Use the existing panel instead of pressing the button again.`
-        : "I already created onboarding for this hire. Use the existing panel instead of pressing the button again.",
+        ? `I just created the private agreement thread <#${existingThreadId}> for this hire. Give it a moment before selecting the project again.`
+        : "I just created onboarding for this hire. Give it a moment before selecting the project again.",
       color: COLOR.gold,
     });
+  }
   }
 
   const [record] = await db
@@ -607,6 +635,7 @@ async function createOnboardingRecord(input: {
       });
 
     const welcome = onboardingThreadWelcomePayload({
+      onboardingId: record.id,
       personId: input.personId,
       personLabel: input.personLabel,
     });
@@ -616,7 +645,10 @@ async function createOnboardingRecord(input: {
       addThreadMember(agreementThreadId, input.managerId),
     ]);
 
-    await postChannelMessage(agreementThreadId, welcome.welcome);
+    await postChannelMessage(agreementThreadId, {
+      ...welcome.welcome,
+      components: welcome.controls.components,
+    });
     await postChannelMessage(agreementThreadId, welcome.mentions);
 
     try {
@@ -645,6 +677,9 @@ async function createOnboardingRecord(input: {
     panel,
   });
   const panelMessageId = await postChannelMessage(ONBOARDING_CONFIG.managerLogChannelId, panelMessage);
+
+  onboardingDebounce.set(debounceKey, Date.now());
+  setTimeout(() => onboardingDebounce.delete(debounceKey), ONBOARDING_DEBOUNCE_MS).unref?.();
 
   if (panelMessageId) {
     await db
@@ -814,7 +849,6 @@ export function onboardingPanelPayload(opts: {
     components: [
       actionRow(
         button({ id: `onb:refresh:${opts.onboardingId}`, label: "Refresh", style: 2, emoji: "🔄" }),
-        ...(opts.agreementThreadId ? [button({ id: `onb:addmember:${opts.onboardingId}`, label: "Add member", style: 1, emoji: "➕" })] : []),
       ),
     ],
   };
@@ -822,13 +856,14 @@ export function onboardingPanelPayload(opts: {
 
 export function onboardingAddMemberPromptPayload(input: {
   onboardingId: string;
+  threadId: string;
 }): Payload {
   return {
     flags: EPHEMERAL,
     embeds: [
       embed({
         title: "Add a member",
-        description: "Search for the person to add to this agreement thread.",
+        description: `Search for the person to add to <#${input.threadId}>.`,
         color: COLOR.azure,
       }),
     ],
@@ -845,12 +880,30 @@ export function onboardingAddMemberPromptPayload(input: {
   };
 }
 
+export function onboardingAddMemberSuccessPayload(input: {
+  threadId: string;
+  userId: string;
+}): Payload {
+  return {
+    embeds: [
+      embed({
+        title: "Member added",
+        description: `Added <@${input.userId}> to <#${input.threadId}>.`,
+        color: COLOR.green,
+      }),
+    ],
+    components: [],
+    allowed_mentions: { users: [input.userId] },
+  };
+}
+
 export function onboardingThreadWelcomePayload(input: {
+  onboardingId: string;
   personId: string;
   personLabel: string;
   managerRoleId?: string;
   ownerRoleId?: string;
-}): { welcome: Payload; mentions: Payload } {
+}): { welcome: Payload; mentions: Payload; controls: Payload } {
   const managerRoleId = input.managerRoleId ?? ONBOARDING_CONFIG.programManagerMentionRoleId;
   const ownerRoleId = input.ownerRoleId ?? ONBOARDING_CONFIG.ownerMentionRoleId;
   return {
@@ -867,6 +920,13 @@ export function onboardingThreadWelcomePayload(input: {
     mentions: {
       content: `<@&${managerRoleId}> <@&${ownerRoleId}>`,
       allowed_mentions: { roles: [managerRoleId, ownerRoleId] },
+    },
+    controls: {
+      components: [
+        actionRow(
+          button({ id: `onb:addmember:${input.onboardingId}`, label: "Add member", style: 1, emoji: "➕" }),
+        ),
+      ],
     },
   };
 }
@@ -1235,19 +1295,7 @@ export async function authorizeOnboardingComponent(
     return { ok: true };
   }
 
-  if (kind === "addmember" || kind === "addmemberpick") {
-    if (!isManagerOrProgramManagerOrOwner(i)) {
-      return {
-        ok: false,
-        payload: ephemeral({
-          title: "Not allowed",
-          description: "Only project managers, program managers, or owners can add members here.",
-          color: COLOR.gold,
-        }),
-      };
-    }
-    return { ok: true };
-  }
+  if (kind === "addmember" || kind === "addmemberpick") return { ok: true };
 
   if (kind === "sign") {
     const who = parts[2] ?? "";
@@ -1313,6 +1361,18 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
     });
   }
 
+  if (kind === "addmember") {
+    const onboardingId = parts[2] ?? "";
+    const ctx = await loadSignoffContext(onboardingId);
+    if (!ctx) {
+      return ephemeral({ title: "Expired", description: "This onboarding thread is no longer active.", color: COLOR.gold });
+    }
+    return onboardingAddMemberPromptPayload({
+      onboardingId,
+      threadId: ctx.agreement.threadId,
+    });
+  }
+
   if (kind === "addmemberpick") {
     const onboardingId = parts[2] ?? "";
     const ctx = await loadSignoffContext(onboardingId);
@@ -1322,6 +1382,15 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
     }
     if (!selectedId) {
       return ephemeral({ title: "No user selected", description: "Pick a person to add to the thread.", color: COLOR.gold });
+    }
+    const guildMember = await getGuildMember(selectedId);
+    const selectedRoles = guildMember?.roles ?? [];
+    if (!selectedRoles.some(isManagerRoleId)) {
+      return ephemeral({
+        title: "Not a manager",
+        description: "You can only add project managers, program managers, or owners to this thread.",
+        color: COLOR.gold,
+      });
     }
     const resolvedUser = i?.data?.resolved?.users?.[selectedId];
     const resolvedMember = i?.data?.resolved?.members?.[selectedId];
@@ -1335,17 +1404,7 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
         color: COLOR.danger,
       });
     }
-    return {
-      embeds: [
-        embed({
-          title: "Member added",
-          description: `Added <@${selectedId}> to <#${ctx.agreement.threadId}>.`,
-          color: COLOR.green,
-        }),
-      ],
-      components: [],
-      allowed_mentions: { users: [selectedId] },
-    };
+    return onboardingAddMemberSuccessPayload({ threadId: ctx.agreement.threadId, userId: selectedId });
   }
 
   if (kind === "agrline") {

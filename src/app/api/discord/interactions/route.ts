@@ -4923,14 +4923,10 @@ export async function POST(request: Request) {
     if (raw.startsWith("onb:")) {
       const rawInteraction = interaction as unknown as RawInteraction;
       if (raw.startsWith("onb:addmember:")) {
-        const authz = await authorizeOnboardingComponent(raw, rawInteraction);
-        if (!authz.ok) {
-          return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: authz.payload });
-        }
         const onboardingId = raw.split(":")[2] ?? "";
         return Response.json({
           type: RESPONSE_CHANNEL_MESSAGE,
-          data: sanitizePayload(await onboardingAddMemberPromptPayload({ onboardingId }) as unknown as DiscordPayload),
+          data: sanitizePayload(await onboardingAddMemberPromptPayload({ onboardingId, threadId: rawInteraction.channel_id ?? "this thread" }) as unknown as DiscordPayload),
         });
       }
       if (raw.startsWith("onb:agrreview:")) {
