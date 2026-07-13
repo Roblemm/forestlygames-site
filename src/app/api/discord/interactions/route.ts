@@ -5425,8 +5425,10 @@ export async function POST(request: Request) {
   const isOnboardingInteraction =
     (interaction.type === 2 && isOnboardingCommandName(interaction.data?.name ?? "")) ||
     ((interaction.type === 3 || interaction.type === 5) && rawCustomId.startsWith("onb:"));
+  const isPaymentInitiationInteraction =
+    (interaction.type === 3 || interaction.type === 5) && rawCustomId.startsWith("initiate:");
 
-  if (!uid || (!isDiscordAdminUser(uid) && !isOnboardingInteraction)) {
+  if (!uid || (!isDiscordAdminUser(uid) && !isOnboardingInteraction && !isPaymentInitiationInteraction)) {
     return Response.json({
       type: RESPONSE_CHANNEL_MESSAGE,
       data: {
