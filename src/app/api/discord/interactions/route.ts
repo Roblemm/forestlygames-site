@@ -693,6 +693,13 @@ function updateMessageResponse(payload: DiscordPayload) {
   return Response.json({ type: RESPONSE_UPDATE_MESSAGE, data: sanitizePayload(payload) });
 }
 
+function ephemeralMessageResponse(payload: DiscordPayload) {
+  return Response.json({
+    type: RESPONSE_CHANNEL_MESSAGE,
+    data: sanitizePayload({ ...payload, flags: EPHEMERAL }),
+  });
+}
+
 function modalValues(interaction: DiscordInteraction): Record<string, string> {
   const values: Record<string, string> = {};
   for (const row of interaction.data?.components ?? []) {
@@ -5562,7 +5569,7 @@ export async function POST(request: Request) {
     if (raw === "initiate:select") {
       const commitmentId = interactionFirstValue(interaction);
       if (!commitmentId || !ctx.channelId) {
-        return updateMessageResponse(errorPayload(ctx, "No commitment selected", "Pick a commitment to continue.", COLOR_GOLD));
+        return ephemeralMessageResponse(errorPayload(ctx, "No commitment selected", "Pick a commitment to continue.", COLOR_GOLD));
       }
       const payload = await safeRender(
         () => createPaymentInitiationAction(commitmentId, ctx.channelId!, ctx),
@@ -5575,7 +5582,7 @@ export async function POST(request: Request) {
       const commitmentId = raw.slice("initiate:linkpick:".length);
       const selectedUserId = interactionFirstValue(interaction);
       if (!commitmentId || !selectedUserId || !ctx.channelId) {
-        return updateMessageResponse(errorPayload(ctx, "Missing hire", "Pick the Discord user you want to link to this commitment.", COLOR_GOLD));
+        return ephemeralMessageResponse(errorPayload(ctx, "Missing hire", "Pick the Discord user you want to link to this commitment.", COLOR_GOLD));
       }
       const payload = await safeRender(
         () => createPaymentInitiationAction(commitmentId, ctx.channelId!, ctx, { linkedHireDiscordUserId: selectedUserId }),
@@ -5588,34 +5595,34 @@ export async function POST(request: Request) {
       const [, action = "", initiationId = ""] = raw.split(":");
       const initiation = await getPaymentInitiationById(initiationId);
       if (!initiation) {
-        return updateMessageResponse(errorPayload(ctx, "Initiation not found", "That payment initiation no longer exists.", COLOR_GOLD));
+        return ephemeralMessageResponse(errorPayload(ctx, "Initiation not found", "That payment initiation no longer exists.", COLOR_GOLD));
       }
       const item = await findDiscordCommitment(initiation.commitmentId);
       if (!item) {
-        return updateMessageResponse(errorPayload(ctx, "Commitment not found", "That linked commitment could not be found.", COLOR_GOLD));
+        return ephemeralMessageResponse(errorPayload(ctx, "Commitment not found", "That linked commitment could not be found.", COLOR_GOLD));
       }
 
       if (action === "details") {
         if (ctx.userId !== initiation.hireDiscordUserId) {
-          return updateMessageResponse(errorPayload(ctx, "Not your button", "Only the hire on this commitment can enter payment details.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Not your button", "Only the hire on this commitment can enter payment details.", COLOR_GOLD));
         }
         return updateMessageResponse(paymentInitiationMethodPrompt(initiation.id, ctx));
       }
 
       if (action === "method") {
         if (ctx.userId !== initiation.hireDiscordUserId) {
-          return updateMessageResponse(errorPayload(ctx, "Not your button", "Only the hire on this commitment can enter payment details.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Not your button", "Only the hire on this commitment can enter payment details.", COLOR_GOLD));
         }
         const method = parsePaymentInitiationMethod(raw.split(":")[3] ?? "");
         if (!method) {
-          return updateMessageResponse(errorPayload(ctx, "Invalid method", "Pick PayPal, Wise, Crypto, or Other.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Invalid method", "Pick PayPal, Wise, Crypto, or Other.", COLOR_GOLD));
         }
         return modalResponse(paymentInitiationStructuredModal(initiation.id, method));
       }
 
       if (action === "owner") {
         if (!isOwner(interaction as unknown as RawInteraction)) {
-          return updateMessageResponse(errorPayload(ctx, "Owners only", "Only an owner can approve this payment initiation.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Owners only", "Only an owner can approve this payment initiation.", COLOR_GOLD));
         }
         const db = getDb();
         await db
@@ -5634,10 +5641,10 @@ export async function POST(request: Request) {
 
       if (action === "paid") {
         if (ctx.userId !== COFFEE_DISCORD_USER_ID) {
-          return updateMessageResponse(errorPayload(ctx, "Coffee only", "Only Coffee can mark this payment as paid.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Coffee only", "Only Coffee can mark this payment as paid.", COLOR_GOLD));
         }
         if (!paymentInitiationReadyForCoffee(initiation)) {
-          return updateMessageResponse(errorPayload(ctx, "Not ready", "The hire details and owner approval both need to be done first.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Not ready", "The hire details and owner approval both need to be done first.", COLOR_GOLD));
         }
         const amountToRecord = item.pending > 0.005 ? item.pending : item.remaining;
         const db = getDb();
@@ -5674,7 +5681,7 @@ export async function POST(request: Request) {
         const commitmentId = interactionFirstValue(interaction);
         const action = parseCommitmentPickAction(raw.split(":"));
         if (!commitmentId || !action) {
-          return updateMessageResponse(errorPayload(ctx, "No commitment selected", "Pick a commitment to continue.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "No commitment selected", "Pick a commitment to continue.", COLOR_GOLD));
         }
         const payload = await safeRender(
           () => applyCommitmentQuickAction(commitmentId, action, ctx),
@@ -5725,7 +5732,7 @@ export async function POST(request: Request) {
       if (action === "edit") {
         const modal = await projectEditModal(commitmentId, parts[3] === "review" ? "review" : undefined);
         if (!modal) {
-          return updateMessageResponse(errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD));
         }
         return modalResponse(modal);
       }
@@ -5760,11 +5767,11 @@ export async function POST(request: Request) {
       if (raw.startsWith("project:edit_select:")) {
         const commitmentId = interactionFirstValue(interaction);
         if (!commitmentId) {
-          return updateMessageResponse(errorPayload(ctx, "No commitment selected", "Pick a commitment to edit.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "No commitment selected", "Pick a commitment to edit.", COLOR_GOLD));
         }
         const modal = await projectEditModal(commitmentId);
         if (!modal) {
-          return updateMessageResponse(errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Commitment not found", "That commitment could not be found.", COLOR_GOLD));
         }
         return modalResponse(modal);
       }
@@ -5806,7 +5813,7 @@ export async function POST(request: Request) {
         .from(discordSyncState)
         .where(eq(discordSyncState.key, `autosync:session:${sessionKey}`))
         .limit(1);
-      if (!sessionRow) return updateMessageResponse(errorPayload(ctx, "Session expired", "Run `/ops autosync` to start a new session.", COLOR_GOLD));
+      if (!sessionRow) return ephemeralMessageResponse(errorPayload(ctx, "Session expired", "Run `/ops autosync` to start a new session.", COLOR_GOLD));
       type AutosyncSession = { matches: AutosyncMatch[]; currentIndex: number };
       const session = sessionRow.metadata as AutosyncSession;
       const { matches } = session;
