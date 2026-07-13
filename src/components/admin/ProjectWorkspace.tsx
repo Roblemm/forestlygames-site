@@ -686,10 +686,12 @@ function SettingsTabContent({
   project,
   fundingSources,
   studios,
+  canManageSettings,
 }: {
   project: ProjectWorkspaceProject;
   fundingSources: Array<{ id: string; name: string }>;
   studios: ProjectStudioOption[];
+  canManageSettings: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -698,6 +700,14 @@ function SettingsTabContent({
   const [deletePending, setDeletePending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const archived = project.archivedAt != null;
+
+  if (!canManageSettings) {
+    return (
+      <div className="rounded-xl border border-zinc-800 bg-zinc-950/40 p-5 text-sm text-zinc-400">
+        Only owners can edit project settings and overall project budgets.
+      </div>
+    );
+  }
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -816,6 +826,7 @@ export function ProjectWorkspace({
   fundingSources,
   projectOptions,
   studios,
+  canManageSettings,
 }: {
   projectId: string;
   studioSlug: string;
@@ -829,6 +840,7 @@ export function ProjectWorkspace({
   fundingSources: Array<{ id: string; name: string }>;
   projectOptions: CommitmentProjectOption[];
   studios: ProjectStudioOption[];
+  canManageSettings: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -952,7 +964,7 @@ export function ProjectWorkspace({
             <h1 className="text-2xl font-semibold tracking-tight text-white">{project.name}</h1>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => navigateTab("settings")} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">{QUICK_ACTIONS.edit}</button>
+            {canManageSettings ? <button type="button" onClick={() => navigateTab("settings")} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">{QUICK_ACTIONS.edit}</button> : null}
             <button type="button" onClick={() => { navigateTab("commitments", "add"); setAddCommitment(true); }} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">{QUICK_ACTIONS.addCost}</button>
             <button
               type="button"
@@ -965,7 +977,7 @@ export function ProjectWorkspace({
               {QUICK_ACTIONS.recordPayment}
             </button>
             <button type="button" onClick={() => navigateTab("notes")} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:bg-zinc-800">{QUICK_ACTIONS.addNote}</button>
-            <button type="button" onClick={() => navigateTab("settings")} className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-medium text-zinc-400 hover:bg-zinc-900">{QUICK_ACTIONS.archive}</button>
+            {canManageSettings ? <button type="button" onClick={() => navigateTab("settings")} className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm font-medium text-zinc-400 hover:bg-zinc-900">{QUICK_ACTIONS.archive}</button> : null}
           </div>
         </div>
         <div className="mt-5">
@@ -1007,7 +1019,7 @@ export function ProjectWorkspace({
           ) : null}
           {activeTab === "notes" ? <NotesTabContent projectId={projectId} project={project} activity={activity} /> : null}
           {activeTab === "settings" ? (
-            <SettingsTabContent project={project} fundingSources={fundingSources} studios={studios} />
+            <SettingsTabContent project={project} fundingSources={fundingSources} studios={studios} canManageSettings={canManageSettings} />
           ) : null}
         </div>
       </section>

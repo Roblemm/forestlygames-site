@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { CommitmentsPanel } from "@/components/admin/LazyAdminPanels";
 import { OpsPageHeader } from "@/components/admin/ops-ui/OpsPageHeader";
@@ -8,6 +9,7 @@ import {
   getCachedLedgerAccounts,
   getCachedProjectsForFilter,
 } from "@/lib/admin/cached/reference";
+import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
 import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +19,11 @@ export const metadata = { title: "Money Owed" };
 type PageProps = { searchParams?: Promise<{ project?: string }> };
 
 export default async function AdminCommitmentsPage({ searchParams }: PageProps) {
+  const context = await getAdminPermissionContext();
+  if (!canAccessOwnerArea(context)) {
+    redirect("/admin/projects");
+  }
+
   const sp = (await searchParams) ?? {};
   const projectFilter = sp.project?.trim() || null;
   const [rows, settings, projectOptions, ledgerAccounts] = await Promise.all([

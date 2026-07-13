@@ -3,8 +3,11 @@ import type { ReactNode } from "react";
 import { AdminNavLink } from "@/components/admin/AdminNavLink";
 import { SignOutButton } from "@/components/admin/SignOutButton";
 import { APP_SUBTITLE, NAV_ITEMS } from "@/lib/ops/ui-copy";
+import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
 
 export default function AdminShellLayout({ children }: { children: ReactNode }) {
+  const contextPromise = getAdminPermissionContext();
+
   return (
     <>
       <div className="relative min-h-screen overflow-x-hidden">
@@ -19,19 +22,55 @@ export default function AdminShellLayout({ children }: { children: ReactNode }) 
               <p className="mt-0.5 text-[11px] text-zinc-500">{APP_SUBTITLE}</p>
             </div>
             <nav className="flex flex-wrap gap-1 sm:flex-col sm:flex-nowrap sm:overflow-visible">
-              {NAV_ITEMS.map((l) => (
-                <AdminNavLink key={l.href} href={l.href} emoji={l.emoji}>
-                  {l.label}
-                </AdminNavLink>
-              ))}
+              <NavItems contextPromise={contextPromise} />
             </nav>
             <div className="mt-6 sm:mt-auto sm:pt-8">
               <SignOutButton />
             </div>
           </aside>
-          <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 sm:py-10">{children}</main>
+          <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 sm:py-10">
+            <ImpersonationBanner contextPromise={contextPromise} />
+            {children}
+          </main>
         </div>
       </div>
     </>
+  );
+}
+
+async function NavItems({
+  contextPromise,
+}: {
+  contextPromise: ReturnType<typeof getAdminPermissionContext>;
+}) {
+  const context = await contextPromise;
+  const navItems =
+    context.accessibleProjectIds == null
+      ? NAV_ITEMS
+      : NAV_ITEMS.filter((item) => item.href === "/admin/projects");
+  const items = canAccessOwnerArea(context)
+    ? [...navItems, { href: "/admin/permissions", label: "Permissions", emoji: "🔐" }]
+    : navItems;
+
+  return items.map((l) => (
+    <AdminNavLink key={l.href} href={l.href} emoji={l.emoji}>
+      {l.label}
+    </AdminNavLink>
+  ));
+}
+
+async function ImpersonationBanner({
+  contextPromise,
+}: {
+  contextPromise: ReturnType<typeof getAdminPermissionContext>;
+}) {
+  const context = await contextPromise;
+  if (!context.isImpersonating) return null;
+
+  return (
+    <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-950/30 px-4 py-3 text-sm text-amber-100">
+      Viewing the dashboard as <span className="font-semibold">{context.displayName}</span>. Exit from the
+      permissions page when you’re done.
+    </div>
   );
 }

@@ -18,8 +18,7 @@ export default async function AdminSignInPage() {
     <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900/60 p-8 shadow-2xl shadow-black/40">
       <h1 className="font-[family-name:var(--font-heading)] text-2xl font-semibold text-white">Admin sign-in</h1>
       <p className="mt-2 text-sm text-zinc-400">
-        Discord account must be on the admin allowlist (<code className="text-zinc-300">DISCORD_ADMIN_USER_IDS</code>
-        ).
+        Discord account must either be owner-allowlisted in <code className="text-zinc-300">DISCORD_ADMIN_USER_IDS</code> or added on the permissions page.
       </p>
 
       {!discordReady ? (
