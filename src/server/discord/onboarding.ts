@@ -924,6 +924,7 @@ export function onboardingThreadWelcomePayload(input: {
     controls: {
       components: [
         actionRow(
+          button({ id: `onb:begin:${input.onboardingId}`, label: "Begin agreement", style: 3, emoji: "📝" }),
           button({ id: `onb:addmember:${input.onboardingId}`, label: "Add member", style: 1, emoji: "➕" }),
         ),
       ],
@@ -1046,6 +1047,89 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
         type: 3,
         custom_id: `onb:agrline:${onboarding.id}`,
         placeholder: "Choose a budget item…",
+        options,
+      }),
+    ],
+  };
+}
+
+export async function handleBeginAgreementButton(onboardingId: string, threadId: string, actorId: string, actorLabel: string): Promise<Payload> {
+  const db = getDb();
+  const [onboarding] = await db.select().from(projectOnboardings).where(eq(projectOnboardings.id, onboardingId)).limit(1);
+  if (!onboarding) {
+    return ephemeral({ title: "No onboarding found", description: "That onboarding record no longer exists.", color: COLOR.gold });
+  }
+
+  const [hire] = await db.select().from(discordUsers).where(eq(discordUsers.id, onboarding.discordUserId)).limit(1);
+  const personLabel = hire?.displayName ?? hire?.username ?? "hire";
+  const personId = onboarding.discordUserId;
+
+  await upsertDiscordUser(personId, personLabel);
+  await addThreadMember(threadId, personId);
+  await renameThread(threadId, buildAgreementThreadName(personLabel, null));
+
+  await db
+    .insert(agreementThreads)
+    .values({
+      threadId,
+      guildId: guildId(),
+      discordUserId: personId,
+      projectId: onboarding.projectId,
+      managerId: actorId,
+      status: "collecting",
+    })
+    .onConflictDoUpdate({
+      target: agreementThreads.threadId,
+      set: {
+        discordUserId: personId,
+        projectId: onboarding.projectId,
+        managerId: actorId,
+        status: "collecting",
+        updatedAt: new Date(),
+      },
+    });
+
+  await db.update(projectOnboardings).set({ agreementThreadId: threadId, updatedAt: new Date() }).where(eq(projectOnboardings.id, onboarding.id));
+
+  const roles = await db
+    .select()
+    .from(openRoles)
+    .where(and(eq(openRoles.projectId, onboarding.projectId), eq(openRoles.status, "Open"), isNull(openRoles.filledByCommitmentId)));
+
+  const options = [
+    ...roles.slice(0, 24).map((r) => ({
+      label: `${r.role} â€” reserved ${fmtUsd(Number(r.reservedUsd))}`.slice(0, 100),
+      value: r.id,
+      description: "Fill this pre-planned budget line",
+    })),
+    { label: "âž• New budget line", value: "new", description: "No open role â€” create a fresh commitment" },
+  ];
+
+  if (roles.length === 0) {
+    const project = await getProjectById(onboarding.projectId);
+    return agreementReviewPromptPayload({
+      onboardingId: onboarding.id,
+      personLabel,
+      projectName: project?.project.name ?? "project",
+      line: "new",
+      lineLabel: "New budget line",
+    });
+  }
+
+  return {
+    flags: EPHEMERAL,
+    embeds: [
+      embed({
+        title: `Agreement Â· ${personLabel}`,
+        description: `Added <@${personId}> to this thread.\nPick the budget line this hire fills, then enter the terms.`,
+        color: COLOR.azure,
+      }),
+    ],
+    components: [
+      actionRow({
+        type: 3,
+        custom_id: `onb:agrline:${onboarding.id}`,
+        placeholder: "Choose a budget itemâ€¦",
         options,
       }),
     ],
@@ -1278,6 +1362,13 @@ export async function authorizeOnboardingComponent(
     return { ok: true };
   }
 
+  if (kind === "begin") {
+    if (!isManagerOrOwner(i)) {
+      return { ok: false, payload: ephemeral({ title: "Not allowed", description: "Only managers or owners can begin agreements.", color: COLOR.gold }) };
+    }
+    return { ok: true };
+  }
+
   if (kind === "project" || kind === "projectpage") {
     if (!isManagerOrOwner(i)) {
       return { ok: false, payload: ephemeral({ title: "Not allowed", description: "Only managers or owners can start onboarding.", color: COLOR.gold }) };
@@ -1330,6 +1421,15 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
 
   if (kind === "refresh") {
     return refreshPanelPayload(parts[2] ?? "");
+  }
+
+  if (kind === "begin") {
+    const onboardingId = parts[2] ?? "";
+    const ctx = await loadSignoffContext(onboardingId);
+    if (!ctx) {
+      return ephemeral({ title: "Expired", description: "This onboarding thread is no longer active.", color: COLOR.gold });
+    }
+    return handleBeginAgreementButton(onboardingId, ctx.agreement.threadId, callerId(i ?? ({} as RawInteraction)), interactionUserLabel(i ?? ({} as RawInteraction)));
   }
 
   if (kind === "projectpage") {
