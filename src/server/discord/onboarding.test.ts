@@ -66,6 +66,7 @@ describe("onboarding panel responses", () => {
 
   it("builds the bot-created onboarding thread welcome and role mentions", () => {
     const payload = onboardingThreadWelcomePayload({
+      onboardingId: "onb_123",
       personId: "hire_123",
       personLabel: "Jordan",
       ownerRoleId: "owner_role",
@@ -79,7 +80,7 @@ describe("onboarding panel responses", () => {
     });
   });
 
-  it("adds a member-search control to the onboarding panel once the thread exists", () => {
+  it("keeps the manager panel focused on refresh only", () => {
     const panel = onboardingPanelPayload({
       onboardingId: "onb_123",
       personId: "user_123",
@@ -92,12 +93,12 @@ describe("onboarding panel responses", () => {
     });
 
     const serialized = JSON.stringify(panel);
-    assert.equal(serialized.includes("onb:addmember:onb_123"), true);
+    assert.equal(serialized.includes("onb:addmember:"), false);
     assert.equal(serialized.includes("onb:refresh:onb_123"), true);
   });
 
   it("opens a searchable user picker for adding members", () => {
-    const payload = onboardingAddMemberPromptPayload({ onboardingId: "onb_123" });
+    const payload = onboardingAddMemberPromptPayload({ onboardingId: "onb_123", threadId: "thread_123" });
 
     assert.equal(payload.flags, 64);
     assert.equal(JSON.stringify(payload).includes("onb:addmemberpick:onb_123"), true);
