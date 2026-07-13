@@ -470,6 +470,38 @@ export const adminUserProjectAccess = pgTable(
   }),
 );
 
+export const paymentInitiations = pgTable("payment_initiations", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  commitmentId: uuid("commitment_id")
+    .notNull()
+    .references(() => commitments.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  hireDiscordUserId: text("hire_discord_user_id")
+    .notNull()
+    .references(() => discordUsers.id, { onDelete: "restrict" }),
+  initiatedByDiscordUserId: text("initiated_by_discord_user_id").references(() => discordUsers.id, {
+    onDelete: "set null",
+  }),
+  channelId: text("channel_id").notNull(),
+  messageId: text("message_id"),
+  hireProvidedAt: timestamp("hire_provided_at", { withTimezone: true }),
+  hirePaymentDetails: text("hire_payment_details"),
+  ownerApprovedAt: timestamp("owner_approved_at", { withTimezone: true }),
+  ownerApprovedByDiscordUserId: text("owner_approved_by_discord_user_id").references(() => discordUsers.id, {
+    onDelete: "set null",
+  }),
+  coffeeNotifiedAt: timestamp("coffee_notified_at", { withTimezone: true }),
+  coffeePaidAt: timestamp("coffee_paid_at", { withTimezone: true }),
+  coffeePaidByDiscordUserId: text("coffee_paid_by_discord_user_id").references(() => discordUsers.id, {
+    onDelete: "set null",
+  }),
+  status: text("status").notNull().default("awaiting_hire"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const studiosRelations = relations(studios, ({ many }) => ({
   projects: many(projects),
 }));
@@ -674,5 +706,20 @@ export const adminUserProjectAccessRelations = relations(adminUserProjectAccess,
   project: one(projects, {
     fields: [adminUserProjectAccess.projectId],
     references: [projects.id],
+  }),
+}));
+
+export const paymentInitiationsRelations = relations(paymentInitiations, ({ one }) => ({
+  commitment: one(commitments, {
+    fields: [paymentInitiations.commitmentId],
+    references: [commitments.id],
+  }),
+  project: one(projects, {
+    fields: [paymentInitiations.projectId],
+    references: [projects.id],
+  }),
+  hire: one(discordUsers, {
+    fields: [paymentInitiations.hireDiscordUserId],
+    references: [discordUsers.id],
   }),
 }));
