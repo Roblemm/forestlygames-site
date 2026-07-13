@@ -304,7 +304,7 @@ export function CommitmentEditModal({
             <input type="checkbox" name="agreementNeedsReview" defaultChecked={row.agreementNeedsReview} className="rounded border-zinc-600" />
             {FORM_LABELS.needsAgreement}
           </label>
-          {parsedLabel.kind === "budget_line" ? (
+          {budgetLineOnly ? (
             canManageBudgetLocks ? (
               <label className="flex items-center gap-2 text-sm text-zinc-300">
                 <input type="hidden" name="isLocked" value="off" />
