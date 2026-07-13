@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import {
   ADMIN_IMPERSONATION_COOKIE,
   assertOwner,
+  getDisplayLabelForDiscordUser,
   getAdminPermissionContext,
   replaceProjectManagerAssignments,
   setProgramManagerProjectIds,
@@ -37,13 +38,13 @@ export async function saveAdminUserAction(formData: FormData) {
   if (!discordUserId) throw new Error("Discord user ID is required.");
 
   await upsertAdminUser({ discordUserId, role, displayName, isActive });
+  const managerLabel = displayName || (await getDisplayLabelForDiscordUser(discordUserId));
 
   if (role === "project_manager") {
     const projectIds = selectedValues(formData, "projectIds");
-    const leadProjectId = String(formData.get("leadProjectId") ?? "").trim() || null;
-    await replaceProjectManagerAssignments(discordUserId, projectIds, leadProjectId);
+    await replaceProjectManagerAssignments(discordUserId, projectIds, managerLabel);
   } else {
-    await replaceProjectManagerAssignments(discordUserId, [], null);
+    await replaceProjectManagerAssignments(discordUserId, [], managerLabel);
   }
 
   revalidatePath("/admin/permissions");

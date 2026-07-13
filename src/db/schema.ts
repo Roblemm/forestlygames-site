@@ -123,6 +123,7 @@ export const commitments = pgTable("commitments", {
   status: text("status").notNull().default("APPROVED"),
   publicCode: text("public_code").unique(),
   agreementNeedsReview: boolean("agreement_needs_review").notNull().default(true),
+  isLocked: boolean("is_locked").notNull().default(false),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

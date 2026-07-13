@@ -44,7 +44,6 @@ export default async function AdminPermissionsPage() {
       isActive: boolean;
       displayName: string;
       projectIds: string[];
-      leadProjectId: string | null;
     }
   >();
 
@@ -60,10 +59,8 @@ export default async function AdminPermissionsPage() {
       isActive: row.isActive,
       displayName,
       projectIds: [] as string[],
-      leadProjectId: null,
     };
     if (row.projectId) existing.projectIds.push(row.projectId);
-    if (row.isProjectLead && row.projectId) existing.leadProjectId = row.projectId;
     projectManagerMap.set(row.discordUserId, existing);
   }
 
@@ -77,6 +74,9 @@ export default async function AdminPermissionsPage() {
         <p className="mt-2 max-w-3xl text-sm text-zinc-400">
           Add admins by Discord ID, choose whether they are program managers or project managers, and preview the
           dashboard from their view.
+        </p>
+        <p className="mt-2 max-w-3xl text-sm text-zinc-500">
+          Project managers automatically become the lead shown on any project you assign them here.
         </p>
       </section>
 
@@ -189,17 +189,6 @@ export default async function AdminPermissionsPage() {
               ))}
             </div>
           </div>
-          <label className="flex flex-col gap-1 text-sm text-zinc-300">
-            Lead project
-            <select name="leadProjectId" className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100">
-              <option value="">None</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <div>
             <button className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500">
               Save admin user
@@ -217,9 +206,6 @@ export default async function AdminPermissionsPage() {
               <p className="mt-1 text-sm text-zinc-500">{discordUserId}</p>
               <p className="mt-3 text-sm text-zinc-300">
                 Projects: {entry.projectIds.length > 0 ? entry.projectIds.map((projectId) => projects.find((project) => project.id === projectId)?.name ?? projectId).join(", ") : "None"}
-              </p>
-              <p className="mt-1 text-sm text-zinc-500">
-                Lead project: {entry.leadProjectId ? projects.find((project) => project.id === entry.leadProjectId)?.name ?? entry.leadProjectId : "None"}
               </p>
             </article>
           )) : <p className="text-sm text-zinc-500">No project managers added yet.</p>}

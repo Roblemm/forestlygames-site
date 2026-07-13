@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
+import { stopViewAsAction } from "@/app/admin/actions/permissions";
 import { AdminNavLink } from "@/components/admin/AdminNavLink";
 import { SignOutButton } from "@/components/admin/SignOutButton";
-import { APP_SUBTITLE, NAV_ITEMS } from "@/lib/ops/ui-copy";
 import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
+import { APP_SUBTITLE, NAV_ITEMS } from "@/lib/ops/ui-copy";
 
 export default function AdminShellLayout({ children }: { children: ReactNode }) {
   const contextPromise = requireAdminPermissionContext();
@@ -68,9 +69,15 @@ async function ImpersonationBanner({
   if (!context.isImpersonating) return null;
 
   return (
-    <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-950/30 px-4 py-3 text-sm text-amber-100">
-      Viewing the dashboard as <span className="font-semibold">{context.displayName}</span>. Exit from the
-      permissions page when you’re done.
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-950/30 px-4 py-3 text-sm text-amber-100">
+      <p>
+        Viewing the dashboard as <span className="font-semibold">{context.displayName}</span>.
+      </p>
+      <form action={stopViewAsAction}>
+        <button className="rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-1.5 text-sm font-medium text-amber-100 hover:bg-amber-900/45">
+          Exit view
+        </button>
+      </form>
     </div>
   );
 }

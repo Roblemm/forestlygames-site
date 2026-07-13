@@ -15,6 +15,7 @@ export async function getCommitmentsAdminList(projectId?: string | null) {
       status: commitments.status,
       dueDate: commitments.dueDate,
       agreementNeedsReview: commitments.agreementNeedsReview,
+      isLocked: commitments.isLocked,
       notes: commitments.notes,
       projectId: projects.id,
       projectName: projects.name,

@@ -23,6 +23,7 @@ export type CommitmentEditTarget = {
   dueDate: string | null;
   status: string;
   agreementNeedsReview: boolean;
+  isLocked: boolean;
   notes: string | null;
   totalPaid: number;
 };
@@ -34,11 +35,13 @@ export function CommitmentEditModal({
   projectOptions,
   onClose,
   onOpenPay,
+  canManageBudgetLocks = false,
 }: {
   row: CommitmentEditTarget;
   projectOptions: CommitmentProjectOption[];
   onClose: () => void;
   onOpenPay?: (row: CommitmentEditTarget) => void;
+  canManageBudgetLocks?: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -301,6 +304,19 @@ export function CommitmentEditModal({
             <input type="checkbox" name="agreementNeedsReview" defaultChecked={row.agreementNeedsReview} className="rounded border-zinc-600" />
             {FORM_LABELS.needsAgreement}
           </label>
+          {parsedLabel.kind === "budget_line" ? (
+            canManageBudgetLocks ? (
+              <label className="flex items-center gap-2 text-sm text-zinc-300">
+                <input type="hidden" name="isLocked" value="off" />
+                <input type="checkbox" name="isLocked" defaultChecked={row.isLocked} className="rounded border-zinc-600" />
+                Lock this budget item so only owners can edit it
+              </label>
+            ) : row.isLocked ? (
+              <div className="rounded-lg border border-amber-700/50 bg-amber-950/35 px-3 py-2 text-sm text-amber-100">
+                This budget item is locked. Only owners can edit it.
+              </div>
+            ) : null
+          ) : null}
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
             {FORM_LABELS.notesOptional}
             <textarea name="notes" rows={4} defaultValue={row.notes ?? ""} className="resize-y rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100" />
