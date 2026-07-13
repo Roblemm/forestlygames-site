@@ -14,6 +14,7 @@ import {
   onboardingLogPanelMessage,
   onboardingPanelPayload,
   onboardingStartPayload,
+  onboardingThreadWelcomePayload,
   ONBOARDING_CONFIG,
   parseAgreementReviewChoice,
   selectActiveOnboardingProjects,
@@ -60,6 +61,20 @@ describe("onboarding panel responses", () => {
     assert.deepEqual(payload.allowed_mentions, { users: ["manager_123"] });
     assert.deepEqual(payload.embeds, panel.embeds);
     assert.deepEqual(payload.components, panel.components);
+  });
+
+  it("builds the bot-created onboarding thread welcome and role mentions", () => {
+    const payload = onboardingThreadWelcomePayload({
+      personId: "hire_123",
+      personLabel: "Jordan",
+      managerRoleId: "manager_role",
+      ownerRoleId: "owner_role",
+    });
+
+    assert.equal(payload.welcome.embeds?.[0]?.title, "Welcome to the channel");
+    assert.equal(payload.welcome.allowed_mentions?.users?.[0], "hire_123");
+    assert.equal(payload.mentions.content, "<@&manager_role> <@&owner_role>");
+    assert.deepEqual(payload.mentions.allowed_mentions, { roles: ["manager_role", "owner_role"] });
   });
 
   it("only offers active non-overhead projects in the onboarding picker", () => {

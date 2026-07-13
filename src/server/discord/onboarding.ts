@@ -11,9 +11,9 @@
  *   1. Manager runs /onboard @person
  *        -> picks from active projects in a private dropdown
  *        -> creates a projectOnboardings record
+ *        -> creates an agreement thread for the hire
  *        -> gets a private live status panel
- *   2. Manager presses "Create Agreement" (handled by the separate agreement
- *      bot), then runs /begin-agreement @person INSIDE that thread
+ *   2. Manager runs /begin-agreement @person inside the bot-created thread
  *        -> bot adds the hire to the thread
  *        -> manager picks an existing open budget line or a new one
  *        -> manager fills terms (role, amount, due date, notes) in a modal
@@ -51,6 +51,7 @@ function envId(name: string, fallback: string): string {
 
 export const ONBOARDING_CONFIG = {
   ownerRoleId: envId("ONBOARDING_OWNER_ROLE_ID", "1491942285393399868"),
+  ownerMentionRoleId: envId("ONBOARDING_OWNER_MENTION_ROLE_ID", "850543724022595654"),
   managerRoleId: envId("ONBOARDING_MANAGER_ROLE_ID", "1525129998879424623"),
   activeDeveloperRoleId: envId("ONBOARDING_ACTIVE_DEV_ROLE_ID", "850544252483534899"),
   gmgAccessRoleId: envId("ONBOARDING_GMG_ACCESS_ROLE_ID", "1477750579563462718"),
@@ -180,6 +181,22 @@ async function editChannelMessage(
   return !!res && res.ok;
 }
 
+async function createAgreementThread(parentChannelId: string, name: string): Promise<string | null> {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const res = await discordFetch(`/channels/${parentChannelId}/threads`, {
+    method: "POST",
+    body: JSON.stringify({
+      name: trimmed.slice(0, 100),
+      type: 11,
+      auto_archive_duration: 10080,
+    }),
+  });
+  if (!res || !res.ok) return null;
+  const json = (await res.json().catch(() => null)) as { id?: string } | null;
+  return json?.id ?? null;
+}
+
 async function addThreadMember(threadId: string, userId: string): Promise<boolean> {
   const res = await discordFetch(`/channels/${threadId}/thread-members/${userId}`, { method: "PUT" });
   return !!res && (res.ok || res.status === 204);
@@ -231,6 +248,7 @@ type Payload = {
   flags?: number;
   allowed_mentions?: {
     users?: string[];
+    roles?: string[];
     parse?: string[];
   };
 };
@@ -490,6 +508,31 @@ async function createOnboardingRecord(input: {
     })
     .returning({ id: projectOnboardings.id });
 
+  const agreementThreadId = await createAgreementThread(
+    ONBOARDING_CONFIG.termsChannelId,
+    buildAgreementThreadName(input.personLabel, input.role),
+  );
+
+  if (agreementThreadId) {
+    const welcome = onboardingThreadWelcomePayload({
+      personId: input.personId,
+      personLabel: input.personLabel,
+    });
+
+    await Promise.all([
+      addThreadMember(agreementThreadId, input.personId),
+      addThreadMember(agreementThreadId, input.managerId),
+    ]);
+
+    await postChannelMessage(agreementThreadId, welcome.welcome);
+    await postChannelMessage(agreementThreadId, welcome.mentions);
+
+    await db
+      .update(projectOnboardings)
+      .set({ agreementThreadId, updatedAt: new Date() })
+      .where(eq(projectOnboardings.id, record.id));
+  }
+
   const panel = onboardingPanelPayload({
     onboardingId: record.id,
     personId: input.personId,
@@ -498,6 +541,7 @@ async function createOnboardingRecord(input: {
     role: input.role,
     agreementDone: false,
     channelAccessDone: false,
+    agreementThreadId,
   });
 
   const panelMessage = onboardingLogPanelMessage({
@@ -519,10 +563,15 @@ async function createOnboardingRecord(input: {
 
   return ephemeral({
     title: "Onboarding started",
-    description: panelMessageId
-      ? `Posted the onboarding panel in <#${ONBOARDING_CONFIG.managerLogChannelId}> and it will update as the hire moves through each stage.`
-      : `Started onboarding, but I couldn't post the PM logs panel in <#${ONBOARDING_CONFIG.managerLogChannelId}>. Check the bot's permissions there.`,
-    color: panelMessageId ? COLOR.green : COLOR.gold,
+    description: [
+      agreementThreadId
+        ? `Created the agreement thread <#${agreementThreadId}>.`
+        : `Started onboarding, but I couldn't create the agreement thread in <#${ONBOARDING_CONFIG.termsChannelId}>. Check the bot's permissions there.`,
+      panelMessageId
+        ? `Posted the onboarding panel in <#${ONBOARDING_CONFIG.managerLogChannelId}> and it will update as the hire moves through each stage.`
+        : `I couldn't post the PM logs panel in <#${ONBOARDING_CONFIG.managerLogChannelId}>. Check the bot's permissions there.`,
+    ].join("\n"),
+    color: agreementThreadId && panelMessageId ? COLOR.green : COLOR.gold,
   });
 }
 
@@ -631,11 +680,14 @@ export function onboardingPanelPayload(opts: {
   role: string | null;
   agreementDone: boolean;
   channelAccessDone: boolean;
+  agreementThreadId?: string | null;
 }): Payload {
   const check = (done: boolean) => (done ? "✅" : "⬜");
   const step1 = opts.agreementDone
-    ? "✅  **1. Agreement** — signed off by hire, manager and owner"
-    : `⏳  **1. Agreement** — go to <#${ONBOARDING_CONFIG.termsChannelId}>, press **Create Agreement**, then run \`/begin-agreement @${opts.personLabel}\` in the thread`;
+    ? "Complete  **1. Agreement** - signed off by hire, manager and owner"
+    : opts.agreementThreadId
+      ? `In progress  **1. Agreement** - go to <#${opts.agreementThreadId}> and run \`/begin-agreement @${opts.personLabel}\``
+      : `In progress  **1. Agreement** - go to <#${ONBOARDING_CONFIG.termsChannelId}> and run \`/begin-agreement @${opts.personLabel}\` in the bot-created thread`;
   const step2 = opts.channelAccessDone
     ? "✅  **2. Channel access** — GMG Access + Active Developer granted"
     : `${check(false)}  **2. Channel access** — unlocks automatically once the agreement is signed`;
@@ -665,6 +717,32 @@ export function onboardingPanelPayload(opts: {
   };
 }
 
+export function onboardingThreadWelcomePayload(input: {
+  personId: string;
+  personLabel: string;
+  managerRoleId?: string;
+  ownerRoleId?: string;
+}): { welcome: Payload; mentions: Payload } {
+  const managerRoleId = input.managerRoleId ?? ONBOARDING_CONFIG.managerRoleId;
+  const ownerRoleId = input.ownerRoleId ?? ONBOARDING_CONFIG.ownerMentionRoleId;
+  return {
+    welcome: {
+      embeds: [
+        embed({
+          title: "Welcome to the channel",
+          description: `Welcome to the channel, <@${input.personId}>.`,
+          color: COLOR.azure,
+        }),
+      ],
+      allowed_mentions: { users: [input.personId] },
+    },
+    mentions: {
+      content: `<@&${managerRoleId}> <@&${ownerRoleId}>`,
+      allowed_mentions: { roles: [managerRoleId, ownerRoleId] },
+    },
+  };
+}
+
 /* ----------------------------------------------------------- /begin-agreement */
 
 export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Payload> {
@@ -675,7 +753,7 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
   const person = userOption(i, "person");
   const threadId = i.channel_id ?? "";
   if (!person || !threadId) {
-    return ephemeral({ title: "Run this in the agreement thread", description: "Use `/begin-agreement @person` inside the thread you just created.", color: COLOR.gold });
+    return ephemeral({ title: "Run this in the agreement thread", description: "Use `/begin-agreement @person` inside the onboarding agreement thread.", color: COLOR.gold });
   }
 
   // The thread must live under the Terms channel.
@@ -1177,6 +1255,7 @@ async function refreshPanelPayload(onboardingId: string): Promise<Payload> {
       role: onboarding.role,
       agreementDone,
       channelAccessDone: !!onboarding.channelAccessGrantedAt,
+      agreementThreadId: onboarding.agreementThreadId,
     }),
   });
 }

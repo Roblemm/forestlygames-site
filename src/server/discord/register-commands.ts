@@ -98,7 +98,7 @@ export const guildCommands = [
   },
   {
     name: "begin-agreement",
-    description: "Run inside a freshly created agreement thread to start terms for a hire",
+    description: "Run inside the onboarding agreement thread to start terms for a hire",
     type: 1,
     options: [
       { name: "person", description: "The hire this agreement is for", type: 6, required: true },
