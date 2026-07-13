@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { OpsPageHeader } from "@/components/admin/ops-ui/OpsPageHeader";
 import { getCachedAdminActivityActors, getCachedAdminActivityLog } from "@/lib/admin/cached/activity";
+import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
 import { EMPTY_STATES, HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 import { formatAdminDateTime, toIsoTimestamp } from "@/lib/format-admin";
 import { describeAdminActivityEntry } from "@/lib/ops/activity-display";
@@ -27,6 +29,11 @@ function actorFilterValue(actorUserId: string | null, actorLabel: string): strin
 }
 
 export default async function AdminActivityPage({ searchParams }: PageProps) {
+  const context = await getAdminPermissionContext();
+  if (!canAccessOwnerArea(context)) {
+    redirect("/admin/projects");
+  }
+
   const params = (await searchParams) ?? {};
   const filter = parseActorFilter(params.user);
   const filterValue = params.user?.trim() || "";

@@ -1,5 +1,8 @@
 import NextAuth from "next-auth";
 import Discord from "next-auth/providers/discord";
+import { getDb } from "@/db";
+import { adminUsers } from "@/db/schema";
+import { eq } from "drizzle-orm";
 
 /** Auth.js reads `secret`; align with common env names (incl. mistaken `BETTER_AUTH_SECRET`). */
 function resolveAuthSecret(): string {
@@ -32,6 +35,16 @@ export function getDiscordAdminAllowlist(): Set<string> {
 
 export function isDiscordAdminUser(userId: string): boolean {
   return getDiscordAdminAllowlist().has(userId);
+}
+
+async function isStoredAdminUser(userId: string): Promise<boolean> {
+  const db = getDb();
+  const [row] = await db
+    .select({ discordUserId: adminUsers.discordUserId, isActive: adminUsers.isActive })
+    .from(adminUsers)
+    .where(eq(adminUsers.discordUserId, userId))
+    .limit(1);
+  return !!row?.isActive;
 }
 
 /** Supports both official names and common mis-copies from tutorials. */
@@ -69,14 +82,26 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   callbacks: {
     async signIn({ profile }) {
       const allow = getDiscordAdminAllowlist();
-      if (allow.size === 0) {
+      if (allow.size === 0 && !process.env.DATABASE_URL) {
         return false;
       }
       const discordId =
         profile && typeof profile === "object" && "id" in profile
           ? String((profile as { id: string }).id)
           : "";
-      return discordId.length > 0 && allow.has(discordId);
+      return discordId.length > 0 && (allow.has(discordId) || (await isStoredAdminUser(discordId)));
+    },
+    async jwt({ token, profile }) {
+      if (profile && typeof profile === "object" && "id" in profile) {
+        token.id = String((profile as { id: string }).id);
+      }
+      return token;
+    },
+    async session({ session, token }) {
+      if (session.user && typeof token.id === "string") {
+        session.user.id = token.id;
+      }
+      return session;
     },
     authorized({ auth, request }) {
       const path = request.nextUrl.pathname;

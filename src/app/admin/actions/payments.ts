@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { activityActor, parseMoney, requireAuth, revalidateProjectPaths } from "@/lib/admin/action-utils";
+import { assertProjectAccess } from "@/lib/admin/permissions";
 import { getDb } from "@/db";
 import { commitments, payments, projects } from "@/db/schema";
 import { toNumber } from "@/lib/budget/numbers";
@@ -15,6 +16,7 @@ import { eq } from "drizzle-orm";
 
 export async function createPaymentAction(commitmentId: string, projectId: string, formData: FormData) {
   const session = await requireAuth();
+  await assertProjectAccess(projectId);
   const amount = parseMoney(String(formData.get("amount") ?? "0"));
   const paidAtRaw = String(formData.get("paidAt") ?? "").trim();
   const method = String(formData.get("method") ?? "").trim() || null;
@@ -99,6 +101,9 @@ export async function updatePaymentAction(paymentId: string, formData: FormData)
     .where(eq(payments.id, paymentId));
 
   const [c] = await db.select().from(commitments).where(eq(commitments.id, row.commitmentId)).limit(1);
+  if (c?.projectId) {
+    await assertProjectAccess(c.projectId);
+  }
   await syncCommitmentPaidStatusFromLedger(db, row.commitmentId);
 
   if (c?.projectId) {
@@ -142,6 +147,9 @@ export async function deletePaymentAction(paymentId: string) {
   if (!row) throw new Error("Payment not found");
   const commitmentId = row.commitmentId;
   const [c] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
+  if (c?.projectId) {
+    await assertProjectAccess(c.projectId);
+  }
 
   await db.delete(payments).where(eq(payments.id, paymentId));
   await syncCommitmentPaidStatusFromLedger(db, commitmentId);

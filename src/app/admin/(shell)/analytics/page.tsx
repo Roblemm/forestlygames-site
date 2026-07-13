@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 
 import {
   MonthlySpendSection,
@@ -7,13 +8,19 @@ import {
 } from "@/components/admin/analytics/AnalyticsSections";
 import { AdminSectionSkeleton } from "@/components/admin/AdminSectionSkeleton";
 import { OpsPageHeader } from "@/components/admin/ops-ui/OpsPageHeader";
+import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
 import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export const metadata = {
   title: "Reports",
 };
 
-export default function AdminAnalyticsPage() {
+export default async function AdminAnalyticsPage() {
+  const context = await getAdminPermissionContext();
+  if (!canAccessOwnerArea(context)) {
+    redirect("/admin/projects");
+  }
+
   const year = new Date().getFullYear();
 
   return (

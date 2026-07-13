@@ -1,6 +1,7 @@
 "use server";
 
 import { activityActor, isOverheadProjectName, parseMoney, parseProjectOpsFromForm, requireAuth, revalidateProjectPaths } from "@/lib/admin/action-utils";
+import { assertProjectAccess } from "@/lib/admin/permissions";
 import { getDb } from "@/db";
 import { commitments, payments, projects, studios } from "@/db/schema";
 import { projectSnapshotForActivity, recordProjectActivity, summarizeProjectChanges } from "@/lib/ops/project-activity";
@@ -8,6 +9,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 export async function createProjectAction(formData: FormData) {
   const session = await requireAuth();
+  if (session.role !== "owner") throw new Error("Only owners can create projects.");
   const name = String(formData.get("name") ?? "").trim();
   if (!name) throw new Error("Name required");
   const owningStudioId = String(formData.get("owningStudioId") ?? "");
@@ -51,6 +53,7 @@ export async function createProjectAction(formData: FormData) {
 
 export async function updateProjectAction(projectId: string, formData: FormData) {
   const session = await requireAuth();
+  if (session.role !== "owner") throw new Error("Only owners can edit project settings.");
   const name = String(formData.get("name") ?? "").trim();
   if (!name) throw new Error("Name required");
   const owningStudioId = String(formData.get("owningStudioId") ?? "").trim();
@@ -121,6 +124,7 @@ export async function updateProjectAction(projectId: string, formData: FormData)
 
 export async function updateProjectNotesAction(projectId: string, formData: FormData) {
   const session = await requireAuth();
+  await assertProjectAccess(projectId);
   const notes = String(formData.get("notes") ?? "").trim() || null;
 
   const db = getDb();
@@ -154,6 +158,7 @@ export async function updateProjectNotesAction(projectId: string, formData: Form
 
 export async function archiveProjectAction(projectId: string) {
   const session = await requireAuth();
+  if (session.role !== "owner") throw new Error("Only owners can archive projects.");
   const db = getDb();
   const [row] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
   if (!row) throw new Error("Project not found");
@@ -179,6 +184,7 @@ export async function archiveProjectAction(projectId: string) {
 
 export async function unarchiveProjectAction(projectId: string) {
   const session = await requireAuth();
+  if (session.role !== "owner") throw new Error("Only owners can unarchive projects.");
   const db = getDb();
   const [row] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
   if (!row) throw new Error("Project not found");
@@ -204,6 +210,7 @@ export async function unarchiveProjectAction(projectId: string) {
 
 export async function deleteProjectAction(projectId: string) {
   const session = await requireAuth();
+  if (session.role !== "owner") throw new Error("Only owners can delete projects.");
   const db = getDb();
   const [row] = await db.select().from(projects).where(eq(projects.id, projectId)).limit(1);
   if (!row) throw new Error("Project not found");

@@ -1,9 +1,12 @@
+import { redirect } from "next/navigation";
+
 import { PaymentsPanel } from "@/components/admin/LazyAdminPanels";
 import { OpsPageHeader } from "@/components/admin/ops-ui/OpsPageHeader";
 import type { PaymentHistorySerializable } from "@/components/admin/PaymentsPanel";
 import { getCachedPaymentsHistory } from "@/lib/admin/cached/payments";
 import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
 import { getCachedLedgerAccounts } from "@/lib/admin/cached/reference";
+import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
 import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { toIsoTimestamp } from "@/lib/format-admin";
 import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
@@ -15,6 +18,11 @@ export const metadata = { title: "Payments" };
 type PageProps = { searchParams?: Promise<{ project?: string }> };
 
 export default async function AdminPaymentsPage({ searchParams }: PageProps) {
+  const context = await getAdminPermissionContext();
+  if (!canAccessOwnerArea(context)) {
+    redirect("/admin/projects");
+  }
+
   const sp = (await searchParams) ?? {};
   const projectFilter = sp.project?.trim() || null;
 

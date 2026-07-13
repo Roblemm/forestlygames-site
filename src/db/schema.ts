@@ -15,6 +15,7 @@ import { relations } from "drizzle-orm";
 
 export const budgetPolicyEnum = pgEnum("budget_policy", ["flexible", "hard_cap"]);
 export const budgetRuleEnum = pgEnum("budget_rule", ["normal", "paid_only"]);
+export const adminRoleEnum = pgEnum("admin_role", ["owner", "program_manager", "project_manager"]);
 
 export const studios = pgTable("studios", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -427,6 +428,48 @@ export const discordBotSettings = pgTable("discord_bot_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const adminUsers = pgTable("admin_users", {
+  discordUserId: text("discord_user_id")
+    .primaryKey()
+    .references(() => discordUsers.id, { onDelete: "cascade" }),
+  role: adminRoleEnum("role").notNull(),
+  displayName: text("display_name"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const adminRoleProjectAccess = pgTable(
+  "admin_role_project_access",
+  {
+    role: adminRoleEnum("role").notNull(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.role, table.projectId] }),
+  }),
+);
+
+export const adminUserProjectAccess = pgTable(
+  "admin_user_project_access",
+  {
+    discordUserId: text("discord_user_id")
+      .notNull()
+      .references(() => adminUsers.discordUserId, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    isProjectLead: boolean("is_project_lead").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.discordUserId, table.projectId] }),
+  }),
+);
+
 export const studiosRelations = relations(studios, ({ many }) => ({
   projects: many(projects),
 }));
@@ -605,5 +648,31 @@ export const developerWarningsRelations = relations(developerWarnings, ({ one })
   issuedBy: one(discordUsers, {
     fields: [developerWarnings.issuedByDiscordUserId],
     references: [discordUsers.id],
+  }),
+}));
+
+export const adminUsersRelations = relations(adminUsers, ({ one, many }) => ({
+  user: one(discordUsers, {
+    fields: [adminUsers.discordUserId],
+    references: [discordUsers.id],
+  }),
+  projectAccess: many(adminUserProjectAccess),
+}));
+
+export const adminRoleProjectAccessRelations = relations(adminRoleProjectAccess, ({ one }) => ({
+  project: one(projects, {
+    fields: [adminRoleProjectAccess.projectId],
+    references: [projects.id],
+  }),
+}));
+
+export const adminUserProjectAccessRelations = relations(adminUserProjectAccess, ({ one }) => ({
+  adminUser: one(adminUsers, {
+    fields: [adminUserProjectAccess.discordUserId],
+    references: [adminUsers.discordUserId],
+  }),
+  project: one(projects, {
+    fields: [adminUserProjectAccess.projectId],
+    references: [projects.id],
   }),
 }));

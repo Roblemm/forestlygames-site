@@ -28,6 +28,7 @@ type GameProjectCardProps = {
   project: GameProjectCardData;
   onArchive?: () => void;
   archiveAction?: ReactNode;
+  canEditSettings?: boolean;
 };
 
 const actionButtonClass =
@@ -106,7 +107,7 @@ function projectAttentionClass(tone: ProjectAttention["tone"]): string {
   return "border-amber-600/80 bg-amber-950/45 text-amber-100 hover:border-amber-400 hover:bg-amber-900/35";
 }
 
-export function GameProjectCard({ project, archiveAction }: GameProjectCardProps) {
+export function GameProjectCard({ project, archiveAction, canEditSettings = true }: GameProjectCardProps) {
   const archived = project.archivedAt != null;
   const attention = projectAttention(project);
   const budget = project.projectBudgetAmount != null ? toNumber(project.projectBudgetAmount) : null;
@@ -130,7 +131,7 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
               {attention.map((item) => (
                 <Link
                   key={item.tone}
-                  href={`/admin/projects/${project.id}?tab=settings`}
+                  href={`/admin/projects/${project.id}?tab=${canEditSettings ? "settings" : "overview"}`}
                   title={item.title}
                   className={`rounded-md border px-2 py-0.5 text-xs font-semibold transition ${projectAttentionClass(item.tone)}`}
                 >
@@ -165,12 +166,14 @@ export function GameProjectCard({ project, archiveAction }: GameProjectCardProps
             >
               <span className={actionButtonLabelClass}>{QUICK_ACTIONS.addCost}</span>
             </Link>
-            <Link
-              href={`/admin/projects/${project.id}?tab=settings`}
-              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
-            >
-              <span className={actionButtonLabelClass}>{QUICK_ACTIONS.edit}</span>
-            </Link>
+            {canEditSettings ? (
+              <Link
+                href={`/admin/projects/${project.id}?tab=settings`}
+                className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
+              >
+                <span className={actionButtonLabelClass}>{QUICK_ACTIONS.edit}</span>
+              </Link>
+            ) : null}
             {!archived && archiveAction ? archiveAction : null}
           </div>
         </div>

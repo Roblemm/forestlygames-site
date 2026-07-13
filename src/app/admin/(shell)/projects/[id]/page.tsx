@@ -9,6 +9,7 @@ import type { WorkspaceCommitmentRow } from "@/components/admin/ProjectWorkspace
 import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
 import { getCachedProjectsForFilter } from "@/lib/admin/cached/reference";
 import { getCachedStudios } from "@/lib/admin/cached/projects";
+import { assertProjectAccess, getAdminPermissionContext } from "@/lib/admin/permissions";
 import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { toIsoTimestamp } from "@/lib/format-admin";
 import { describeAdminActivityEntry } from "@/lib/ops/activity-display";
@@ -27,6 +28,10 @@ const PROJECT_HELP =
   "Use tabs to switch between overview, commitments, payments, notes, and settings. Activity on the Notes tab records edits, commitments, and payments automatically.";
 
 async function ProjectDetailContent({ id }: { id: string }) {
+  const context = await getAdminPermissionContext();
+  if (!context.accessibleProjectIds?.includes(id) && context.accessibleProjectIds != null) {
+    notFound();
+  }
   const [{ projectData, commitmentRows, accounts, activity, fundingSources, settings }, projectOptions, studios] =
     await Promise.all([
       getCachedProjectDetailBundle(id),
@@ -115,12 +120,14 @@ async function ProjectDetailContent({ id }: { id: string }) {
       fundingSources={fundingSources.map((f) => ({ id: f.id, name: f.name }))}
       projectOptions={projectOptions.map((p) => ({ id: p.id, name: p.name }))}
       studios={studios.map((s) => ({ id: s.id, name: s.name, slug: s.slug }))}
+      canManageSettings={context.accessibleProjectIds == null}
     />
   );
 }
 
 export default async function AdminProjectDetailPage({ params }: PageProps) {
   const { id } = await params;
+  await assertProjectAccess(id);
 
   return (
     <div className="space-y-8">

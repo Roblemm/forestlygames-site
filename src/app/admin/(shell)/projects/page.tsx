@@ -12,6 +12,7 @@ import { GameProjectStatusPill, ProjectPill, projectRowToneClass, projectStatusS
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import { getCachedProjectsWithStudios, getCachedStudios } from "@/lib/admin/cached/projects";
 import { isOverheadProjectName } from "@/lib/admin/action-utils";
+import { getAdminPermissionContext } from "@/lib/admin/permissions";
 import { toNumber } from "@/lib/budget/numbers";
 import { formatAdminDate } from "@/lib/format-admin";
 import { formatUsd } from "@/lib/format-money";
@@ -39,10 +40,12 @@ function ProjectsList({
   projects,
   emptyMessage,
   sortMode,
+  canManageProjects,
 }: {
   projects: Awaited<ReturnType<typeof getCachedProjectsWithStudios>>;
   emptyMessage: string;
   sortMode: ProjectSortMode;
+  canManageProjects: boolean;
 }) {
   if (projects.length === 0) {
     return <p className="rounded-xl border border-zinc-800 bg-zinc-950/40 px-4 py-8 text-center text-sm text-zinc-500">{emptyMessage}</p>;
@@ -68,8 +71,9 @@ function ProjectsList({
             liveOpenObligationsUsd: p.liveOpenObligationsUsd,
             archivedAt: p.archivedAt,
           }}
+          canEditSettings={canManageProjects}
           archiveAction={
-            p.archivedAt == null ? (
+            canManageProjects && p.archivedAt == null ? (
               <form action={archiveProjectAction.bind(null, p.id)} className="flex self-stretch">
                 <button
                   type="submit"
@@ -257,8 +261,16 @@ async function ProjectsPageContent({
     getCachedProjectsWithStudios(includeArchived),
     getCachedStudios(),
   ]);
+  const context = await getAdminPermissionContext();
+  const canManageProjects = context.accessibleProjectIds == null;
+  const scopedProjects =
+    context.accessibleProjectIds == null
+      ? projects
+      : projects.filter((project) => context.accessibleProjectIds?.includes(project.id));
 
-  const filtered = studioFilter ? projects.filter((p) => p.studioSlug.toLowerCase() === studioFilter) : projects;
+  const filtered = studioFilter
+    ? scopedProjects.filter((p) => p.studioSlug.toLowerCase() === studioFilter)
+    : scopedProjects;
   const games = filtered.filter((p) => !p.isOverhead && !isOverheadProjectName(p.name));
   const overhead = filtered.filter((p) => p.isOverhead || isOverheadProjectName(p.name));
 
@@ -295,6 +307,7 @@ async function ProjectsPageContent({
         </p>
       ) : null}
 
+      {canManageProjects ? (
       <details id="new-game" className="group mb-6 rounded-xl border border-zinc-800 bg-zinc-950/30">
         <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-zinc-300 marker:hidden [&::-webkit-details-marker]:hidden">
           <span className="text-zinc-500 group-open:hidden">+ </span>
@@ -336,10 +349,11 @@ async function ProjectsPageContent({
           </form>
         </div>
       </details>
+      ) : null}
 
       <ProjectSortControls sortMode={sortMode} studioFilter={studioFilter} includeArchived={includeArchived} />
 
-      <ProjectsList projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
+      <ProjectsList projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} canManageProjects={canManageProjects} />
 
       <OpsShowDetails summary="Show as table" className="mt-6">
         <ProjectsTable projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
@@ -349,7 +363,7 @@ async function ProjectsPageContent({
         <section className="mt-10">
           <h3 className="mb-2 text-base font-semibold text-white">{SECTION_TITLES.internalCosts}</h3>
           <p className="mb-3 text-sm text-zinc-500">Studio costs not tied to a specific game.</p>
-          <ProjectsList projects={overhead} emptyMessage="No internal cost buckets." sortMode={sortMode} />
+          <ProjectsList projects={overhead} emptyMessage="No internal cost buckets." sortMode={sortMode} canManageProjects={canManageProjects} />
         </section>
       ) : null}
 

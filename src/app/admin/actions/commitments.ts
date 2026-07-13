@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { activityActor, parseMoney, requireAuth, revalidateProjectPaths } from "@/lib/admin/action-utils";
+import { assertProjectAccess } from "@/lib/admin/permissions";
 import { getDb } from "@/db";
 import { commitments, payments, projects } from "@/db/schema";
 import { parseCommitmentStatus } from "@/lib/budget/commitment-status";
@@ -26,6 +27,7 @@ function checkboxValue(formData: FormData, name: string, defaultValue: boolean):
 
 export async function createCommitmentAction(projectId: string, formData: FormData) {
   const session = await requireAuth();
+  await assertProjectAccess(projectId);
   const personLabel = String(formData.get("personLabel") ?? "").trim();
   if (!personLabel) throw new Error("Person / slot required");
   const amount = parseMoney(String(formData.get("amount") ?? "0"));
@@ -85,8 +87,10 @@ export async function createCommitmentAction(projectId: string, formData: FormDa
 
 export async function updateCommitmentAction(commitmentId: string, projectId: string, formData: FormData) {
   const session = await requireAuth();
+  await assertProjectAccess(projectId);
   const targetProjectId = String(formData.get("projectId") ?? projectId).trim();
   if (!targetProjectId) throw new Error("Project required");
+  await assertProjectAccess(targetProjectId);
   const personLabel = String(formData.get("personLabel") ?? "").trim();
   if (!personLabel) throw new Error("Person / slot required");
   const amount = parseMoney(String(formData.get("amount") ?? "0"));
@@ -182,6 +186,7 @@ export async function deleteCommitmentAction(commitmentId: string) {
   const db = getDb();
   const [beforeRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!beforeRow) throw new Error("Commitment not found");
+  await assertProjectAccess(beforeRow.projectId);
 
   const [{ paymentCount }] = await db
     .select({ paymentCount: sql<number>`count(*)::int` })
@@ -220,6 +225,7 @@ export async function updateCommitmentStatusAction(
   formData: FormData,
 ) {
   const session = await requireAuth();
+  await assertProjectAccess(projectId);
   const status = parseCommitmentStatus(String(formData.get("status") ?? "APPROVED"));
   if (status === "PAID") {
     throw new Error("Use Pay to record a payment. The line becomes PAID when payments cover the amount.");

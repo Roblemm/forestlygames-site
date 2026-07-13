@@ -1,24 +1,24 @@
 import { revalidatePath } from "next/cache";
 
 import { revalidateAllAdminProjectData } from "@/lib/admin/cache";
-import { auth } from "@/auth";
+import { getAdminPermissionContext } from "@/lib/admin/permissions";
 
 export async function requireAuth() {
-  const session = await auth();
-  if (!session?.user) {
+  const session = await getAdminPermissionContext();
+  if (!session?.userId) {
     throw new Error("Unauthorized");
   }
   return session;
 }
 
 export function actorLabel(session: Awaited<ReturnType<typeof requireAuth>>): string {
-  return session.user?.name ?? session.user?.email ?? session.user?.id ?? "Admin";
+  return session.displayName ?? session.userId ?? "Admin";
 }
 
 export function activityActor(session: Awaited<ReturnType<typeof requireAuth>>) {
   return {
     actorLabel: actorLabel(session),
-    actorUserId: session.user?.id ?? null,
+    actorUserId: session.userId ?? null,
   };
 }
 

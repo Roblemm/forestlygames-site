@@ -1,7 +1,9 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 
 import { HomeCommandCenter } from "@/components/admin/HomeCommandCenter";
 import { AdminSectionSkeleton } from "@/components/admin/AdminSectionSkeleton";
+import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
 import {
   OverviewAgreementsSection,
   OverviewBudgetPressureSection,
@@ -14,7 +16,12 @@ export const metadata = {
   title: "Home",
 };
 
-export default function AdminDashboardPage() {
+export default async function AdminDashboardPage() {
+  const context = await getAdminPermissionContext();
+  if (!canAccessOwnerArea(context)) {
+    redirect("/admin/projects");
+  }
+
   return (
     <div className="space-y-12 pb-16">
       <Suspense fallback={<AdminSectionSkeleton rows={4} />}>
