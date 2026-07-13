@@ -1,5 +1,7 @@
 import { auth, isDiscordOAuthConfigured } from "@/auth";
 import { SignInDiscordButton } from "@/components/admin/SignInDiscordButton";
+import { SignOutButton } from "@/components/admin/SignOutButton";
+import { getAdminPermissionContextOrNull } from "@/lib/admin/permissions";
 import { redirect } from "next/navigation";
 
 export const metadata = {
@@ -8,7 +10,8 @@ export const metadata = {
 
 export default async function AdminSignInPage() {
   const session = await auth();
-  if (session?.user) {
+  const adminContext = await getAdminPermissionContextOrNull();
+  if (adminContext) {
     redirect("/admin");
   }
 
@@ -20,6 +23,18 @@ export default async function AdminSignInPage() {
       <p className="mt-2 text-sm text-zinc-400">
         Discord account must either be owner-allowlisted in <code className="text-zinc-300">DISCORD_ADMIN_USER_IDS</code> or added on the permissions page.
       </p>
+
+      {session?.user && !adminContext ? (
+        <div className="mt-6 rounded-lg border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-100/95">
+          <p className="font-medium text-amber-200">This Discord account does not have admin access</p>
+          <p className="mt-2 text-amber-100/85">
+            Sign out and continue with a different Discord account, or add this user on the permissions page from an owner account.
+          </p>
+          <div className="mt-4">
+            <SignOutButton />
+          </div>
+        </div>
+      ) : null}
 
       {!discordReady ? (
         <div
@@ -48,7 +63,7 @@ export default async function AdminSignInPage() {
         </div>
       ) : null}
 
-      <SignInDiscordButton disabled={!discordReady} />
+      <SignInDiscordButton disabled={!discordReady || (!!session?.user && !adminContext)} />
     </div>
   );
 }

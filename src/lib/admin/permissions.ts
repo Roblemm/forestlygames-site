@@ -144,6 +144,14 @@ export async function getAdminPermissionContext(): Promise<AdminPermissionContex
   };
 }
 
+export async function getAdminPermissionContextOrNull(): Promise<AdminPermissionContext | null> {
+  try {
+    return await getAdminPermissionContext();
+  } catch {
+    return null;
+  }
+}
+
 export async function requireAdminPermissionContext() {
   try {
     return await getAdminPermissionContext();

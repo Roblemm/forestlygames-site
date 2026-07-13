@@ -6,6 +6,7 @@ import { isDiscordAdminUser } from "@/auth";
 import { getDb } from "@/db";
 import {
   commitments,
+  developerProjectMemberships,
   discordBotSettings,
   discordChannels,
   discordRoles,
@@ -13,6 +14,7 @@ import {
   discordUsers,
   openRoles,
   payments,
+  paymentInitiations,
   projectActivityLog,
   projectDiscordLinks,
   projects,
@@ -132,6 +134,8 @@ const MODAL_HIRE_PREFIX = "m:hire:";
 const MODAL_PROJECT_ADD_PREFIX = "m:project:add:";
 const MODAL_PROJECT_EDIT_PREFIX = "m:project:edit:";
 const MODAL_COMMITMENTS_SEARCH_PREFIX = "m:commitments:search:";
+const MODAL_INITIATE_DETAILS_PREFIX = "m:initiate:details:";
+const COFFEE_DISCORD_USER_ID = "584679506938429443";
 const PENDING_BOARD_CHANNEL_ID = "1525637524138233977";
 
 const PAY_METHOD_MANUAL = "__manual__";
