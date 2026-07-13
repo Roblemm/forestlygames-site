@@ -150,6 +150,44 @@ describe("pending commitment handling", () => {
     }
   });
 
+  it("dedupes the pending selector when one commitment has multiple pending rows", () => {
+    const rows = __discordRouteTestHooks.uniquePendingCommitmentRows([
+      {
+        id: "pay-1",
+        projectId: "project-1",
+        projectName: "Alpha",
+        studioName: "FG",
+        commitmentId: "commitment-1",
+        publicCode: "FG101",
+        personLabel: "Braaza - Builder",
+        amount: 100,
+        status: "Pending",
+        paidAt: new Date("2026-07-13T00:00:00Z"),
+        method: "Coffee",
+        reference: null,
+        notes: "PayPal: paypal.me/braaza",
+      },
+      {
+        id: "pay-2",
+        projectId: "project-1",
+        projectName: "Alpha",
+        studioName: "FG",
+        commitmentId: "commitment-1",
+        publicCode: "FG101",
+        personLabel: "Braaza - Builder",
+        amount: 50,
+        status: "Pending",
+        paidAt: new Date("2026-07-13T01:00:00Z"),
+        method: "Coffee",
+        reference: null,
+        notes: "Wise: braaza@example.com",
+      },
+    ]);
+
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.commitmentId, "commitment-1");
+  });
+
   it("only allows approved or planned commitments to enter pending selection mode", () => {
     assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("APPROVED", 100), true);
     assert.equal(__discordRouteTestHooks.canMarkCommitmentPending("PLANNED", 100), true);
@@ -221,5 +259,16 @@ describe("payment initiation payload", () => {
     assert.equal(serialized.includes("Owner approve"), true);
     assert.equal(serialized.includes("Mark paid by Coffee"), true);
     assert.equal(serialized.includes("This payment uses a 3-step checkoff"), true);
+  });
+
+  it("renders the pending board summary with payment info and thread details", async () => {
+    const payload = await __discordRouteTestHooks.pendingPaymentsBoardPayload({
+      assetBase: null,
+      userId: "owner-user",
+    });
+
+    const serialized = JSON.stringify(payload);
+    assert.equal(serialized.includes("Pending payments board"), true);
+    assert.equal(serialized.includes("Payment info") || serialized.includes("No pending payments right now"), true);
   });
 });

@@ -95,7 +95,7 @@ import {
   type RawInteraction,
 } from "@/server/discord/onboarding";
 import { formatUsd } from "@/lib/format-money";
-import { and, desc, eq, gte, ilike, isNull, notInArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNull, notInArray, or } from "drizzle-orm";
 
 export const runtime = "nodejs";
 
@@ -178,6 +178,8 @@ type ViewCtx = {
   userId: string | null;
   channelId?: string | null;
 };
+
+type PendingPaymentRow = Awaited<ReturnType<typeof getPendingPaymentsForDiscord>>[number];
 
 type DiscordButton = {
   type: 2;
@@ -1477,9 +1479,12 @@ export const __discordRouteTestHooks = {
   parseHireTypeSelection,
   buildHireModalCustomId,
   parseHireModalCustomId,
+  buildPaymentInitiationMessage,
   setCommitmentStatus,
   clearPendingPaymentsForCommitment,
   pendingPaymentsView,
+  pendingPaymentsBoardPayload,
+  uniquePendingCommitmentRows,
   canMarkCommitmentPending,
   sanitizePayload,
 };
@@ -2989,7 +2994,7 @@ async function projectEditModal(commitmentId: string, source?: "review"): Promis
 async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
   const rows = await getPendingPaymentsForDiscord();
   const summary = summarizePendingPayments(rows);
-  const pendingRows = rows.filter((row) => row.status === "Pending");
+  const pendingRows = uniquePendingCommitmentRows(rows.filter((row) => row.status === "Pending"));
 
   if (summary.count === 0) {
     return {
@@ -3292,6 +3297,123 @@ async function loadHireForCommitment(commitmentId: string): Promise<{ discordUse
       membership.globalName?.trim() ||
       membership.username?.trim() ||
       membership.discordUserId,
+  };
+}
+
+function uniquePendingCommitmentRows(rows: PendingPaymentRow[]): PendingPaymentRow[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    if (seen.has(row.commitmentId)) return false;
+    seen.add(row.commitmentId);
+    return true;
+  });
+}
+
+type PendingProjectLink = {
+  projectId: string;
+  channelId: string | null;
+  agreementThreadId: string | null;
+};
+
+async function getPendingProjectLinkMap(projectIds: string[]): Promise<Map<string, PendingProjectLink>> {
+  const uniqueProjectIds = [...new Set(projectIds.filter(Boolean))];
+  if (uniqueProjectIds.length === 0) return new Map();
+
+  const db = getDb();
+  const links = await db
+    .select({
+      projectId: projectDiscordLinks.projectId,
+      channelId: projectDiscordLinks.channelId,
+      agreementThreadId: projectDiscordLinks.agreementThreadId,
+      updatedAt: projectDiscordLinks.updatedAt,
+    })
+    .from(projectDiscordLinks)
+    .where(inArray(projectDiscordLinks.projectId, uniqueProjectIds))
+    .orderBy(desc(projectDiscordLinks.updatedAt));
+
+  const map = new Map<string, PendingProjectLink>();
+  for (const link of links) {
+    const existing = map.get(link.projectId);
+    const score = (link.agreementThreadId ? 2 : 0) + (link.channelId ? 1 : 0);
+    const existingScore = existing ? (existing.agreementThreadId ? 2 : 0) + (existing.channelId ? 1 : 0) : -1;
+    if (!existing || score > existingScore) {
+      map.set(link.projectId, {
+        projectId: link.projectId,
+        channelId: link.channelId,
+        agreementThreadId: link.agreementThreadId,
+      });
+    }
+  }
+  return map;
+}
+
+function pendingLinkLabel(link: PendingProjectLink | undefined): string {
+  if (link?.agreementThreadId) return `<#${link.agreementThreadId}>`;
+  if (link?.channelId) return `<#${link.channelId}>`;
+  return "_No linked Discord thread_";
+}
+
+async function pendingPaymentsBoardPayload(ctx: ViewCtx): Promise<DiscordPayload> {
+  const rows = await getPendingPaymentsForDiscord();
+  const pendingRows = rows.filter((row) => row.status === "Pending");
+  const summary = summarizePendingPayments(rows);
+  const projectLinks = await getPendingProjectLinkMap(pendingRows.map((row) => row.projectId));
+
+  if (summary.count === 0) {
+    return {
+      embeds: [
+        makeEmbed(ctx, {
+          title: "Pending payments board",
+          description: `No pending payments right now · ${relTs(new Date())}`,
+          color: COLOR_CANOPY,
+          fields: [
+            { name: "Pending", value: "0", inline: true },
+            { name: "Total", value: formatUsd(0), inline: true },
+          ],
+          ...thumbnail(ctx, ASSET_FOREST_MARK),
+        }),
+      ],
+    };
+  }
+
+  const visibleRows = pendingRows.slice(0, 10);
+  const itemFields = visibleRows.map((payment, index) => {
+    const header = `${index + 1}. ${clip(commitmentDisplayName(payment.personLabel, 48), 48)} · ${fmtCompactUsd(payment.amount)}`;
+    const details = [
+      `Project: ${clip(payment.projectName, 70)}`,
+      `Thread: ${pendingLinkLabel(projectLinks.get(payment.projectId))}`,
+      `Method: ${clip(payment.method ?? "Unknown", 60)}`,
+      `Payment info: ${clip(payment.notes?.trim() || payment.reference?.trim() || "_No payment info saved_", 220)}`,
+    ];
+    if (payment.reference?.trim()) {
+      details.push(`Reference: ${clip(payment.reference.trim(), 120)}`);
+    }
+    if (payment.publicCode) {
+      details.push(`Commitment: ${payment.publicCode}`);
+    }
+    return {
+      name: header,
+      value: details.join("\n"),
+      inline: false,
+    };
+  });
+
+  const remaining = summary.rows.length - visibleRows.length;
+  return {
+    embeds: [
+      makeEmbed(ctx, {
+        title: "Pending payments board",
+        description: `Coffee queue for payouts waiting to be sent · ${relTs(new Date())}`,
+        color: COLOR_GOLD,
+        fields: [
+          { name: "Pending", value: heroNumber(String(summary.count), "payment requests", ANSI.BOLD_YELLOW), inline: true },
+          { name: "Total", value: heroNumber(fmtCompactUsd(summary.total), "awaiting payment", ANSI.BOLD_YELLOW), inline: true },
+          ...(remaining > 0 ? [{ name: "More", value: `${remaining} additional payment${remaining === 1 ? "" : "s"} not shown here`, inline: true }] : []),
+          ...itemFields,
+        ],
+        ...thumbnail(ctx, ASSET_FOREST_MARK),
+      }),
+    ],
   };
 }
 
@@ -5235,7 +5357,7 @@ async function syncPendingPaymentsBoard(): Promise<void> {
   const guildId = process.env.DISCORD_GUILD_ID?.trim();
   if (!guildId) return;
 
-  const payload = sanitizePayload(await pendingPaymentsView({ assetBase: null, userId: null }));
+  const payload = sanitizePayload(await pendingPaymentsBoardPayload({ assetBase: null, userId: null }));
   const body = {
     content: payload.content,
     embeds: payload.embeds,
