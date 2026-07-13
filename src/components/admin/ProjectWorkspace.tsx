@@ -316,7 +316,15 @@ function ProjectTabsNav({ projectId, activeTab }: { projectId: string; activeTab
   );
 }
 
-function AddCommitmentModal({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+function AddCommitmentModal({
+  projectId,
+  onClose,
+  canManageBudgetLocks,
+}: {
+  projectId: string;
+  onClose: () => void;
+  canManageBudgetLocks: boolean;
+}) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const { budgetLineOnly, syncFromForm, setBudgetLineOnlyManual } = useCommitmentBudgetLineAuto({
@@ -440,6 +448,13 @@ function AddCommitmentModal({ projectId, onClose }: { projectId: string; onClose
             <input type="checkbox" name="agreementNeedsReview" defaultChecked className="rounded border-zinc-600" />
             {FORM_LABELS.needsAgreement}
           </label>
+          {canManageBudgetLocks ? (
+            <label className="flex items-center gap-2 text-sm text-zinc-300 sm:col-span-2">
+              <input type="hidden" name="isLocked" value="off" />
+              <input type="checkbox" name="isLocked" className="rounded border-zinc-600" />
+              Lock this commitment so only owners can edit it
+            </label>
+          ) : null}
           <div className="sm:col-span-2 flex flex-wrap gap-2">
             <button type="submit" disabled={pending} className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-500 disabled:opacity-50">{pending ? "Adding…" : FORM_LABELS.addCommitment}</button>
           </div>
@@ -1038,7 +1053,13 @@ export function ProjectWorkspace({
         </div>
       </section>
 
-      {addCommitment ? <AddCommitmentModal projectId={projectId} onClose={() => setAddCommitment(false)} /> : null}
+      {addCommitment ? (
+        <AddCommitmentModal
+          projectId={projectId}
+          onClose={() => setAddCommitment(false)}
+          canManageBudgetLocks={canManageBudgetLocks}
+        />
+      ) : null}
       {editingCommitment ? (
         <CommitmentEditModal
           key={editingCommitment.commitment.id}

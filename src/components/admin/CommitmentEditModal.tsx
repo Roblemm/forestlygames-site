@@ -304,18 +304,16 @@ export function CommitmentEditModal({
             <input type="checkbox" name="agreementNeedsReview" defaultChecked={row.agreementNeedsReview} className="rounded border-zinc-600" />
             {FORM_LABELS.needsAgreement}
           </label>
-          {budgetLineOnly ? (
-            canManageBudgetLocks ? (
-              <label className="flex items-center gap-2 text-sm text-zinc-300">
-                <input type="hidden" name="isLocked" value="off" />
-                <input type="checkbox" name="isLocked" defaultChecked={row.isLocked} className="rounded border-zinc-600" />
-                Lock this budget item so only owners can edit it
-              </label>
-            ) : row.isLocked ? (
-              <div className="rounded-lg border border-amber-700/50 bg-amber-950/35 px-3 py-2 text-sm text-amber-100">
-                This budget item is locked. Only owners can edit it.
-              </div>
-            ) : null
+          {canManageBudgetLocks ? (
+            <label className="flex items-center gap-2 text-sm text-zinc-300">
+              <input type="hidden" name="isLocked" value="off" />
+              <input type="checkbox" name="isLocked" defaultChecked={row.isLocked} className="rounded border-zinc-600" />
+              Lock this commitment so only owners can edit it
+            </label>
+          ) : row.isLocked ? (
+            <div className="rounded-lg border border-amber-700/50 bg-amber-950/35 px-3 py-2 text-sm text-amber-100">
+              This commitment is locked. Only owners can edit it.
+            </div>
           ) : null}
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
             {FORM_LABELS.notesOptional}
