@@ -52,6 +52,7 @@ function envId(name: string, fallback: string): string {
 export const ONBOARDING_CONFIG = {
   ownerRoleId: envId("ONBOARDING_OWNER_ROLE_ID", "1491942285393399868"),
   ownerMentionRoleId: envId("ONBOARDING_OWNER_MENTION_ROLE_ID", "850543724022595654"),
+  programManagerMentionRoleId: envId("ONBOARDING_PROGRAM_MANAGER_ROLE_ID", "1525090949942743243"),
   managerRoleId: envId("ONBOARDING_MANAGER_ROLE_ID", "1525129998879424623"),
   activeDeveloperRoleId: envId("ONBOARDING_ACTIVE_DEV_ROLE_ID", "850544252483534899"),
   gmgAccessRoleId: envId("ONBOARDING_PartnerStudio_ACCESS_ROLE_ID", "1477750579563462718"),
@@ -188,7 +189,8 @@ async function createAgreementThread(parentChannelId: string, name: string): Pro
     method: "POST",
     body: JSON.stringify({
       name: trimmed.slice(0, 100),
-      type: 11,
+      type: 12,
+      invitable: false,
       auto_archive_duration: 10080,
     }),
   });
@@ -474,6 +476,20 @@ async function getOpenRoleLabel(openRoleId: string): Promise<string | null> {
   return openRole?.role ?? null;
 }
 
+async function findLatestAgreementThreadIdForOnboarding(onboarding: {
+  discordUserId: string;
+  projectId: string;
+}): Promise<string | null> {
+  const db = getDb();
+  const [agreement] = await db
+    .select({ threadId: agreementThreads.threadId })
+    .from(agreementThreads)
+    .where(and(eq(agreementThreads.discordUserId, onboarding.discordUserId), eq(agreementThreads.projectId, onboarding.projectId)))
+    .orderBy(desc(agreementThreads.createdAt))
+    .limit(1);
+  return agreement?.threadId ?? null;
+}
+
 async function createOnboardingRecord(input: {
   personId: string;
   personLabel: string;
@@ -497,6 +513,32 @@ async function createOnboardingRecord(input: {
   ]);
 
   const db = getDb();
+  const [existing] = await db
+    .select({
+      id: projectOnboardings.id,
+      agreementThreadId: projectOnboardings.agreementThreadId,
+      panelChannelId: projectOnboardings.panelChannelId,
+      panelMessageId: projectOnboardings.panelMessageId,
+    })
+    .from(projectOnboardings)
+    .where(and(eq(projectOnboardings.discordUserId, input.personId), eq(projectOnboardings.status, "in_progress")))
+    .orderBy(desc(projectOnboardings.createdAt))
+    .limit(1);
+
+  if (existing) {
+    const existingThreadId = existing.agreementThreadId ?? (await findLatestAgreementThreadIdForOnboarding({
+      discordUserId: input.personId,
+      projectId: input.projectId,
+    }));
+    return ephemeral({
+      title: "Onboarding already created",
+      description: existingThreadId
+        ? `I already created the private agreement thread <#${existingThreadId}> for this hire. Use the existing panel instead of pressing the button again.`
+        : "I already created onboarding for this hire. Use the existing panel instead of pressing the button again.",
+      color: COLOR.gold,
+    });
+  }
+
   const [record] = await db
     .insert(projectOnboardings)
     .values({
@@ -514,6 +556,30 @@ async function createOnboardingRecord(input: {
   );
 
   if (agreementThreadId) {
+    await db
+      .insert(agreementThreads)
+      .values({
+        threadId: agreementThreadId,
+        guildId: guildId(),
+        parentChannelId: null,
+        discordUserId: input.personId,
+        projectId: input.projectId,
+        status: "collecting",
+        managerId: input.managerId,
+      })
+      .onConflictDoUpdate({
+        target: agreementThreads.threadId,
+        set: {
+          guildId: guildId(),
+          parentChannelId: null,
+          discordUserId: input.personId,
+          projectId: input.projectId,
+          status: "collecting",
+          managerId: input.managerId,
+          updatedAt: new Date(),
+        },
+      });
+
     const welcome = onboardingThreadWelcomePayload({
       personId: input.personId,
       personLabel: input.personLabel,
@@ -527,10 +593,14 @@ async function createOnboardingRecord(input: {
     await postChannelMessage(agreementThreadId, welcome.welcome);
     await postChannelMessage(agreementThreadId, welcome.mentions);
 
-    await db
-      .update(projectOnboardings)
-      .set({ agreementThreadId, updatedAt: new Date() })
-      .where(eq(projectOnboardings.id, record.id));
+    try {
+      await db
+        .update(projectOnboardings)
+        .set({ agreementThreadId, updatedAt: new Date() })
+        .where(eq(projectOnboardings.id, record.id));
+    } catch (error) {
+      console.warn("[onboarding] could not persist agreementThreadId on onboarding row", error);
+    }
   }
 
   const panel = onboardingPanelPayload({
@@ -723,7 +793,7 @@ export function onboardingThreadWelcomePayload(input: {
   managerRoleId?: string;
   ownerRoleId?: string;
 }): { welcome: Payload; mentions: Payload } {
-  const managerRoleId = input.managerRoleId ?? ONBOARDING_CONFIG.managerRoleId;
+  const managerRoleId = input.managerRoleId ?? ONBOARDING_CONFIG.programManagerMentionRoleId;
   const ownerRoleId = input.ownerRoleId ?? ONBOARDING_CONFIG.ownerMentionRoleId;
   return {
     welcome: {
@@ -1067,8 +1137,10 @@ type SignoffContext = {
 async function loadSignoffContext(onboardingId: string): Promise<SignoffContext | null> {
   const db = getDb();
   const [onboarding] = await db.select().from(projectOnboardings).where(eq(projectOnboardings.id, onboardingId)).limit(1);
-  if (!onboarding || !onboarding.agreementThreadId) return null;
-  const [agreement] = await db.select().from(agreementThreads).where(eq(agreementThreads.threadId, onboarding.agreementThreadId)).limit(1);
+  if (!onboarding) return null;
+  const threadId = onboarding.agreementThreadId ?? (await findLatestAgreementThreadIdForOnboarding(onboarding));
+  if (!threadId) return null;
+  const [agreement] = await db.select().from(agreementThreads).where(eq(agreementThreads.threadId, threadId)).limit(1);
   if (!agreement) return null;
   return { onboarding, agreement };
 }
@@ -1240,9 +1312,10 @@ async function refreshPanelPayload(onboardingId: string): Promise<Payload> {
   }
   const project = await getProjectById(onboarding.projectId);
   const [hire] = await db.select().from(discordUsers).where(eq(discordUsers.id, onboarding.discordUserId)).limit(1);
+  const threadId = onboarding.agreementThreadId ?? (await findLatestAgreementThreadIdForOnboarding(onboarding));
   let agreementDone = false;
-  if (onboarding.agreementThreadId) {
-    const [agreement] = await db.select().from(agreementThreads).where(eq(agreementThreads.threadId, onboarding.agreementThreadId)).limit(1);
+  if (threadId) {
+    const [agreement] = await db.select().from(agreementThreads).where(eq(agreementThreads.threadId, threadId)).limit(1);
     agreementDone = !!(agreement?.hireAgreedAt && agreement?.managerAgreedAt && agreement?.ownerAgreedAt);
   }
   return onboardingLogPanelMessage({
@@ -1255,7 +1328,7 @@ async function refreshPanelPayload(onboardingId: string): Promise<Payload> {
       role: onboarding.role,
       agreementDone,
       channelAccessDone: !!onboarding.channelAccessGrantedAt,
-      agreementThreadId: onboarding.agreementThreadId,
+      agreementThreadId: threadId,
     }),
   });
 }
