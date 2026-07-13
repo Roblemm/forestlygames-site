@@ -1483,9 +1483,10 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
     if (!selectedId) {
       return ephemeral({ title: "No user selected", description: "Pick a person to add to the thread.", color: COLOR.gold });
     }
+    const callerCanAddAnyone = !!i && isManagerOrOwner(i);
     const guildMember = await getGuildMember(selectedId);
     const selectedRoles = guildMember?.roles ?? [];
-    if (!selectedRoles.some(isManagerRoleId)) {
+    if (!callerCanAddAnyone && !selectedRoles.some(isManagerRoleId)) {
       return ephemeral({
         title: "Not a manager",
         description: "You can only add project managers, program managers, or owners to this thread.",
