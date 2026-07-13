@@ -17,7 +17,6 @@ import {
 } from "@/lib/ops/activity-display";
 import { recordProjectActivity } from "@/lib/ops/project-activity";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
 
 function checkboxValue(formData: FormData, name: string, defaultValue: boolean): boolean {
   const values = formData.getAll(name).map((value) => String(value));
@@ -28,12 +27,10 @@ function checkboxValue(formData: FormData, name: string, defaultValue: boolean):
 
 function assertCommitmentUnlockedForEditor(
   session: Awaited<ReturnType<typeof requireAuth>>,
-  row: { isLocked: boolean; personLabel: string },
+  row: { isLocked: boolean },
 ) {
-  const parsed = parseCommitmentPersonSlot(row.personLabel);
-  const isBudgetLine = parsed.kind === "budget_line";
-  if (isBudgetLine && row.isLocked && session.role !== "owner") {
-    throw new Error("This budget item is locked. Only owners can edit it.");
+  if (row.isLocked && session.role !== "owner") {
+    throw new Error("This commitment is locked. Only owners can edit it.");
   }
 }
 
@@ -49,6 +46,7 @@ export async function createCommitmentAction(projectId: string, formData: FormDa
   const notes = String(formData.get("notes") ?? "").trim() || null;
   const publicCodeManual = String(formData.get("publicCode") ?? "").trim();
   const currency = String(formData.get("currency") ?? "USD").trim() || "USD";
+  const isLocked = session.role === "owner" ? checkboxValue(formData, "isLocked", false) : false;
 
   const db = getDb();
   const code =
@@ -67,6 +65,7 @@ export async function createCommitmentAction(projectId: string, formData: FormDa
     status,
     publicCode: code,
     agreementNeedsReview: needsReview,
+    isLocked,
     notes,
   });
 
