@@ -236,7 +236,6 @@ export async function getProjectManagerAssignments() {
       globalName: discordUsers.globalName,
       username: discordUsers.username,
       projectId: adminUserProjectAccess.projectId,
-      isProjectLead: adminUserProjectAccess.isProjectLead,
     })
     .from(adminUsers)
     .leftJoin(discordUsers, eq(adminUsers.discordUserId, discordUsers.id))
@@ -273,18 +272,40 @@ export async function upsertAdminUser(input: {
 export async function replaceProjectManagerAssignments(
   discordUserId: string,
   nextProjectIds: string[],
-  leadProjectId: string | null,
+  managerLabel: string,
 ) {
   const db = getDb();
+  const existingAssignments = await db
+    .select({ projectId: adminUserProjectAccess.projectId })
+    .from(adminUserProjectAccess)
+    .where(eq(adminUserProjectAccess.discordUserId, discordUserId));
+
   await db.delete(adminUserProjectAccess).where(eq(adminUserProjectAccess.discordUserId, discordUserId));
-  if (nextProjectIds.length === 0) return;
-  await db.insert(adminUserProjectAccess).values(
-    nextProjectIds.map((projectId) => ({
-      discordUserId,
-      projectId,
-      isProjectLead: leadProjectId === projectId,
-    })),
-  );
+  const removedProjectIds = existingAssignments
+    .map((row) => row.projectId)
+    .filter((projectId) => !nextProjectIds.includes(projectId));
+
+  if (removedProjectIds.length > 0) {
+    await db
+      .update(projects)
+      .set({ projectLead: null, updatedAt: new Date() })
+      .where(and(inArray(projects.id, removedProjectIds), eq(projects.projectLead, managerLabel)));
+  }
+
+  if (nextProjectIds.length > 0) {
+    await db.insert(adminUserProjectAccess).values(
+      nextProjectIds.map((projectId) => ({
+        discordUserId,
+        projectId,
+        isProjectLead: true,
+      })),
+    );
+
+    await db
+      .update(projects)
+      .set({ projectLead: managerLabel, updatedAt: new Date() })
+      .where(inArray(projects.id, nextProjectIds));
+  }
 }
 
 export async function getProjectManagerProjectIds(discordUserId: string) {
@@ -326,4 +347,22 @@ export async function getKnownDiscordUsersForAdmin() {
     })
     .from(discordUsers)
     .where(and(eq(discordUsers.isBot, false), eq(discordUsers.isActive, true)));
+}
+
+export async function getDisplayLabelForDiscordUser(discordUserId: string) {
+  const db = getDb();
+  const [row] = await db
+    .select({
+      adminDisplayName: adminUsers.displayName,
+      discordDisplayName: discordUsers.displayName,
+      globalName: discordUsers.globalName,
+      username: discordUsers.username,
+    })
+    .from(discordUsers)
+    .leftJoin(adminUsers, eq(adminUsers.discordUserId, discordUsers.id))
+    .where(eq(discordUsers.id, discordUserId))
+    .limit(1);
+
+  if (!row) return discordUserId;
+  return displayNameFromRow(row);
 }

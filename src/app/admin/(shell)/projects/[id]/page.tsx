@@ -9,7 +9,7 @@ import type { WorkspaceCommitmentRow } from "@/components/admin/ProjectWorkspace
 import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
 import { getCachedProjectsForFilter } from "@/lib/admin/cached/reference";
 import { getCachedStudios } from "@/lib/admin/cached/projects";
-import { assertProjectAccess, requireAdminPermissionContext } from "@/lib/admin/permissions";
+import { assertProjectAccess, canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
 import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { toIsoTimestamp } from "@/lib/format-admin";
 import { describeAdminActivityEntry } from "@/lib/ops/activity-display";
@@ -79,6 +79,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
       dueDate: c.dueDate,
       status: c.status,
       agreementNeedsReview: c.agreementNeedsReview,
+      isLocked: c.isLocked,
       notes: c.notes,
     },
     paid,
@@ -121,6 +122,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
       projectOptions={projectOptions.map((p) => ({ id: p.id, name: p.name }))}
       studios={studios.map((s) => ({ id: s.id, name: s.name, slug: s.slug }))}
       canManageSettings={context.accessibleProjectIds == null}
+      canManageBudgetLocks={canAccessOwnerArea(context)}
     />
   );
 }

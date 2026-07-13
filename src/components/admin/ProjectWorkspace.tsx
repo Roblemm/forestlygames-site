@@ -103,6 +103,7 @@ export type WorkspaceCommitmentRow = {
     dueDate: string | null;
     status: string;
     agreementNeedsReview: boolean;
+    isLocked: boolean;
     notes: string | null;
   };
   paid: number;
@@ -120,6 +121,7 @@ function workspaceRowToEditTarget(row: WorkspaceCommitmentRow, projectId: string
     dueDate: c.dueDate,
     status: c.status,
     agreementNeedsReview: c.agreementNeedsReview,
+    isLocked: c.isLocked,
     notes: c.notes,
     totalPaid: row.paid,
   };
@@ -458,6 +460,7 @@ function CommitmentsTabContent({
   onEditPayment,
   onDeletePayment,
   onAddCost,
+  canManageBudgetLocks,
 }: {
   commitmentRows: WorkspaceCommitmentRow[];
   robuxToUsd: number;
@@ -469,6 +472,7 @@ function CommitmentsTabContent({
   onEditPayment: (p: EditablePaymentRow) => void;
   onDeletePayment: (p: EditablePaymentRow) => void;
   onAddCost: () => void;
+  canManageBudgetLocks: boolean;
 }) {
   const sorted = useMemo(() => [...commitmentRows].sort(compareWorkspaceCommitmentRows), [commitmentRows]);
 
@@ -492,6 +496,7 @@ function CommitmentsTabContent({
           const fullyCovered = remaining <= 0.005;
           const payDisabled = st === "CANCELLED" || fullyCovered || !commitmentStatusAllowsPay(st);
           const overdue = isCommitmentOverdue(c.dueDate, c.status);
+          const lockedForViewer = c.isLocked && !canManageBudgetLocks;
           return (
             <div key={c.id} className={`rounded-xl border border-zinc-800 bg-zinc-950/40 p-4 pl-5 ${commitmentRowTone(c.status)}`} style={{ borderLeftWidth: 4, borderLeftColor: accentFromId(c.id) }}>
               <div className="flex flex-wrap items-start justify-between gap-4">
@@ -500,6 +505,11 @@ function CommitmentsTabContent({
                     <p className="font-medium text-white">{parsed.displayPrimary}</p>
                     {parsed.kind === "open_role" ? <CommitmentOpenRoleBadge /> : null}
                     {parsed.kind === "budget_line" ? <CommitmentBudgetLineBadge /> : null}
+                    {c.isLocked ? (
+                      <span className="rounded border border-amber-700/60 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
+                        Locked
+                      </span>
+                    ) : null}
                     <CommitmentStatusPill status={c.status} />
                   </div>
                   <p className="mt-1 text-sm text-zinc-400">
@@ -515,14 +525,15 @@ function CommitmentsTabContent({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    disabled={lockedForViewer}
                     onClick={() => onEdit({ commitment: c, payments: pays, paid })}
-                    className="rounded-lg border border-emerald-700/50 bg-emerald-950/40 px-3 py-1 text-sm font-medium text-emerald-300 hover:bg-emerald-900/50"
+                    className="rounded-lg border border-emerald-700/50 bg-emerald-950/40 px-3 py-1 text-sm font-medium text-emerald-300 hover:bg-emerald-900/50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Edit
                   </button>
                   <button
                     type="button"
-                    disabled={deletingCommitmentId === c.id}
+                    disabled={deletingCommitmentId === c.id || lockedForViewer}
                     onClick={() => onDelete({ commitment: c, payments: pays, paid })}
                     className="rounded-lg border border-zinc-700 px-3 py-1 text-sm font-medium text-zinc-400 hover:border-rose-700/70 hover:text-rose-300 disabled:opacity-50"
                   >
@@ -827,6 +838,7 @@ export function ProjectWorkspace({
   projectOptions,
   studios,
   canManageSettings,
+  canManageBudgetLocks,
 }: {
   projectId: string;
   studioSlug: string;
@@ -841,6 +853,7 @@ export function ProjectWorkspace({
   projectOptions: CommitmentProjectOption[];
   studios: ProjectStudioOption[];
   canManageSettings: boolean;
+  canManageBudgetLocks: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1004,6 +1017,7 @@ export function ProjectWorkspace({
               onAddCost={() => {
                 setAddCommitment(true);
               }}
+              canManageBudgetLocks={canManageBudgetLocks}
             />
           ) : null}
           {activeTab === "payments" ? (
@@ -1030,6 +1044,7 @@ export function ProjectWorkspace({
           key={editingCommitment.commitment.id}
           row={workspaceRowToEditTarget(editingCommitment, projectId)}
           projectOptions={projectOptions}
+          canManageBudgetLocks={canManageBudgetLocks}
           onClose={() => setEditingCommitment(null)}
           onOpenPay={() => {
             const target = editingCommitment;

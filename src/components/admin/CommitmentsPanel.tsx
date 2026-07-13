@@ -65,6 +65,7 @@ function toEditTarget(row: CommitmentAdminListRow): CommitmentEditTarget {
     dueDate: row.dueDate,
     status: row.status,
     agreementNeedsReview: row.agreementNeedsReview,
+    isLocked: row.isLocked,
     notes: row.notes,
     totalPaid: row.totalPaid,
   };
@@ -98,11 +99,13 @@ export function CommitmentsPanel({
   projectOptions,
   robuxToUsd,
   accountNames,
+  canManageBudgetLocks = true,
 }: {
   rows: CommitmentAdminListRow[];
   projectOptions: ProjectOption[];
   robuxToUsd: number;
   accountNames: string[];
+  canManageBudgetLocks?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<CommitmentAdminListRow | null>(null);
@@ -385,7 +388,14 @@ export function CommitmentsPanel({
                       <ProjectPill projectId={r.projectId} name={r.projectName} href={`/admin/projects/${r.projectId}`} />
                     </td>
                     <td className="align-top px-2 py-2.5">
-                      <CommitmentPersonSlotCell personLabel={r.personLabel} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CommitmentPersonSlotCell personLabel={r.personLabel} />
+                        {r.isLocked ? (
+                          <span className="rounded border border-amber-700/60 bg-amber-950/40 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-200">
+                            Locked
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="align-top px-2 py-2.5 text-right">
                       <CommitmentAmountCell amount={r.amount} currency={r.currency} robuxToUsd={robuxToUsd} />
@@ -492,6 +502,7 @@ export function CommitmentsPanel({
           key={editing.id}
           row={toEditTarget(editing)}
           projectOptions={projectOptions}
+          canManageBudgetLocks={canManageBudgetLocks}
           onClose={() => setEditing(null)}
           onOpenPay={() => {
             setEditing(null);

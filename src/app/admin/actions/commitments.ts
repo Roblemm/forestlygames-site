@@ -17,12 +17,24 @@ import {
 } from "@/lib/ops/activity-display";
 import { recordProjectActivity } from "@/lib/ops/project-activity";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
 
 function checkboxValue(formData: FormData, name: string, defaultValue: boolean): boolean {
   const values = formData.getAll(name).map((value) => String(value));
   if (values.includes("on")) return true;
   if (values.includes("off")) return false;
   return defaultValue;
+}
+
+function assertCommitmentUnlockedForEditor(
+  session: Awaited<ReturnType<typeof requireAuth>>,
+  row: { isLocked: boolean; personLabel: string },
+) {
+  const parsed = parseCommitmentPersonSlot(row.personLabel);
+  const isBudgetLine = parsed.kind === "budget_line";
+  if (isBudgetLine && row.isLocked && session.role !== "owner") {
+    throw new Error("This budget item is locked. Only owners can edit it.");
+  }
 }
 
 export async function createCommitmentAction(projectId: string, formData: FormData) {
@@ -103,6 +115,7 @@ export async function updateCommitmentAction(commitmentId: string, projectId: st
   const db = getDb();
   const [beforeRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!beforeRow) throw new Error("Commitment not found");
+  assertCommitmentUnlockedForEditor(session, beforeRow);
 
   if (status === "PAID") {
     const [{ total }] = await db
@@ -129,6 +142,10 @@ export async function updateCommitmentAction(commitmentId: string, projectId: st
       dueDate: dueRaw.length > 0 ? dueRaw : null,
       status,
       agreementNeedsReview: needsReview,
+      isLocked:
+        session.role === "owner"
+          ? checkboxValue(formData, "isLocked", beforeRow.isLocked)
+          : beforeRow.isLocked,
       notes,
       updatedAt: new Date(),
     })
@@ -187,6 +204,7 @@ export async function deleteCommitmentAction(commitmentId: string) {
   const [beforeRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!beforeRow) throw new Error("Commitment not found");
   await assertProjectAccess(beforeRow.projectId);
+  assertCommitmentUnlockedForEditor(session, beforeRow);
 
   const [{ paymentCount }] = await db
     .select({ paymentCount: sql<number>`count(*)::int` })
@@ -233,6 +251,7 @@ export async function updateCommitmentStatusAction(
   const db = getDb();
   const [beforeRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!beforeRow) throw new Error("Commitment not found");
+  assertCommitmentUnlockedForEditor(session, beforeRow);
 
   const beforeStatus = parseCommitmentStatus(beforeRow.status);
   if (beforeStatus === status) {
