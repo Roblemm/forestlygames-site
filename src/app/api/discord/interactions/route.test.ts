@@ -175,3 +175,51 @@ describe("budget view payload", () => {
     assert.deepEqual(emojiNames, ["🌲", "🔎", "📊", "⏳", "⏰", "🪶"]);
   });
 });
+
+describe("payment initiation payload", () => {
+  it("renders the three-step payment initiation copy", () => {
+    const payload = __discordRouteTestHooks.buildPaymentInitiationMessage(
+      { assetBase: null, userId: "owner-user", channelId: "channel-1" },
+      {
+        id: "commitment-1",
+        publicCode: "FG123",
+        projectId: "project-1",
+        projectName: "Alpha",
+        personLabel: "Jath - Builder",
+        amount: 125,
+        paid: 0,
+        pending: 0,
+        remaining: 125,
+        status: "APPROVED",
+        agreementNeedsReview: false,
+        dueDate: null,
+      },
+      {
+        id: "init-1",
+        commitmentId: "commitment-1",
+        projectId: "project-1",
+        channelId: "channel-1",
+        messageId: null,
+        hireDiscordUserId: "hire-user",
+        hireDisplayName: "Jath",
+        initiatedByDiscordUserId: "owner-user",
+        hireProvidedAt: null,
+        hirePaymentDetails: null,
+        ownerApprovedAt: null,
+        ownerApprovedByDiscordUserId: null,
+        coffeeNotifiedAt: null,
+        coffeePaidAt: null,
+        coffeePaidByDiscordUserId: null,
+        status: "awaiting_hire",
+        createdAt: new Date("2026-07-13T00:00:00Z"),
+        updatedAt: new Date("2026-07-13T00:00:00Z"),
+      },
+    );
+
+    const serialized = JSON.stringify(payload);
+    assert.equal(serialized.includes("Enter payment details"), true);
+    assert.equal(serialized.includes("Owner approve"), true);
+    assert.equal(serialized.includes("Mark paid by Coffee"), true);
+    assert.equal(serialized.includes("This payment uses a 3-step checkoff"), true);
+  });
+});
