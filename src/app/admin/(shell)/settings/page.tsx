@@ -6,7 +6,7 @@ import { OpsPageHeader } from "@/components/admin/ops-ui/OpsPageHeader";
 import { OpsShowDetails } from "@/components/admin/ops-ui/OpsShowDetails";
 import { getCachedGmgKpis } from "@/lib/admin/cached/overview";
 import { getCachedFundingSources, getCachedLedgerAccounts } from "@/lib/admin/cached/reference";
-import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
+import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
 import { GMG_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { formatUsd } from "@/lib/format-money";
 import { gmgBudgetTitle, HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
@@ -16,7 +16,7 @@ export const metadata = {
 };
 
 export default async function AdminSettingsPage() {
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   if (!canAccessOwnerArea(context)) {
     redirect("/admin/projects");
   }

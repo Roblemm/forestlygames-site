@@ -9,10 +9,10 @@ import {
 import {
   canAccessOwnerArea,
   getAdminDirectory,
-  getAdminPermissionContext,
   getKnownDiscordUsersForAdmin,
   getProgramManagerProjectIds,
   getProjectManagerAssignments,
+  requireAdminPermissionContext,
   getVisibleProjects,
 } from "@/lib/admin/permissions";
 
@@ -23,7 +23,7 @@ export const metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function AdminPermissionsPage() {
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   if (!canAccessOwnerArea(context)) {
     redirect("/admin/projects");
   }

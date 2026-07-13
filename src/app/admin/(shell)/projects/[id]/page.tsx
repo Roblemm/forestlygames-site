@@ -9,7 +9,7 @@ import type { WorkspaceCommitmentRow } from "@/components/admin/ProjectWorkspace
 import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
 import { getCachedProjectsForFilter } from "@/lib/admin/cached/reference";
 import { getCachedStudios } from "@/lib/admin/cached/projects";
-import { assertProjectAccess, getAdminPermissionContext } from "@/lib/admin/permissions";
+import { assertProjectAccess, requireAdminPermissionContext } from "@/lib/admin/permissions";
 import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { toIsoTimestamp } from "@/lib/format-admin";
 import { describeAdminActivityEntry } from "@/lib/ops/activity-display";
@@ -28,7 +28,7 @@ const PROJECT_HELP =
   "Use tabs to switch between overview, commitments, payments, notes, and settings. Activity on the Notes tab records edits, commitments, and payments automatically.";
 
 async function ProjectDetailContent({ id }: { id: string }) {
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   if (!context.accessibleProjectIds?.includes(id) && context.accessibleProjectIds != null) {
     notFound();
   }
