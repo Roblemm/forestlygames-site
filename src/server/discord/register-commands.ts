@@ -71,6 +71,12 @@ export const guildCommands = [
     default_member_permissions: "0",
   },
   {
+    name: "view",
+    description: "Open the project budget picker and admin-style budget views",
+    type: 1,
+    default_member_permissions: "0",
+  },
+  {
     name: "budget",
     description: "Browse project budgets in the same order as the admin Games page",
     type: 1,
@@ -102,6 +108,15 @@ export const guildCommands = [
     type: 1,
     options: [
       { name: "person", description: "The hire this agreement is for", type: 6, required: true },
+    ],
+  },
+  {
+    name: "initiate",
+    description: "Start a 3-step payment initiation flow for a hire commitment",
+    type: 1,
+    default_member_permissions: "0",
+    options: [
+      { name: "search", description: "Search by project or person to pick the commitment", type: 3, required: false },
     ],
   },
   {
