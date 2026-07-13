@@ -52,6 +52,7 @@ function envId(name: string, fallback: string): string {
 export const ONBOARDING_CONFIG = {
   ownerRoleId: envId("ONBOARDING_OWNER_ROLE_ID", "1491942285393399868"),
   ownerMentionRoleId: envId("ONBOARDING_OWNER_MENTION_ROLE_ID", "850543724022595654"),
+  programManagerRoleId: envId("ONBOARDING_PROGRAM_MANAGER_ROLE_ID", "1525090949942743243"),
   programManagerMentionRoleId: envId("ONBOARDING_PROGRAM_MANAGER_ROLE_ID", "1525090949942743243"),
   managerRoleId: envId("ONBOARDING_MANAGER_ROLE_ID", "1525129998879424623"),
   activeDeveloperRoleId: envId("ONBOARDING_ACTIVE_DEV_ROLE_ID", "850544252483534899"),
@@ -279,6 +280,23 @@ function button(opts: { id?: string; label: string; style?: number; emoji?: stri
   };
 }
 
+function userSelect(opts: {
+  id: string;
+  placeholder?: string;
+  minValues?: number;
+  maxValues?: number;
+  disabled?: boolean;
+}) {
+  return {
+    type: 5,
+    custom_id: opts.id,
+    placeholder: opts.placeholder,
+    min_values: opts.minValues ?? 1,
+    max_values: opts.maxValues ?? 1,
+    ...(opts.disabled ? { disabled: true } : {}),
+  };
+}
+
 function actionRow(...components: unknown[]) {
   return { type: 1, components };
 }
@@ -302,7 +320,15 @@ export function isOwner(i: RawInteraction): boolean {
 }
 
 export function isManagerOrOwner(i: RawInteraction): boolean {
-  return hasRole(i, ONBOARDING_CONFIG.managerRoleId) || hasRole(i, ONBOARDING_CONFIG.ownerRoleId);
+  return (
+    hasRole(i, ONBOARDING_CONFIG.managerRoleId) ||
+    hasRole(i, ONBOARDING_CONFIG.programManagerRoleId) ||
+    hasRole(i, ONBOARDING_CONFIG.ownerRoleId)
+  );
+}
+
+export function isManagerOrProgramManagerOrOwner(i: RawInteraction): boolean {
+  return isManagerOrOwner(i);
 }
 
 /* ------------------------------------------------------------- option utils */
@@ -631,18 +657,24 @@ async function createOnboardingRecord(input: {
       .where(eq(projectOnboardings.id, record.id));
   }
 
-  return ephemeral({
-    title: "Onboarding started",
-    description: [
-      agreementThreadId
-        ? `Created the agreement thread <#${agreementThreadId}>.`
-        : `Started onboarding, but I couldn't create the agreement thread in <#${ONBOARDING_CONFIG.termsChannelId}>. Check the bot's permissions there.`,
-      panelMessageId
-        ? `Posted the onboarding panel in <#${ONBOARDING_CONFIG.managerLogChannelId}> and it will update as the hire moves through each stage.`
-        : `I couldn't post the PM logs panel in <#${ONBOARDING_CONFIG.managerLogChannelId}>. Check the bot's permissions there.`,
-    ].join("\n"),
-    color: agreementThreadId && panelMessageId ? COLOR.green : COLOR.gold,
-  });
+  return {
+    flags: EPHEMERAL,
+    embeds: [
+      embed({
+        title: "Onboarding started",
+        description: [
+          agreementThreadId
+            ? `Created the agreement thread <#${agreementThreadId}>.`
+            : `Started onboarding, but I couldn't create the agreement thread in <#${ONBOARDING_CONFIG.termsChannelId}>. Check the bot's permissions there.`,
+          panelMessageId
+            ? `Posted the onboarding panel in <#${ONBOARDING_CONFIG.managerLogChannelId}> and it will update as the hire moves through each stage.`
+            : `I couldn't post the PM logs panel in <#${ONBOARDING_CONFIG.managerLogChannelId}>. Check the bot's permissions there.`,
+        ].join("\n"),
+        color: agreementThreadId && panelMessageId ? COLOR.green : COLOR.gold,
+      }),
+    ],
+    components: [],
+  };
 }
 
 async function onboardingProjectPickerPayload(opts: {
@@ -782,6 +814,32 @@ export function onboardingPanelPayload(opts: {
     components: [
       actionRow(
         button({ id: `onb:refresh:${opts.onboardingId}`, label: "Refresh", style: 2, emoji: "🔄" }),
+        ...(opts.agreementThreadId ? [button({ id: `onb:addmember:${opts.onboardingId}`, label: "Add member", style: 1, emoji: "➕" })] : []),
+      ),
+    ],
+  };
+}
+
+export function onboardingAddMemberPromptPayload(input: {
+  onboardingId: string;
+}): Payload {
+  return {
+    flags: EPHEMERAL,
+    embeds: [
+      embed({
+        title: "Add a member",
+        description: "Search for the person to add to this agreement thread.",
+        color: COLOR.azure,
+      }),
+    ],
+    components: [
+      actionRow(
+        userSelect({
+          id: `onb:addmemberpick:${input.onboardingId}`,
+          placeholder: "Search and select a Discord user...",
+          minValues: 1,
+          maxValues: 1,
+        }),
       ),
     ],
   };
@@ -1177,6 +1235,20 @@ export async function authorizeOnboardingComponent(
     return { ok: true };
   }
 
+  if (kind === "addmember" || kind === "addmemberpick") {
+    if (!isManagerOrProgramManagerOrOwner(i)) {
+      return {
+        ok: false,
+        payload: ephemeral({
+          title: "Not allowed",
+          description: "Only project managers, program managers, or owners can add members here.",
+          color: COLOR.gold,
+        }),
+      };
+    }
+    return { ok: true };
+  }
+
   if (kind === "sign") {
     const who = parts[2] ?? "";
     const onboardingId = parts[3] ?? "";
@@ -1239,6 +1311,41 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
       managerLabel: i ? interactionUserLabel(i) : `user ${managerId}`,
       role: null,
     });
+  }
+
+  if (kind === "addmemberpick") {
+    const onboardingId = parts[2] ?? "";
+    const ctx = await loadSignoffContext(onboardingId);
+    const selectedId = i?.data?.values?.[0] ?? "";
+    if (!ctx) {
+      return ephemeral({ title: "Expired", description: "This onboarding thread is no longer active.", color: COLOR.gold });
+    }
+    if (!selectedId) {
+      return ephemeral({ title: "No user selected", description: "Pick a person to add to the thread.", color: COLOR.gold });
+    }
+    const resolvedUser = i?.data?.resolved?.users?.[selectedId];
+    const resolvedMember = i?.data?.resolved?.members?.[selectedId];
+    const label = resolvedMember?.nick ?? resolvedUser?.global_name ?? resolvedUser?.username ?? `user ${selectedId}`;
+    await upsertDiscordUser(selectedId, label);
+    const ok = await addThreadMember(ctx.agreement.threadId, selectedId);
+    if (!ok) {
+      return ephemeral({
+        title: "Couldn't add them",
+        description: "Discord rejected the add. Check the bot's permissions on the agreement thread.",
+        color: COLOR.danger,
+      });
+    }
+    return {
+      embeds: [
+        embed({
+          title: "Member added",
+          description: `Added <@${selectedId}> to <#${ctx.agreement.threadId}>.`,
+          color: COLOR.green,
+        }),
+      ],
+      components: [],
+      allowed_mentions: { users: [selectedId] },
+    };
   }
 
   if (kind === "agrline") {

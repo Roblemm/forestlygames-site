@@ -82,6 +82,7 @@ import { sendPublicBotMessage } from "@/server/discord/public-bot-log";
 import {
   authorizeOnboardingComponent,
   buildAgreementTermsModal,
+  onboardingAddMemberPromptPayload,
   formatOnboardingErrorMessage,
   handleAgreementTermsSubmit,
   handleOnboardingCommand,
@@ -4809,7 +4810,8 @@ function buildHireAnnouncementEmbed(opts: {
 
 async function sendFollowup(applicationId: string, token: string, payload: DiscordPayload): Promise<void> {
   const url = `https://discord.com/api/v10/webhooks/${applicationId}/${token}/messages/@original`;
-  const safe = sanitizePayload(payload);
+  const safe = sanitizePayload({ ...payload });
+  delete safe.flags;
   try {
     const res = await fetch(url, {
       method: "PATCH",
@@ -4920,6 +4922,17 @@ export async function POST(request: Request) {
 
     if (raw.startsWith("onb:")) {
       const rawInteraction = interaction as unknown as RawInteraction;
+      if (raw.startsWith("onb:addmember:")) {
+        const authz = await authorizeOnboardingComponent(raw, rawInteraction);
+        if (!authz.ok) {
+          return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: authz.payload });
+        }
+        const onboardingId = raw.split(":")[2] ?? "";
+        return Response.json({
+          type: RESPONSE_CHANNEL_MESSAGE,
+          data: sanitizePayload(await onboardingAddMemberPromptPayload({ onboardingId }) as unknown as DiscordPayload),
+        });
+      }
       if (raw.startsWith("onb:agrreview:")) {
         return modalResponse(await buildAgreementTermsModal(raw, rawInteraction) as unknown as DiscordModalPayload);
       }
