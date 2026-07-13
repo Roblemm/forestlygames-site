@@ -13,6 +13,7 @@ import {
   isAllowedThreadAccessTarget,
   onboardingLogPanelMessage,
   onboardingPanelPayload,
+  onboardingAddMemberPromptPayload,
   onboardingStartPayload,
   onboardingThreadWelcomePayload,
   ONBOARDING_CONFIG,
@@ -76,6 +77,31 @@ describe("onboarding panel responses", () => {
     assert.deepEqual(payload.mentions.allowed_mentions, {
       roles: [ONBOARDING_CONFIG.programManagerMentionRoleId, "owner_role"],
     });
+  });
+
+  it("adds a member-search control to the onboarding panel once the thread exists", () => {
+    const panel = onboardingPanelPayload({
+      onboardingId: "onb_123",
+      personId: "user_123",
+      personLabel: "Jordan",
+      projectName: "Skybound",
+      role: null,
+      agreementDone: false,
+      channelAccessDone: false,
+      agreementThreadId: "thread_123",
+    });
+
+    const serialized = JSON.stringify(panel);
+    assert.equal(serialized.includes("onb:addmember:onb_123"), true);
+    assert.equal(serialized.includes("onb:refresh:onb_123"), true);
+  });
+
+  it("opens a searchable user picker for adding members", () => {
+    const payload = onboardingAddMemberPromptPayload({ onboardingId: "onb_123" });
+
+    assert.equal(payload.flags, 64);
+    assert.equal(JSON.stringify(payload).includes("onb:addmemberpick:onb_123"), true);
+    assert.equal(JSON.stringify(payload).includes("Search and select a Discord user"), true);
   });
 
   it("only offers active non-overhead projects in the onboarding picker", () => {
