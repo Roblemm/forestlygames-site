@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import {
   ADMIN_IMPERSONATION_COOKIE,
+  assertActualOwner,
   assertOwner,
   getDisplayLabelForDiscordUser,
   getAdminPermissionContext,
@@ -69,7 +70,7 @@ export async function startViewAsAction(formData: FormData) {
 
 export async function stopViewAsAction() {
   const context = await getAdminPermissionContext();
-  assertOwner(context);
+  assertActualOwner(context);
   const cookieStore = await cookies();
   cookieStore.delete(ADMIN_IMPERSONATION_COOKIE);
   revalidatePath("/admin");
