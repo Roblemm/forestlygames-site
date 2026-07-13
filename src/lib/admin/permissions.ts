@@ -174,6 +174,12 @@ export function assertOwner(context: AdminPermissionContext) {
   }
 }
 
+export function assertActualOwner(context: AdminPermissionContext) {
+  if (!context.isOwner) {
+    throw new Error("Owner access required");
+  }
+}
+
 export async function assertProjectAccess(projectId: string) {
   const context = await getAdminPermissionContext();
   if (!canAccessProject(context, projectId)) {
