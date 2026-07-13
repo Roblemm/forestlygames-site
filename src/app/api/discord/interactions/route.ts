@@ -4922,6 +4922,32 @@ export async function POST(request: Request) {
 
     if (raw.startsWith("onb:")) {
       const rawInteraction = interaction as unknown as RawInteraction;
+      if (raw.startsWith("onb:begin:")) {
+        const authz = await authorizeOnboardingComponent(raw, rawInteraction);
+        if (!authz.ok) {
+          return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: authz.payload });
+        }
+        after(async () => {
+          let payload: DiscordPayload;
+          try {
+            payload = await runOnboardingComponent(raw, rawInteraction) as unknown as DiscordPayload;
+          } catch (error) {
+            const detail = formatOnboardingErrorMessage(error);
+            console.error("[onboarding component]", raw, error);
+            payload = {
+              embeds: [
+                makeEmbed(ctx, {
+                  title: "Onboarding error",
+                  description: `The onboarding action failed: ${detail}`,
+                  color: COLOR_DANGER,
+                }),
+              ],
+            };
+          }
+          await sendFollowup(applicationId, token, payload as DiscordPayload);
+        });
+        return Response.json({ type: RESPONSE_DEFERRED_UPDATE_MESSAGE });
+      }
       if (raw.startsWith("onb:addmember:")) {
         const onboardingId = raw.split(":")[2] ?? "";
         return Response.json({

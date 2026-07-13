@@ -78,6 +78,8 @@ describe("onboarding panel responses", () => {
     assert.deepEqual(payload.mentions.allowed_mentions, {
       roles: [ONBOARDING_CONFIG.programManagerMentionRoleId, "owner_role"],
     });
+    assert.equal(JSON.stringify(payload.controls).includes("onb:begin:onb_123"), true);
+    assert.equal(JSON.stringify(payload.controls).includes("onb:addmember:onb_123"), true);
   });
 
   it("keeps the manager panel focused on refresh only", () => {
