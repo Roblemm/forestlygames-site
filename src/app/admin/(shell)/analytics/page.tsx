@@ -8,7 +8,7 @@ import {
 } from "@/components/admin/analytics/AnalyticsSections";
 import { AdminSectionSkeleton } from "@/components/admin/AdminSectionSkeleton";
 import { OpsPageHeader } from "@/components/admin/ops-ui/OpsPageHeader";
-import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
+import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
 import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export const metadata = {
@@ -16,7 +16,7 @@ export const metadata = {
 };
 
 export default async function AdminAnalyticsPage() {
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   if (!canAccessOwnerArea(context)) {
     redirect("/admin/projects");
   }

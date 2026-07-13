@@ -9,7 +9,7 @@ import {
   getCachedLedgerAccounts,
   getCachedProjectsForFilter,
 } from "@/lib/admin/cached/reference";
-import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
+import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
 import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export const metadata = { title: "Money Owed" };
 type PageProps = { searchParams?: Promise<{ project?: string }> };
 
 export default async function AdminCommitmentsPage({ searchParams }: PageProps) {
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   if (!canAccessOwnerArea(context)) {
     redirect("/admin/projects");
   }

@@ -12,7 +12,7 @@ import { GameProjectStatusPill, ProjectPill, projectRowToneClass, projectStatusS
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import { getCachedProjectsWithStudios, getCachedStudios } from "@/lib/admin/cached/projects";
 import { isOverheadProjectName } from "@/lib/admin/action-utils";
-import { getAdminPermissionContext } from "@/lib/admin/permissions";
+import { requireAdminPermissionContext } from "@/lib/admin/permissions";
 import { toNumber } from "@/lib/budget/numbers";
 import { formatAdminDate } from "@/lib/format-admin";
 import { formatUsd } from "@/lib/format-money";
@@ -261,7 +261,7 @@ async function ProjectsPageContent({
     getCachedProjectsWithStudios(includeArchived),
     getCachedStudios(),
   ]);
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   const canManageProjects = context.accessibleProjectIds == null;
   const scopedProjects =
     context.accessibleProjectIds == null

@@ -6,7 +6,7 @@ import type { PaymentHistorySerializable } from "@/components/admin/PaymentsPane
 import { getCachedPaymentsHistory } from "@/lib/admin/cached/payments";
 import { getCachedProjectDetailBundle } from "@/lib/admin/cached/project-detail";
 import { getCachedLedgerAccounts } from "@/lib/admin/cached/reference";
-import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
+import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
 import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { toIsoTimestamp } from "@/lib/format-admin";
 import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
@@ -18,7 +18,7 @@ export const metadata = { title: "Payments" };
 type PageProps = { searchParams?: Promise<{ project?: string }> };
 
 export default async function AdminPaymentsPage({ searchParams }: PageProps) {
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   if (!canAccessOwnerArea(context)) {
     redirect("/admin/projects");
   }

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { ColumnHint } from "@/components/admin/ColumnHint";
 import { OpsPageHeader } from "@/components/admin/ops-ui/OpsPageHeader";
 import { getCachedLedgerAccounts, getCachedResourceLines } from "@/lib/admin/cached/reference";
-import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
+import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
 import { toNumber } from "@/lib/budget/numbers";
 import { formatRobux, formatUsd } from "@/lib/format-money";
 import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
@@ -13,7 +13,7 @@ export const metadata = {
 };
 
 export default async function AdminResourcesPage() {
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   if (!canAccessOwnerArea(context)) {
     redirect("/admin/projects");
   }

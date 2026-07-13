@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { HomeCommandCenter } from "@/components/admin/HomeCommandCenter";
 import { AdminSectionSkeleton } from "@/components/admin/AdminSectionSkeleton";
-import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
+import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
 import {
   OverviewAgreementsSection,
   OverviewBudgetPressureSection,
@@ -17,7 +17,7 @@ export const metadata = {
 };
 
 export default async function AdminDashboardPage() {
-  const context = await getAdminPermissionContext();
+  const context = await requireAdminPermissionContext();
   if (!canAccessOwnerArea(context)) {
     redirect("/admin/projects");
   }

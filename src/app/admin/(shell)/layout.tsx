@@ -3,10 +3,10 @@ import type { ReactNode } from "react";
 import { AdminNavLink } from "@/components/admin/AdminNavLink";
 import { SignOutButton } from "@/components/admin/SignOutButton";
 import { APP_SUBTITLE, NAV_ITEMS } from "@/lib/ops/ui-copy";
-import { canAccessOwnerArea, getAdminPermissionContext } from "@/lib/admin/permissions";
+import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
 
 export default function AdminShellLayout({ children }: { children: ReactNode }) {
-  const contextPromise = getAdminPermissionContext();
+  const contextPromise = requireAdminPermissionContext();
 
   return (
     <>
@@ -41,7 +41,7 @@ export default function AdminShellLayout({ children }: { children: ReactNode }) 
 async function NavItems({
   contextPromise,
 }: {
-  contextPromise: ReturnType<typeof getAdminPermissionContext>;
+  contextPromise: ReturnType<typeof requireAdminPermissionContext>;
 }) {
   const context = await contextPromise;
   const navItems =
@@ -62,7 +62,7 @@ async function NavItems({
 async function ImpersonationBanner({
   contextPromise,
 }: {
-  contextPromise: ReturnType<typeof getAdminPermissionContext>;
+  contextPromise: ReturnType<typeof requireAdminPermissionContext>;
 }) {
   const context = await contextPromise;
   if (!context.isImpersonating) return null;
