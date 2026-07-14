@@ -8,14 +8,14 @@ export const APP_DESCRIPTION =
 export const APP_STATUS_BADGE = "Admin workspace";
 
 export const NAV_ITEMS = [
-  { href: "/admin", label: "Overview", emoji: "Home" },
-  { href: "/admin/analytics", label: "Reports", emoji: "Trends" },
-  { href: "/admin/projects", label: "Games", emoji: "Games" },
-  { href: "/admin/commitments", label: "Commitments", emoji: "Budget" },
-  { href: "/admin/payments", label: "Payments", emoji: "Paid" },
-  { href: "/admin/resources", label: "Funds", emoji: "Cash" },
-  { href: "/admin/activity", label: "Activity", emoji: "Log" },
-  { href: "/admin/settings", label: "Settings", emoji: "Setup" },
+  { href: "/admin", label: "Overview", emoji: "🏠" },
+  { href: "/admin/analytics", label: "Reports", emoji: "📊" },
+  { href: "/admin/projects", label: "Games", emoji: "🎮" },
+  { href: "/admin/commitments", label: "Commitments", emoji: "💸" },
+  { href: "/admin/payments", label: "Payments", emoji: "✅" },
+  { href: "/admin/resources", label: "Funds", emoji: "🏦" },
+  { href: "/admin/activity", label: "Activity", emoji: "📝" },
+  { href: "/admin/settings", label: "Settings", emoji: "⚙️" },
 ] as const;
 
 export const PAGE_TITLES = {
