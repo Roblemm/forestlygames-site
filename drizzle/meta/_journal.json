@@ -134,6 +134,13 @@
       "when": 1784041000000,
       "tag": "0018_commitment_locking",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1784073600000,
+      "tag": "0019_admin_dashboard_perf_indexes",
+      "breakpoints": true
     }
   ]
 }

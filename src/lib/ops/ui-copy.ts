@@ -1,52 +1,57 @@
-/** Single source of truth for Loddy-friendly admin UI copy. Routes stay unchanged. */
+/** Single source of truth for clear, user-facing admin UI copy. Routes stay unchanged. */
 
-export const APP_SUBTITLE = "Games, deadlines, payments";
+export const APP_EYEBROW = "ForestlyGames Studio";
+export const APP_TITLE = "Command Center";
+export const APP_SUBTITLE = "Studio overview, staffing, and payouts";
+export const APP_DESCRIPTION =
+  "A calmer place to track game health, people, money, and the next thing that needs attention.";
+export const APP_STATUS_BADGE = "Admin workspace";
 
 export const NAV_ITEMS = [
-  { href: "/admin", label: "Home", emoji: "🏠" },
-  { href: "/admin/analytics", label: "Reports", emoji: "📊" },
-  { href: "/admin/projects", label: "Games", emoji: "🎮" },
-  { href: "/admin/commitments", label: "Money Owed", emoji: "💸" },
-  { href: "/admin/payments", label: "Payments", emoji: "✅" },
-  { href: "/admin/resources", label: "Funds", emoji: "🏦" },
-  { href: "/admin/activity", label: "Activity", emoji: "📝" },
-  { href: "/admin/settings", label: "Settings", emoji: "⚙️" },
+  { href: "/admin", label: "Overview", emoji: "Home" },
+  { href: "/admin/analytics", label: "Reports", emoji: "Trends" },
+  { href: "/admin/projects", label: "Games", emoji: "Games" },
+  { href: "/admin/commitments", label: "Commitments", emoji: "Budget" },
+  { href: "/admin/payments", label: "Payments", emoji: "Paid" },
+  { href: "/admin/resources", label: "Funds", emoji: "Cash" },
+  { href: "/admin/activity", label: "Activity", emoji: "Log" },
+  { href: "/admin/settings", label: "Settings", emoji: "Setup" },
 ] as const;
 
 export const PAGE_TITLES = {
-  home: { emoji: "🏠", title: "Home" },
-  reports: { emoji: "📊", title: "Reports" },
-  games: { emoji: "🎮", title: "Games" },
-  moneyOwed: { emoji: "💸", title: "Money Owed" },
-  payments: { emoji: "✅", title: "Payments" },
-  funds: { emoji: "🏦", title: "Funds" },
-  activity: { emoji: "📝", title: "Activity" },
-  settings: { emoji: "⚙️", title: "Settings" },
-  project: { emoji: "🎮", title: "Game" },
+  home: { emoji: "Home", title: "Overview" },
+  reports: { emoji: "Trends", title: "Reports" },
+  games: { emoji: "Games", title: "Games" },
+  moneyOwed: { emoji: "Budget", title: "Commitments" },
+  payments: { emoji: "Paid", title: "Payments" },
+  funds: { emoji: "Cash", title: "Funds" },
+  activity: { emoji: "Log", title: "Activity" },
+  settings: { emoji: "Setup", title: "Settings" },
+  project: { emoji: "Game", title: "Game" },
 } as const;
 
 export const PROJECT_TAB_LABELS: Record<string, string> = {
-  overview: "Home",
-  commitments: "💸 Money Owed",
-  payments: "✅ Payments",
-  notes: "📝 Notes",
-  settings: "⚙️ Settings",
+  overview: "Overview",
+  commitments: "Commitments",
+  payments: "Payments",
+  notes: "Notes",
+  settings: "Settings",
 };
 
 export const COMMITMENT_STATUS_LABELS: Record<string, string> = {
-  PLANNED: "🟡 Planned",
-  APPROVED: "🟢 Approved",
-  PAID: "✅ Paid",
-  CANCELLED: "⚫ Cancelled",
+  PLANNED: "Planned",
+  APPROVED: "Approved",
+  PAID: "Paid",
+  CANCELLED: "Cancelled",
 };
 
 export const PROJECT_STATUS_LABELS: Record<string, string> = {
-  planning: "🟣 Planning",
-  active: "🟢 Active",
-  testing: "🧪 Testing",
-  released: "✅ Released",
-  paused: "⏸️ Paused",
-  cancelled: "❌ Cancelled",
+  planning: "Planning",
+  active: "Active",
+  testing: "Testing",
+  released: "Released",
+  paused: "Paused",
+  cancelled: "Cancelled",
 };
 
 export const QUICK_ACTIONS = {
@@ -76,20 +81,20 @@ export const COLUMN_LABELS = {
   personSlot: "Person / role",
   amount: "Amount",
   due: "Due",
-  agreement: "🧾 Agreement",
+  agreement: "Agreement",
   personCost: "Person / cost",
   paidFrom: "Paid from",
 } as const;
 
 export const FORM_LABELS = {
-  newCommitmentTitle: "Add money owed / budget line",
-  editCommitmentTitle: "Edit money owed",
-  personOptional: "Person — leave blank for open role",
+  newCommitmentTitle: "Add commitment or budget line",
+  editCommitmentTitle: "Edit commitment",
+  personOptional: "Person - leave blank for an open role",
   whatIsThisFor: "What is this for?",
-  budgetLineOnly: "This is not a person, just a budget item",
+  budgetLineOnly: "This is a budget item, not a person",
   amount: "Amount",
   nextDueDate: "Next due date",
-  needsAgreement: "Needs agreement?",
+  needsAgreement: "Needs agreement review?",
   recordPaymentTitle: "Record payment",
   editPaymentTitle: "Edit payment",
   paidAt: "Paid on",
@@ -113,22 +118,22 @@ export const FILTER_LABELS = {
 
 export const EMPTY_STATES = {
   noGames: "No games in this view.",
-  noMoneyOwed: "No money owed yet.",
+  noMoneyOwed: "No commitments yet.",
   noPayments: "No payments recorded yet.",
   noActivity: "Nothing logged yet.",
-  noOpenPayments: "✅ No open payments",
+  noOpenPayments: "No open payments",
 } as const;
 
 export const HELP = {
-  home: `Your command center: what needs attention, what's due soon, and quick actions. GMG budget details are below when you need them.`,
-  games: `All your games in one place. Open a game to see money owed, payments, and deadlines. Archived games are hidden unless you turn on Show archived.`,
-  moneyOwed: `Everyone and everything you still owe money to. Green Approved means ready to pay. Yellow Planned means on the list but not cleared yet.`,
-  payments: `Money you've already paid out. Edit or delete a row if you made a mistake — the game's totals update automatically.`,
-  funds: `High-level view of available money and accounts. Use this when you need the big picture, not day-to-day game costs.`,
-  reports: `Charts for spending and release timing. Helpful for reviews — not needed for everyday tasks.`,
-  activity: `A log of who changed what. Filter by person if you're looking for a specific edit.`,
-  settings: `Studio budgets and funding pools. Most day-to-day work happens on Home and Games — come here when you need to adjust caps or accounts.`,
-  project: `Use the tabs to switch between overview, money owed, payments, and notes. Changes are logged automatically.`,
+  home: `This is your studio overview: what needs attention, what is due soon, and the quickest path back into the work.`,
+  games: `Browse every game in one place. Open a game to review commitments, payments, notes, and deadlines without digging through internal tooling terms.`,
+  moneyOwed: `Track upcoming commitments and budget lines in plain language. Approved items are ready to pay, while planned items still need a final green light.`,
+  payments: `Review recorded payouts and correct mistakes without leaving the dashboard. Totals update automatically when you edit or remove a payment.`,
+  funds: `A high-level look at available money, accounts, and reserves. This is the big-picture view for budget health.`,
+  reports: `Use these charts for trend checks, pacing reviews, and release planning. They are here when you want context, not clutter.`,
+  activity: `A clear log of who changed what, and when. Filter by person if you are retracing a specific update.`,
+  settings: `Studio caps, funding pools, and shared admin controls live here. Most day-to-day work should stay in Overview, Games, and Payments.`,
+  project: `Switch between overview, commitments, payments, notes, and settings for this game. Changes are logged automatically as you work.`,
 } as const;
 
 /** GMG board plain-language labels (values interpolated at runtime). */
@@ -150,12 +155,12 @@ export const GMG_LABELS = {
 } as const;
 
 export const SECTION_TITLES = {
-  needsAttention: "⚠️ Needs attention",
-  dueSoon: "📅 Due soon",
-  stillOwe: "💸 Still owe",
-  activeGames: "🎮 Active games",
-  agreementsNeedReview: "⚠️ Agreements need review",
-  dueSoon14: "📅 Due soon (next 14 days)",
+  needsAttention: "Needs attention",
+  dueSoon: "Due soon",
+  stillOwe: "Outstanding",
+  activeGames: "Active games",
+  agreementsNeedReview: "Agreements needing review",
+  dueSoon14: "Due soon (next 14 days)",
   budgetDetails: "Budget details",
   internalCosts: "Internal costs",
   nextAction: "Next action",

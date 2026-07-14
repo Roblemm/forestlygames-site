@@ -18,9 +18,9 @@ export async function HomeCommandCenter() {
 
   const agreementCount = agreements.length;
   const dueSoonCount = dueSoon.length;
-  const attentionCount = agreementCount + dueSoon.filter((d) => {
-    if (!d.dueDate) return false;
-    return d.dueDate < new Date().toISOString().slice(0, 10);
+  const attentionCount = agreementCount + dueSoon.filter((item) => {
+    if (!item.dueDate) return false;
+    return item.dueDate < new Date().toISOString().slice(0, 10);
   }).length;
 
   const attentionValue =
@@ -33,13 +33,14 @@ export async function HomeCommandCenter() {
       <OpsPageHeader
         emoji={PAGE_TITLES.home.emoji}
         title={PAGE_TITLES.home.title}
+        subtitle="Stay close to what needs action today, then jump straight into the right game, commitment, or payout."
         helpTitle={PAGE_TITLES.home.title}
         helpBody={HELP.home}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <OpsStatCard
-          emoji="⚠️"
+          emoji="Watch"
           title={SECTION_TITLES.needsAttention}
           value={attentionValue}
           hint={agreementCount > 0 ? `${agreementCount} agreement${agreementCount === 1 ? "" : "s"} need review` : undefined}
@@ -47,7 +48,7 @@ export async function HomeCommandCenter() {
           accent={attentionCount > 0 ? "attention" : "success"}
         />
         <OpsStatCard
-          emoji="📅"
+          emoji="Soon"
           title={SECTION_TITLES.dueSoon}
           value={String(dueSoonCount)}
           hint={dueSoonCount === 1 ? "1 payment or deadline" : `${dueSoonCount} in next 14 days`}
@@ -55,7 +56,7 @@ export async function HomeCommandCenter() {
           accent="info"
         />
         <OpsStatCard
-          emoji="💸"
+          emoji="Total"
           title={SECTION_TITLES.stillOwe}
           value={formatUsd(homeStats.stillOweTotalUsd)}
           hint={`${homeStats.stillOweLineCount} line${homeStats.stillOweLineCount === 1 ? "" : "s"}`}
@@ -63,7 +64,7 @@ export async function HomeCommandCenter() {
           accent="attention"
         />
         <OpsStatCard
-          emoji="🎮"
+          emoji="Live"
           title={SECTION_TITLES.activeGames}
           value={String(homeStats.activeGameCount)}
           href="/admin/projects"

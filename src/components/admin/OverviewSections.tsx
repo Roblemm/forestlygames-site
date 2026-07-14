@@ -52,7 +52,9 @@ export async function OverviewGmgSection() {
           coffeePaidSourceConfigured={gmg.coffeePaidSourceConfigured}
         />
       ) : (
-        <p className="text-sm text-zinc-400">Set GMG studio to hard_cap with a cap in the database (seed).</p>
+        <p className="text-sm text-zinc-400">
+          GMG budget totals will appear here after the studio cap is configured.
+        </p>
       )}
     </section>
   );
@@ -163,7 +165,7 @@ export async function OverviewBudgetPressureSection() {
     getCachedOverheadBudgetPressure(),
   ]);
   return (
-    <OpsShowDetails summary={`${SECTION_TITLES.budgetDetails} — per-game budgets`}>
+    <OpsShowDetails summary={`${SECTION_TITLES.budgetDetails} - game budgets`}>
       <section>
         <h2 className="mb-3 text-lg font-semibold text-white">Per-game budgets</h2>
         <div className="overflow-x-auto rounded-xl border border-zinc-800">
@@ -226,7 +228,7 @@ export async function OverviewBudgetPressureSection() {
       {overheadPressure.length > 0 ? (
         <section>
           <h2 className="mb-3 text-lg font-semibold text-white">Overhead</h2>
-          <p className="mb-2 text-sm text-zinc-500">Internal costs — not mixed with game titles above.</p>
+          <p className="mb-2 text-sm text-zinc-500">Internal costs, kept separate from the game list above.</p>
           <div className="overflow-x-auto rounded-xl border border-zinc-800">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-zinc-900/80 text-xs uppercase tracking-wide text-zinc-500">

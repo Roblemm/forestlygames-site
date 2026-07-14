@@ -37,7 +37,7 @@ describe("budget command names", () => {
   it("uses normal slash command names without fg prefixes", () => {
     assert.deepEqual(
       BUDGET_COMMAND_NAMES,
-      ["pay", "hire", "commitments", "commitment", "pending", "paid", "project", "projects", "budget", "resources", "reviews", "onboard", "begin-agreement", "add-here", "remove-here", "ops"],
+      ["pay", "hire", "commitments", "commitment", "pending", "paid", "project", "projects", "view", "budget", "resources", "reviews", "onboard", "begin-agreement", "initiate", "add-here", "remove-here", "ops"],
     );
     assert.equal(BUDGET_COMMAND_NAMES.some((name) => name.startsWith("fg_")), false);
   });

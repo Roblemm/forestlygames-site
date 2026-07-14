@@ -10,24 +10,27 @@ export type QuickAction = {
 
 export function OpsQuickActions({ actions }: { actions: QuickAction[] }) {
   return (
-    <div className="flex flex-wrap gap-2">
-      {actions.map((action) => {
-        const cls = action.primary
-          ? "rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-500"
-          : "rounded-lg border border-zinc-700 bg-zinc-900/80 px-3 py-2 text-sm font-medium text-zinc-200 hover:border-zinc-500 hover:bg-zinc-800";
-        if (action.href) {
+    <div className="rounded-[24px] border border-white/8 bg-white/[0.03] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+      <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.24em] text-zinc-500">Quick actions</p>
+      <div className="flex flex-wrap gap-2">
+        {actions.map((action) => {
+          const cls = action.primary
+            ? "rounded-full border border-emerald-300/25 bg-emerald-400/12 px-4 py-2 text-sm font-medium text-emerald-50 transition hover:bg-emerald-400/18"
+            : "rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-sm font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/[0.06]";
+          if (action.href) {
+            return (
+              <Link key={action.label} href={action.href} className={cls}>
+                {action.label}
+              </Link>
+            );
+          }
           return (
-            <Link key={action.label} href={action.href} className={cls}>
+            <button key={action.label} type="button" onClick={action.onClick} className={cls}>
               {action.label}
-            </Link>
+            </button>
           );
-        }
-        return (
-          <button key={action.label} type="button" onClick={action.onClick} className={cls}>
-            {action.label}
-          </button>
-        );
-      })}
+        })}
+      </div>
     </div>
   );
 }

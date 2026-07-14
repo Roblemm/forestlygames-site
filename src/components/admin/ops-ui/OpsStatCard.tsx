@@ -9,26 +9,28 @@ type OpsStatCardProps = {
   accent?: "default" | "attention" | "success" | "info";
 };
 
-const ACCENT_BORDER: Record<NonNullable<OpsStatCardProps["accent"]>, string> = {
-  default: "border-l-zinc-600",
-  attention: "border-l-amber-500",
-  success: "border-l-emerald-500",
-  info: "border-l-sky-500",
+const ACCENT_STYLES: Record<NonNullable<OpsStatCardProps["accent"]>, string> = {
+  default: "from-zinc-400/14 to-transparent text-zinc-200 ring-zinc-200/10",
+  attention: "from-amber-400/18 to-transparent text-amber-100 ring-amber-300/18",
+  success: "from-emerald-400/18 to-transparent text-emerald-100 ring-emerald-300/18",
+  info: "from-sky-400/18 to-transparent text-sky-100 ring-sky-300/18",
 };
 
 export function OpsStatCard({ emoji, title, value, hint, href, accent = "default" }: OpsStatCardProps) {
   const inner = (
     <div
-      className={`rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 border-l-4 ${ACCENT_BORDER[accent]} ${
-        href ? "transition hover:border-zinc-700 hover:bg-zinc-900/70" : ""
+      className={`rounded-[24px] border border-white/8 bg-gradient-to-br ${ACCENT_STYLES[accent]} p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ring-1 ${
+        href ? "transition hover:border-white/14 hover:bg-white/[0.05]" : ""
       }`}
     >
-      <p className="text-xs font-medium text-zinc-500">
-        <span className="mr-1.5">{emoji}</span>
-        {title}
-      </p>
-      <p className="mt-2 text-2xl font-semibold tabular-nums text-white">{value}</p>
-      {hint ? <p className="mt-1 text-xs text-zinc-500">{hint}</p> : null}
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">{emoji}</p>
+          <p className="mt-2 text-sm font-medium text-zinc-200">{title}</p>
+        </div>
+      </div>
+      <p className="mt-5 text-3xl font-semibold tracking-tight text-white">{value}</p>
+      {hint ? <p className="mt-2 text-xs leading-5 text-zinc-500">{hint}</p> : null}
     </div>
   );
 

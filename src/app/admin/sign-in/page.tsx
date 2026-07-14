@@ -1,8 +1,9 @@
+import { redirect } from "next/navigation";
+
 import { auth, isDiscordOAuthConfigured } from "@/auth";
 import { SignInDiscordButton } from "@/components/admin/SignInDiscordButton";
 import { SignOutButton } from "@/components/admin/SignOutButton";
 import { getAdminPermissionContextOrNull } from "@/lib/admin/permissions";
-import { redirect } from "next/navigation";
 
 export const metadata = {
   title: "Sign in",
@@ -18,17 +19,20 @@ export default async function AdminSignInPage() {
   const discordReady = isDiscordOAuthConfigured();
 
   return (
-    <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900/60 p-8 shadow-2xl shadow-black/40">
-      <h1 className="font-[family-name:var(--font-heading)] text-2xl font-semibold text-white">Admin sign-in</h1>
-      <p className="mt-2 text-sm text-zinc-400">
-        Discord account must either be owner-allowlisted in <code className="text-zinc-300">DISCORD_ADMIN_USER_IDS</code> or added on the permissions page.
+    <div className="w-full max-w-xl rounded-[32px] border border-white/10 bg-zinc-950/75 p-8 shadow-[0_28px_90px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+      <p className="text-[10px] font-semibold uppercase tracking-[0.3em] text-emerald-300/80">ForestlyGames Studio</p>
+      <h1 className="mt-3 font-[family-name:var(--font-heading)] text-3xl font-semibold tracking-tight text-white">
+        Sign in to the admin workspace
+      </h1>
+      <p className="mt-3 max-w-lg text-sm leading-6 text-zinc-400">
+        Use the Discord account that already has owner or admin access. If your access was recently added, sign in again to refresh it.
       </p>
 
       {session?.user && !adminContext ? (
-        <div className="mt-6 rounded-lg border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-100/95">
-          <p className="font-medium text-amber-200">This Discord account does not have admin access</p>
+        <div className="mt-6 rounded-[24px] border border-amber-500/30 bg-amber-950/35 px-4 py-4 text-sm text-amber-100/95">
+          <p className="font-medium text-amber-200">This Discord account is signed in, but it does not have admin access yet.</p>
           <p className="mt-2 text-amber-100/85">
-            Sign out and continue with a different Discord account, or add this user on the permissions page from an owner account.
+            Switch to the correct account, or ask an owner to grant access from the permissions page.
           </p>
           <div className="mt-4">
             <SignOutButton />
@@ -38,27 +42,20 @@ export default async function AdminSignInPage() {
 
       {!discordReady ? (
         <div
-          className="mt-6 rounded-lg border border-amber-500/40 bg-amber-950/40 px-4 py-3 text-sm text-amber-100/95"
+          className="mt-6 rounded-[24px] border border-amber-500/30 bg-amber-950/35 px-4 py-4 text-sm text-amber-100/95"
           role="alert"
         >
-          <p className="font-medium text-amber-200">Discord OAuth is not configured</p>
+          <p className="font-medium text-amber-200">Discord sign-in is not configured yet.</p>
           <p className="mt-2 text-amber-100/85">
-            Add a non-empty <strong className="text-white">DISCORD_CLIENT_ID</strong> and{" "}
-            <strong className="text-white">DISCORD_CLIENT_SECRET</strong> to{" "}
-            <code className="rounded bg-black/30 px-1">.env.local</code>, then restart{" "}
-            <code className="rounded bg-black/30 px-1">npm run dev</code>.
+            Add Discord OAuth credentials to the local environment, then restart the app so the sign-in button can connect.
           </p>
-          <p className="mt-2 text-xs text-amber-200/70">
-            If your guide used different names, these aliases work too:{" "}
-            <code className="text-amber-100">AUTH_DISCORD_ID</code> /{" "}
-            <code className="text-amber-100">AUTH_DISCORD_SECRET</code>.
+          <p className="mt-3 text-xs leading-5 text-amber-100/70">
+            Expected keys: <code className="text-amber-100">DISCORD_CLIENT_ID</code> and{" "}
+            <code className="text-amber-100">DISCORD_CLIENT_SECRET</code>.
           </p>
-          <p className="mt-2 text-xs text-amber-200/70">
-            In the Discord Developer Portal → OAuth2, set redirect URL to{" "}
-            <code className="break-all text-amber-100">
-              http://localhost:3000/api/auth/callback/discord
-            </code>{" "}
-            (and your production URL when you deploy).
+          <p className="mt-2 text-xs leading-5 text-amber-100/70">
+            Redirect URL:{" "}
+            <code className="break-all text-amber-100">http://localhost:3000/api/auth/callback/discord</code>
           </p>
         </div>
       ) : null}

@@ -14,7 +14,7 @@ import { HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Money Owed" };
+export const metadata = { title: "Commitments" };
 
 type PageProps = { searchParams?: Promise<{ project?: string }> };
 
@@ -40,6 +40,7 @@ export default async function AdminCommitmentsPage({ searchParams }: PageProps) 
       <OpsPageHeader
         emoji={PAGE_TITLES.moneyOwed.emoji}
         title={PAGE_TITLES.moneyOwed.title}
+        subtitle="Review upcoming commitments, open roles, and budget lines in one place."
         helpTitle={PAGE_TITLES.moneyOwed.title}
         helpBody={HELP.moneyOwed}
       />
