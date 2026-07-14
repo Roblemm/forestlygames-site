@@ -150,14 +150,15 @@ describe("pending commitment handling", () => {
     }
   });
 
-  it("dedupes the pending selector when one commitment has multiple pending rows", () => {
-    const rows = __discordRouteTestHooks.uniquePendingCommitmentRows([
+  it("dedupes and aggregates the pending selector when one commitment has multiple pending rows", () => {
+    const rows = __discordRouteTestHooks.aggregatePendingCommitmentRows([
       {
         id: "pay-1",
         projectId: "project-1",
         projectName: "Alpha",
         studioName: "FG",
         commitmentId: "commitment-1",
+        commitmentStatus: "APPROVED",
         publicCode: "FG101",
         personLabel: "Braaza - Builder",
         amount: 100,
@@ -173,6 +174,7 @@ describe("pending commitment handling", () => {
         projectName: "Alpha",
         studioName: "FG",
         commitmentId: "commitment-1",
+        commitmentStatus: "APPROVED",
         publicCode: "FG101",
         personLabel: "Braaza - Builder",
         amount: 50,
@@ -186,6 +188,7 @@ describe("pending commitment handling", () => {
 
     assert.equal(rows.length, 1);
     assert.equal(rows[0]?.commitmentId, "commitment-1");
+    assert.equal(rows[0]?.amount, 150);
   });
 
   it("only allows approved or planned commitments to enter pending selection mode", () => {
