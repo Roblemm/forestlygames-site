@@ -76,7 +76,6 @@ import {
   formatCommitmentListItem,
   sortProjectsByAdminOrder,
   sortDiscordProjects,
-  summarizePendingPayments,
   type DiscordCommitmentListItem,
   type DiscordBudgetProject,
 } from "@/server/discord/budget-commands";
@@ -180,6 +179,10 @@ type ViewCtx = {
 };
 
 type PendingPaymentRow = Awaited<ReturnType<typeof getPendingPaymentsForDiscord>>[number];
+
+type PendingCommitmentRow = PendingPaymentRow & {
+  amount: number;
+};
 
 type DiscordButton = {
   type: 2;
@@ -1484,7 +1487,7 @@ export const __discordRouteTestHooks = {
   clearPendingPaymentsForCommitment,
   pendingPaymentsView,
   pendingPaymentsBoardPayload,
-  uniquePendingCommitmentRows,
+  aggregatePendingCommitmentRows,
   canMarkCommitmentPending,
   sanitizePayload,
 };
@@ -2993,10 +2996,11 @@ async function projectEditModal(commitmentId: string, source?: "review"): Promis
 
 async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
   const rows = await getPendingPaymentsForDiscord();
-  const summary = summarizePendingPayments(rows);
-  const pendingRows = uniquePendingCommitmentRows(rows.filter((row) => row.status === "Pending"));
+  const pendingRows = aggregatePendingCommitmentRows(rows);
+  const pendingCount = pendingRows.length;
+  const pendingTotal = pendingRows.reduce((sum, row) => sum + row.amount, 0);
 
-  if (summary.count === 0) {
+  if (pendingCount === 0) {
     return {
       embeds: [
         makeEmbed(ctx, {
@@ -3013,6 +3017,7 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
       components: [
         row(
           button({ id: "pending:mark_pick", label: "Mark another pending", style: BTN_PRIMARY }),
+          button({ id: "pending:resync", label: "Resync", style: BTN_SECONDARY, emoji: "🔄" }),
         ),
         viewNavRow("pending"),
         viewAuxRow("pending"),
@@ -3020,7 +3025,7 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
     };
   }
 
-  const visibleRows = summary.rows.slice(0, 10);
+  const visibleRows = pendingRows.slice(0, 10);
   const queue = visibleRows
     .map((payment) => {
       const method = payment.method ? ` via ${payment.method}` : "";
@@ -3031,7 +3036,7 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
       ].join("\n");
     })
     .join("\n\n");
-  const more = summary.rows.length > visibleRows.length ? `\n\n...and ${summary.rows.length - visibleRows.length} more` : "";
+  const more = pendingRows.length > visibleRows.length ? `\n\n...and ${pendingRows.length - visibleRows.length} more` : "";
 
   return {
     embeds: [
@@ -3040,8 +3045,8 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
         description: `Requested payments still waiting to clear · ${relTs(new Date())}`,
         color: COLOR_GOLD,
         fields: [
-          { name: "Pending", value: heroNumber(String(summary.count), "payment requests", ANSI.BOLD_YELLOW), inline: true },
-          { name: "Total", value: heroNumber(fmtCompactUsd(summary.total), "awaiting payment", ANSI.BOLD_YELLOW), inline: true },
+          { name: "Pending", value: heroNumber(String(pendingCount), "payment requests", ANSI.BOLD_YELLOW), inline: true },
+          { name: "Total", value: heroNumber(fmtCompactUsd(pendingTotal), "awaiting payment", ANSI.BOLD_YELLOW), inline: true },
         ],
         ...thumbnail(ctx, ASSET_FOREST_MARK),
       }),
@@ -3059,6 +3064,7 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
       })),
       row(
         button({ id: "pending:mark_pick", label: "Mark another pending", style: BTN_PRIMARY }),
+        button({ id: "pending:resync", label: "Resync", style: BTN_SECONDARY, emoji: "🔄" }),
       ),
       viewNavRow("pending"),
       viewAuxRow("pending"),
@@ -3300,13 +3306,33 @@ async function loadHireForCommitment(commitmentId: string): Promise<{ discordUse
   };
 }
 
-function uniquePendingCommitmentRows(rows: PendingPaymentRow[]): PendingPaymentRow[] {
-  const seen = new Set<string>();
-  return rows.filter((row) => {
-    if (seen.has(row.commitmentId)) return false;
-    seen.add(row.commitmentId);
-    return true;
-  });
+function aggregatePendingCommitmentRows(rows: PendingPaymentRow[]): PendingCommitmentRow[] {
+  const activeRows = rows.filter((row) => row.status === "Pending" && row.commitmentStatus !== "PAID" && row.commitmentStatus !== "CANCELLED");
+  const byCommitment = new Map<string, PendingCommitmentRow>();
+  for (const row of activeRows) {
+    const existing = byCommitment.get(row.commitmentId);
+    if (!existing) {
+      byCommitment.set(row.commitmentId, { ...row, amount: row.amount });
+      continue;
+    }
+    existing.amount += row.amount;
+    const existingTime = new Date(existing.paidAt).getTime();
+    const rowTime = new Date(row.paidAt).getTime();
+    if (rowTime >= existingTime) {
+      existing.id = row.id;
+      existing.paidAt = row.paidAt;
+      existing.method = row.method;
+      existing.reference = row.reference;
+      existing.notes = row.notes;
+      existing.publicCode = row.publicCode;
+      existing.personLabel = row.personLabel;
+      existing.projectId = row.projectId;
+      existing.projectName = row.projectName;
+      existing.studioName = row.studioName;
+      existing.commitmentStatus = row.commitmentStatus;
+    }
+  }
+  return [...byCommitment.values()].sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime());
 }
 
 type PendingProjectLink = {
@@ -3355,11 +3381,12 @@ function pendingLinkLabel(link: PendingProjectLink | undefined): string {
 
 async function pendingPaymentsBoardPayload(ctx: ViewCtx): Promise<DiscordPayload> {
   const rows = await getPendingPaymentsForDiscord();
-  const pendingRows = rows.filter((row) => row.status === "Pending");
-  const summary = summarizePendingPayments(rows);
+  const pendingRows = aggregatePendingCommitmentRows(rows);
+  const pendingCount = pendingRows.length;
+  const pendingTotal = pendingRows.reduce((sum, row) => sum + row.amount, 0);
   const projectLinks = await getPendingProjectLinkMap(pendingRows.map((row) => row.projectId));
 
-  if (summary.count === 0) {
+  if (pendingCount === 0) {
     return {
       embeds: [
         makeEmbed(ctx, {
@@ -3372,6 +3399,11 @@ async function pendingPaymentsBoardPayload(ctx: ViewCtx): Promise<DiscordPayload
           ],
           ...thumbnail(ctx, ASSET_FOREST_MARK),
         }),
+      ],
+      components: [
+        row(
+          button({ id: "pending:resync", label: "Resync", style: BTN_SECONDARY, emoji: "🔄" }),
+        ),
       ],
     };
   }
@@ -3398,7 +3430,7 @@ async function pendingPaymentsBoardPayload(ctx: ViewCtx): Promise<DiscordPayload
     };
   });
 
-  const remaining = summary.rows.length - visibleRows.length;
+  const remaining = pendingRows.length - visibleRows.length;
   return {
     embeds: [
       makeEmbed(ctx, {
@@ -3406,13 +3438,18 @@ async function pendingPaymentsBoardPayload(ctx: ViewCtx): Promise<DiscordPayload
         description: `Coffee queue for payouts waiting to be sent · ${relTs(new Date())}`,
         color: COLOR_GOLD,
         fields: [
-          { name: "Pending", value: heroNumber(String(summary.count), "payment requests", ANSI.BOLD_YELLOW), inline: true },
-          { name: "Total", value: heroNumber(fmtCompactUsd(summary.total), "awaiting payment", ANSI.BOLD_YELLOW), inline: true },
+          { name: "Pending", value: heroNumber(String(pendingCount), "payment requests", ANSI.BOLD_YELLOW), inline: true },
+          { name: "Total", value: heroNumber(fmtCompactUsd(pendingTotal), "awaiting payment", ANSI.BOLD_YELLOW), inline: true },
           ...(remaining > 0 ? [{ name: "More", value: `${remaining} additional payment${remaining === 1 ? "" : "s"} not shown here`, inline: true }] : []),
           ...itemFields,
         ],
         ...thumbnail(ctx, ASSET_FOREST_MARK),
       }),
+    ],
+    components: [
+      row(
+        button({ id: "pending:resync", label: "Resync", style: BTN_SECONDARY, emoji: "🔄" }),
+      ),
     ],
   };
 }
@@ -4135,7 +4172,10 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
   }
   if (name === "pending") {
     const search = optionString(interaction, "search").trim();
-    if (!search) return await pendingPaymentsView(ctx);
+    if (!search) {
+      await syncPendingPaymentsBoard();
+      return await pendingPaymentsView(ctx);
+    }
     return runCommitmentSearchAction(ctx, search, {
       kind: "pending",
       amount: optionUsd(interaction, "amount"),
@@ -4273,7 +4313,8 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
     if (!c) {
       return errorPayload(ctx, "Commitment not found", "That payment line could not be found.", COLOR_GOLD);
     }
-  await db.insert(payments).values({
+    await clearPendingPaymentsForCommitment(c.id);
+    await db.insert(payments).values({
       commitmentId: c.id,
       amount: amountStr,
       paidAt: new Date(),
@@ -4284,6 +4325,7 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
     revalidatePath("/admin/payments");
     revalidatePath("/admin/commitments");
     revalidatePath(`/admin/projects/${c.projectId}`);
+    void syncPendingPaymentsBoard();
     return {
       embeds: [
         makeEmbed(ctx, {
@@ -5688,6 +5730,14 @@ export async function POST(request: Request) {
         () => runCommitmentSearchAction(ctx, "", { kind: "pending" }),
         () => errorPayload(ctx, "Pending picker failed", "Something went wrong loading eligible commitments."),
       );
+      return updateMessageResponse(payload);
+    }
+
+    if (raw === "pending:resync") {
+      await syncPendingPaymentsBoard();
+      const payload = ctx.channelId === PENDING_BOARD_CHANNEL_ID
+        ? await pendingPaymentsBoardPayload(ctx)
+        : await pendingPaymentsView(ctx);
       return updateMessageResponse(payload);
     }
 

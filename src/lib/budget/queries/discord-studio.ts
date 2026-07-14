@@ -737,6 +737,7 @@ export type DiscordPendingPaymentRow = {
   projectName: string;
   studioName: string;
   commitmentId: string;
+  commitmentStatus: string;
   publicCode: string | null;
   personLabel: string;
   amount: number;
@@ -860,6 +861,7 @@ export async function getPendingPaymentsForDiscord(): Promise<DiscordPendingPaym
       projectName: projects.name,
       studioName: studios.name,
       commitmentId: commitments.id,
+      commitmentStatus: commitments.status,
       publicCode: commitments.publicCode,
       personLabel: commitments.personLabel,
       amount: payments.amount,
