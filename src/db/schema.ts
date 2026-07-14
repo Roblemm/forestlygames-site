@@ -1,6 +1,7 @@
 import {
   boolean,
   date,
+  index,
   integer,
   jsonb,
   numeric,
@@ -79,7 +80,14 @@ export const projects = pgTable("projects", {
   archivedAt: timestamp("archived_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({
+  studioStatusIdx: index("projects_studio_status_idx").on(
+    table.owningStudioId,
+    table.isOverhead,
+    table.status,
+    table.archivedAt,
+  ),
+}));
 
 export const adminActivityLog = pgTable("admin_activity_log", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -95,7 +103,16 @@ export const adminActivityLog = pgTable("admin_activity_log", {
   after: jsonb("after").$type<Record<string, unknown>>(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({
+  actorUserCreatedAtIdx: index("admin_activity_actor_user_created_at_idx").on(
+    table.actorUserId,
+    table.createdAt,
+  ),
+  actorLabelCreatedAtIdx: index("admin_activity_actor_label_created_at_idx").on(
+    table.actorLabel,
+    table.createdAt,
+  ),
+}));
 
 export const projectActivityLog = pgTable("project_activity_log", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -127,7 +144,18 @@ export const commitments = pgTable("commitments", {
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({
+  projectStatusDueDateIdx: index("commitments_project_status_due_date_idx").on(
+    table.projectId,
+    table.status,
+    table.dueDate,
+  ),
+  projectAgreementReviewIdx: index("commitments_project_agreement_review_idx").on(
+    table.projectId,
+    table.agreementNeedsReview,
+    table.status,
+  ),
+}));
 
 export const payments = pgTable("payments", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -141,7 +169,13 @@ export const payments = pgTable("payments", {
   notes: text("notes"),
   status: text("status").notNull().default("Recorded"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({
+  commitmentStatusPaidAtIdx: index("payments_commitment_status_paid_at_idx").on(
+    table.commitmentId,
+    table.status,
+    table.paidAt,
+  ),
+}));
 
 export const resourceLines = pgTable("resource_lines", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -304,7 +338,13 @@ export const agreementThreads = pgTable("agreement_threads", {
   ownerAgreedAt: timestamp("owner_agreed_at", { withTimezone: true }),
   signoffMessageId: text("signoff_message_id"),
   notes: text("notes"),
-});
+}, (table) => ({
+  projectUserCreatedAtIdx: index("agreement_threads_project_user_created_at_idx").on(
+    table.projectId,
+    table.discordUserId,
+    table.createdAt,
+  ),
+}));
 
 export const projectOnboardings = pgTable("project_onboardings", {
   id: uuid("id").defaultRandom().primaryKey(),

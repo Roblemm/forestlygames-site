@@ -5,19 +5,19 @@
 export const guildCommands = [
   {
     name: "pay",
-    description: "Guided wizard: pick studio → project → commitment → method, then record a payment",
+    description: "Guided flow: pick a studio, project, commitment, and payment method, then record the payout",
     type: 1,
     default_member_permissions: "0",
   },
   {
     name: "hire",
-    description: "Guided wizard: pick studio → project → currency, then create a USD or Robux commitment",
+    description: "Guided flow: pick a studio, project, and currency, then create a new commitment",
     type: 1,
     default_member_permissions: "0",
   },
   {
     name: "commitments",
-    description: "List commitments and their status in a Discord-friendly view",
+    description: "List commitments and their current status in a Discord-friendly view",
     type: 1,
     default_member_permissions: "0",
   },
@@ -26,9 +26,7 @@ export const guildCommands = [
     description: "Open a commitment panel from a searchable picker",
     type: 1,
     default_member_permissions: "0",
-    options: [
-      { name: "search", description: "Search by project or person", type: 3, required: false },
-    ],
+    options: [{ name: "search", description: "Search by project or person", type: 3, required: false }],
   },
   {
     name: "pending",
@@ -37,8 +35,8 @@ export const guildCommands = [
     default_member_permissions: "0",
     options: [
       { name: "search", description: "Search by project or person to mark pending", type: 3, required: false },
-      { name: "amount", description: "Amount USD, defaults to remaining balance", type: 3, required: false },
-      { name: "method", description: "Payment method/account", type: 3, required: false },
+      { name: "amount", description: "Amount in USD, defaults to the remaining balance", type: 3, required: false },
+      { name: "method", description: "Payment method or account", type: 3, required: false },
     ],
   },
   {
@@ -48,8 +46,8 @@ export const guildCommands = [
     default_member_permissions: "0",
     options: [
       { name: "search", description: "Search by project or person to mark paid", type: 3, required: false },
-      { name: "amount", description: "Amount USD, defaults to remaining balance", type: 3, required: false },
-      { name: "method", description: "Payment method/account", type: 3, required: false },
+      { name: "amount", description: "Amount in USD, defaults to the remaining balance", type: 3, required: false },
+      { name: "method", description: "Payment method or account", type: 3, required: false },
       { name: "reference", description: "Payment reference", type: 3, required: false },
     ],
   },
@@ -61,18 +59,18 @@ export const guildCommands = [
     options: [
       { name: "name", description: "Project name", type: 3, required: true },
       { name: "studio", description: "Studio slug, defaults to gmg", type: 3, required: false },
-      { name: "budget", description: "Project budget USD", type: 3, required: false },
+      { name: "budget", description: "Project budget in USD", type: 3, required: false },
     ],
   },
   {
     name: "projects",
-    description: "Open a project budget panel with commitment add and edit actions",
+    description: "Open a project panel with commitment add and edit actions",
     type: 1,
     default_member_permissions: "0",
   },
   {
     name: "view",
-    description: "Open the project budget picker and admin-style budget views",
+    description: "Open the project picker and browse budget views",
     type: 1,
     default_member_permissions: "0",
   },
@@ -84,13 +82,13 @@ export const guildCommands = [
   },
   {
     name: "resources",
-    description: "Summarize liquid resources and payment accounts",
+    description: "Summarize available funds and payment accounts",
     type: 1,
     default_member_permissions: "0",
   },
   {
     name: "reviews",
-    description: "List commitments with agreements needing review",
+    description: "List commitments with agreements that still need review",
     type: 1,
     default_member_permissions: "0",
   },
@@ -98,17 +96,13 @@ export const guildCommands = [
     name: "onboard",
     description: "Start onboarding a new hire with a guided project picker",
     type: 1,
-    options: [
-      { name: "person", description: "The hire to onboard", type: 6, required: true },
-    ],
+    options: [{ name: "person", description: "The hire to onboard", type: 6, required: true }],
   },
   {
     name: "begin-agreement",
-    description: "Run inside the onboarding agreement thread to start terms for a hire",
+    description: "Run inside the onboarding agreement thread to start agreement terms for a hire",
     type: 1,
-    options: [
-      { name: "person", description: "The hire this agreement is for", type: 6, required: true },
-    ],
+    options: [{ name: "person", description: "The hire this agreement is for", type: 6, required: true }],
   },
   {
     name: "initiate",
@@ -121,19 +115,15 @@ export const guildCommands = [
   },
   {
     name: "add-here",
-    description: "Add a member to the project thread this command is run in",
+    description: "Add a member to the current project thread",
     type: 1,
-    options: [
-      { name: "person", description: "The member to add to this thread", type: 6, required: true },
-    ],
+    options: [{ name: "person", description: "The member to add to this thread", type: 6, required: true }],
   },
   {
     name: "remove-here",
-    description: "Remove a member from the project thread this command is run in",
+    description: "Remove a member from the current project thread",
     type: 1,
-    options: [
-      { name: "person", description: "The member to remove from this thread", type: 6, required: true },
-    ],
+    options: [{ name: "person", description: "The member to remove from this thread", type: 6, required: true }],
   },
   {
     name: "ops",
@@ -172,7 +162,7 @@ export const guildCommands = [
       },
       {
         name: "settings",
-        description: "Show ops bot routing and worker settings",
+        description: "Show bot routing and worker settings",
         type: 1,
       },
       {
@@ -195,7 +185,7 @@ export const guildCommands = [
       },
       {
         name: "summary",
-        description: "Ops extraction summary — decisions, blockers, action items across projects",
+        description: "Ops extraction summary - decisions, blockers, and action items across projects",
         type: 1,
         options: [
           { name: "project", description: "Filter by project name (partial match)", type: 3, required: false },
@@ -204,17 +194,17 @@ export const guildCommands = [
       },
       {
         name: "extract",
-        description: "Show last AI extraction sync state per linked channel",
+        description: "Show the latest AI extraction sync state per linked channel",
         type: 1,
       },
       {
         name: "threads",
-        description: "Show last known thread join count from the worker startup",
+        description: "Show the last known thread join count from worker startup",
         type: 1,
       },
       {
         name: "autosync",
-        description: "AI-match unlinked projects to Discord channels by name — confirm each one",
+        description: "AI-match unlinked projects to Discord channels by name and confirm each one",
         type: 1,
       },
     ],

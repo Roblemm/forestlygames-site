@@ -1015,11 +1015,11 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
 
   const options = [
     ...roles.slice(0, 24).map((r) => ({
-      label: `${r.role} — reserved ${fmtUsd(Number(r.reservedUsd))}`.slice(0, 100),
+      label: `${r.role} - reserved ${fmtUsd(Number(r.reservedUsd))}`.slice(0, 100),
       value: r.id,
       description: "Fill this pre-planned budget line",
     })),
-    { label: "➕ New budget line", value: "new", description: "No open role — create a fresh commitment" },
+    { label: "+ New budget line", value: "new", description: "No open role - create a fresh commitment" },
   ];
 
   if (roles.length === 0) {
@@ -1037,7 +1037,7 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
     flags: EPHEMERAL,
     embeds: [
       embed({
-        title: `Agreement · ${person.label}`,
+        title: `Agreement - ${person.label}`,
         description: `Added <@${person.id}> to this thread.\nPick the budget line this hire fills, then enter the terms.`,
         color: COLOR.azure,
       }),
@@ -1046,14 +1046,14 @@ export async function handleBeginAgreementCommand(i: RawInteraction): Promise<Pa
       actionRow({
         type: 3,
         custom_id: `onb:agrline:${onboarding.id}`,
-        placeholder: "Choose a budget item…",
+        placeholder: "Choose a budget item...",
         options,
       }),
     ],
   };
 }
 
-export async function handleBeginAgreementButton(onboardingId: string, threadId: string, actorId: string, actorLabel: string): Promise<Payload> {
+export async function handleBeginAgreementButton(onboardingId: string, threadId: string, actorId: string): Promise<Payload> {
   const db = getDb();
   const [onboarding] = await db.select().from(projectOnboardings).where(eq(projectOnboardings.id, onboardingId)).limit(1);
   if (!onboarding) {
@@ -1098,11 +1098,11 @@ export async function handleBeginAgreementButton(onboardingId: string, threadId:
 
   const options = [
     ...roles.slice(0, 24).map((r) => ({
-      label: `${r.role} â€” reserved ${fmtUsd(Number(r.reservedUsd))}`.slice(0, 100),
+      label: `${r.role} - reserved ${fmtUsd(Number(r.reservedUsd))}`.slice(0, 100),
       value: r.id,
       description: "Fill this pre-planned budget line",
     })),
-    { label: "âž• New budget line", value: "new", description: "No open role â€” create a fresh commitment" },
+    { label: "+ New budget line", value: "new", description: "No open role - create a fresh commitment" },
   ];
 
   if (roles.length === 0) {
@@ -1120,7 +1120,7 @@ export async function handleBeginAgreementButton(onboardingId: string, threadId:
     flags: EPHEMERAL,
     embeds: [
       embed({
-        title: `Agreement Â· ${personLabel}`,
+        title: `Agreement - ${personLabel}`,
         description: `Added <@${personId}> to this thread.\nPick the budget line this hire fills, then enter the terms.`,
         color: COLOR.azure,
       }),
@@ -1129,7 +1129,7 @@ export async function handleBeginAgreementButton(onboardingId: string, threadId:
       actionRow({
         type: 3,
         custom_id: `onb:agrline:${onboarding.id}`,
-        placeholder: "Choose a budget itemâ€¦",
+        placeholder: "Choose a budget item...",
         options,
       }),
     ],
@@ -1429,7 +1429,7 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
     if (!ctx) {
       return ephemeral({ title: "Expired", description: "This onboarding thread is no longer active.", color: COLOR.gold });
     }
-    return handleBeginAgreementButton(onboardingId, ctx.agreement.threadId, callerId(i ?? ({} as RawInteraction)), interactionUserLabel(i ?? ({} as RawInteraction)));
+    return handleBeginAgreementButton(onboardingId, ctx.agreement.threadId, callerId(i ?? ({} as RawInteraction)));
   }
 
   if (kind === "projectpage") {

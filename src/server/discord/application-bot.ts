@@ -10,7 +10,7 @@ We encourage you to continue improving your skills and feel free to apply again 
 
 Thank you again for your interest in the project, and we wish you the best moving forward.
 
-— ForestlyGames' Hiring Team`;
+- ForestlyGames Hiring Team`;
 
 const DISCORD_API = "https://discord.com/api/v10";
 const GILBERT_BOT_ID = "1325579039888511056";
@@ -747,11 +747,7 @@ export async function resolveApplicantDisplayName(input: {
 }): Promise<string> {
   const options = { token: input.token, fetcher: input.fetcher };
   const channel = await fetchDiscordChannel(input.channelId, options);
-  const [initialMessages, recentMessages] = await Promise.all([
-    fetchDiscordMessages(input.channelId, options, `limit=25&after=${input.channelId}`).catch(() => []),
-    fetchDiscordMessages(input.channelId, options).catch(() => []),
-  ]);
-  const messages = dedupeMessages([...initialMessages, ...recentMessages]);
+  const messages = await fetchRelevantThreadMessages(input.channelId, options);
 
   const mentionedApplicant = await applicantFromMentions(input.guildId, messages, options);
   if (mentionedApplicant) return mentionedApplicant;
@@ -790,11 +786,9 @@ export async function resolveApplicationRole(input: {
   if (threadRole) return threadRole;
 
   const options = { token: input.token, fetcher: input.fetcher };
-  const [initialMessages, recentMessages] = await Promise.all([
-    fetchDiscordMessages(input.channelId, options, `limit=25&after=${input.channelId}`).catch(() => []),
-    fetchDiscordMessages(input.channelId, options).catch(() => []),
-  ]);
-  const roleFromEmbed = extractRoleFromApplicationEmbeds(dedupeMessages([...initialMessages, ...recentMessages]));
+  const roleFromEmbed = extractRoleFromApplicationEmbeds(
+    await fetchRelevantThreadMessages(input.channelId, options),
+  );
   if (roleFromEmbed) return roleFromEmbed;
 
   return null;
@@ -893,6 +887,17 @@ function cleanApplicationRoleValue(value: string): string | null {
   return cleaned || null;
 }
 
+async function fetchRelevantThreadMessages(
+  channelId: string,
+  options: RequestOptions,
+): Promise<DiscordMessage[]> {
+  const [initialMessages, recentMessages] = await Promise.all([
+    fetchDiscordMessages(channelId, options, `limit=25&after=${channelId}`).catch(() => []),
+    fetchDiscordMessages(channelId, options).catch(() => []),
+  ]);
+  return dedupeMessages([...initialMessages, ...recentMessages]);
+}
+
 function dedupeMessages(messages: DiscordMessage[]): DiscordMessage[] {
   const seen = new Set<string>();
   const result: DiscordMessage[] = [];
@@ -907,7 +912,7 @@ function dedupeMessages(messages: DiscordMessage[]): DiscordMessage[] {
 function displayNameFromThreadName(name?: string): string | null {
   const trimmed = (name ?? "").trim();
   if (!trimmed) return null;
-  const withoutPrefix = trimmed.replace(/^(?:❌|🔵|x|X)[-\s]+/, "");
+  const withoutPrefix = stripReviewTokens(stripQueueMarker(stripThreadPrefix(trimmed)));
   const firstPart = withoutPrefix.split("-")[0]?.trim();
   return firstPart || null;
 }
