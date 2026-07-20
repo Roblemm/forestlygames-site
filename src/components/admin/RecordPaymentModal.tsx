@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { createPaymentAction } from "@/app/admin/actions/payments";
+import { AdminModalPortal } from "@/components/admin/AdminModalPortal";
 import { toMoneyInputString } from "@/lib/format-money";
 import { FORM_LABELS } from "@/lib/ops/ui-copy";
 
@@ -64,11 +65,12 @@ export function RecordPaymentModal({
     defaultMethod && accountNames.includes(defaultMethod) ? defaultMethod : "";
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
-      role="presentation"
-      onClick={onClose}
-    >
+    <AdminModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+        role="presentation"
+        onClick={onClose}
+      >
       <div
         role="dialog"
         aria-modal="true"
@@ -151,6 +153,7 @@ export function RecordPaymentModal({
           </div>
         </form>
       </div>
-    </div>
+      </div>
+    </AdminModalPortal>
   );
 }

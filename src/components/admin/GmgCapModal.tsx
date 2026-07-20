@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { updateGmgCapAction } from "@/app/admin/actions/settings";
+import { AdminModalPortal } from "@/components/admin/AdminModalPortal";
 
 export function GmgCapModal({ defaultCap }: { defaultCap: string }) {
   const router = useRouter();
@@ -42,11 +43,12 @@ export function GmgCapModal({ defaultCap }: { defaultCap: string }) {
         Adjust cap
       </button>
       {open ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
-          role="presentation"
-          onClick={() => setOpen(false)}
-        >
+        <AdminModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+            role="presentation"
+            onClick={() => setOpen(false)}
+          >
           <div
             role="dialog"
             aria-modal="true"
@@ -69,7 +71,8 @@ export function GmgCapModal({ defaultCap }: { defaultCap: string }) {
               </div>
             </form>
           </div>
-        </div>
+          </div>
+        </AdminModalPortal>
       ) : null}
     </>
   );

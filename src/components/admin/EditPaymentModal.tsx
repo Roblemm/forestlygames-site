@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { updatePaymentAction } from "@/app/admin/actions/payments";
+import { AdminModalPortal } from "@/components/admin/AdminModalPortal";
 import { toMoneyInputString } from "@/lib/format-money";
 import { FORM_LABELS } from "@/lib/ops/ui-copy";
 import type { PaymentStatus } from "@/lib/budget/payment-status";
@@ -60,11 +61,12 @@ export function EditPaymentModal({
   }, [onClose]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
-      role="presentation"
-      onClick={onClose}
-    >
+    <AdminModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+        role="presentation"
+        onClick={onClose}
+      >
       <div
         role="dialog"
         aria-modal="true"
@@ -144,6 +146,7 @@ export function EditPaymentModal({
           </div>
         </form>
       </div>
-    </div>
+      </div>
+    </AdminModalPortal>
   );
 }

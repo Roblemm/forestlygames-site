@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { AdminModalPortal } from "@/components/admin/AdminModalPortal";
+
 export function AdminHelpModal({ title, body }: { title: string; body: string }) {
   const [open, setOpen] = useState(false);
 
@@ -27,11 +29,12 @@ export function AdminHelpModal({ title, body }: { title: string; body: string })
         ?
       </button>
       {open ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
-          role="presentation"
-          onClick={close}
-        >
+        <AdminModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+            role="presentation"
+            onClick={close}
+          >
           <div
             role="dialog"
             aria-modal="true"
@@ -50,7 +53,8 @@ export function AdminHelpModal({ title, body }: { title: string; body: string })
             </div>
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-400">{body}</p>
           </div>
-        </div>
+          </div>
+        </AdminModalPortal>
       ) : null}
     </>
   );

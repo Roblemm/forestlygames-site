@@ -49,6 +49,7 @@ import {
   type DiscordProjectCommitmentRow,
 } from "@/lib/budget/queries";
 import { syncCommitmentPaidStatusFromLedger } from "@/lib/budget/payment-ledger";
+import { replacePendingPayment } from "@/lib/budget/pending-payments";
 import {
   composeDiscordCommitmentLabel,
   describeDiscordCommitmentIdentity,
@@ -3796,15 +3797,23 @@ async function createCommitmentPayment(opts: {
   const db = getDb();
   if (opts.status === "Recorded") {
     await clearPendingPaymentsForCommitment(item.id);
+    await db.insert(payments).values({
+      commitmentId: item.id,
+      amount: amount.toFixed(2),
+      paidAt: new Date(),
+      status: opts.status,
+      method: opts.method?.trim() || null,
+      reference: opts.reference?.trim() || null,
+    });
+  } else {
+    await replacePendingPayment(db, {
+      commitmentId: item.id,
+      amount: amount.toFixed(2),
+      paidAt: new Date(),
+      method: opts.method?.trim() || null,
+      reference: opts.reference?.trim() || null,
+    });
   }
-  await db.insert(payments).values({
-    commitmentId: item.id,
-    amount: amount.toFixed(2),
-    paidAt: new Date(),
-    status: opts.status,
-    method: opts.method?.trim() || null,
-    reference: opts.reference?.trim() || null,
-  });
   if (opts.status === "Recorded") await syncCommitmentPaidStatusFromLedger(db, item.id);
   revalidatePath("/admin");
   revalidatePath("/admin/payments");
@@ -4857,12 +4866,10 @@ async function maybeNotifyCoffeeAboutInitiation(initiationId: string): Promise<v
   if (!item) return;
   const db = getDb();
 
-  await clearPendingPaymentsForCommitment(initiation.commitmentId);
-  await db.insert(payments).values({
+  await replacePendingPayment(db, {
     commitmentId: initiation.commitmentId,
     amount: item.remaining.toFixed(2),
     paidAt: new Date(),
-    status: "Pending",
     method: "Coffee",
     notes: initiation.hirePaymentDetails?.trim() ? `Initiated payout details: ${initiation.hirePaymentDetails.trim()}` : "Initiated payout",
   });
@@ -5090,6 +5097,7 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
     storedAmountUsd = usd;
   }
 
+  await clearPendingPaymentsForCommitment(commitment.id);
   await db.insert(payments).values({
     commitmentId: commitment.id,
     amount: storedAmountUsd.toFixed(2),

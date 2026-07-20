@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
 import { deletePaymentAction } from "@/app/admin/actions/payments";
+import { AdminModalPortal } from "@/components/admin/AdminModalPortal";
 import { ColumnHint } from "@/components/admin/ColumnHint";
 import { EditPaymentModal } from "@/components/admin/EditPaymentModal";
 import { ProjectPill } from "@/components/admin/ProjectPill";
@@ -153,11 +154,12 @@ export function PaymentsPanel({
       {editing ? <EditPaymentModal row={editing} accountNames={accountNames} onClose={() => setEditing(null)} /> : null}
 
       {deleting ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          role="presentation"
-          onClick={() => setDeleting(null)}
-        >
+        <AdminModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+            role="presentation"
+            onClick={() => setDeleting(null)}
+          >
           <div
             role="dialog"
             aria-modal="true"
@@ -186,7 +188,8 @@ export function PaymentsPanel({
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </AdminModalPortal>
       ) : null}
     </>
   );

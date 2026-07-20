@@ -10,9 +10,10 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 
 export const budgetPolicyEnum = pgEnum("budget_policy", ["flexible", "hard_cap"]);
 export const budgetRuleEnum = pgEnum("budget_rule", ["normal", "paid_only"]);
@@ -175,6 +176,9 @@ export const payments = pgTable("payments", {
     table.status,
     table.paidAt,
   ),
+  onePendingPerCommitmentIdx: uniqueIndex("payments_one_pending_per_commitment_idx")
+    .on(table.commitmentId)
+    .where(sql`${table.status} = 'Pending'`),
 }));
 
 export const resourceLines = pgTable("resource_lines", {
