@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { updateCommitmentAction } from "@/app/admin/actions/commitments";
+import { AdminModalPortal } from "@/components/admin/AdminModalPortal";
 import { ColumnHint } from "@/components/admin/ColumnHint";
 import { CommitmentStatusPill } from "@/components/admin/CommitmentStatusPill";
 import { formSignature } from "@/lib/admin-form-serialize";
@@ -160,11 +161,12 @@ export function CommitmentEditModal({
   }, [syncFromForm]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
-      role="presentation"
-      onClick={requestClose}
-    >
+    <AdminModalPortal>
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+        role="presentation"
+        onClick={requestClose}
+      >
       <div
         role="dialog"
         aria-modal="true"
@@ -348,6 +350,7 @@ export function CommitmentEditModal({
           </div>
         </form>
       </div>
-    </div>
+      </div>
+    </AdminModalPortal>
   );
 }

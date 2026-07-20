@@ -17,6 +17,7 @@ import { ColumnHint } from "@/components/admin/ColumnHint";
 import { CommitmentAmountDisplay } from "@/components/admin/CommitmentAmountDisplay";
 import { CommitmentBudgetLineBadge, CommitmentOpenRoleBadge } from "@/components/admin/CommitmentPersonSlotCell";
 import { CommitmentEditModal, type CommitmentEditTarget, type CommitmentProjectOption } from "@/components/admin/CommitmentEditModal";
+import { AdminModalPortal } from "@/components/admin/AdminModalPortal";
 import { CommitmentOverdueNotice } from "@/components/admin/CommitmentOverdueNotice";
 import { CommitmentStatusPill } from "@/components/admin/CommitmentStatusPill";
 import { EditPaymentModal, type EditablePaymentRow } from "@/components/admin/EditPaymentModal";
@@ -401,7 +402,8 @@ function AddCommitmentModal({
   }, [requestClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]" role="presentation" onClick={requestClose}>
+    <AdminModalPortal>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]" role="presentation" onClick={requestClose}>
       <div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-950 p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 className="text-lg font-semibold text-white">{FORM_LABELS.newCommitmentTitle}</h2>
@@ -460,7 +462,8 @@ function AddCommitmentModal({
           </div>
         </form>
       </div>
-    </div>
+      </div>
+    </AdminModalPortal>
   );
 }
 
@@ -1079,7 +1082,8 @@ export function ProjectWorkspace({
       ) : null}
       {editingPayment ? <EditPaymentModal row={editingPayment} accountNames={accountNames} onClose={() => setEditingPayment(null)} /> : null}
       {deletingPayment ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation" onClick={() => setDeletingPayment(null)}>
+        <AdminModalPortal>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation" onClick={() => setDeletingPayment(null)}>
           <div role="dialog" aria-modal="true" className="max-w-sm rounded-xl border border-zinc-700 bg-zinc-950 p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
             <p className="text-sm text-zinc-300">Delete this payment ({formatUsd(moneyToNumber(deletingPayment.amount))})?</p>
             <div className="mt-4 flex gap-2">
@@ -1087,7 +1091,8 @@ export function ProjectWorkspace({
               <button type="button" onClick={() => setDeletingPayment(null)} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm text-zinc-300">Cancel</button>
             </div>
           </div>
-        </div>
+          </div>
+        </AdminModalPortal>
       ) : null}
     </div>
   );

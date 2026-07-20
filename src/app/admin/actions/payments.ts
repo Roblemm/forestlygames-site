@@ -8,11 +8,12 @@ import { getDb } from "@/db";
 import { commitments, payments, projects } from "@/db/schema";
 import { toNumber } from "@/lib/budget/numbers";
 import { syncCommitmentPaidStatusFromLedger } from "@/lib/budget/payment-ledger";
+import { replacePendingPayment } from "@/lib/budget/pending-payments";
 import { paymentSnapshotForActivity, summarizePaymentChanges } from "@/lib/ops/activity-display";
 import { recordProjectActivity } from "@/lib/ops/project-activity";
 import { formatUsd } from "@/lib/format-money";
 import { parsePaymentStatus } from "@/lib/budget/payment-status";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 export async function createPaymentAction(commitmentId: string, projectId: string, formData: FormData) {
   const session = await requireAuth();
@@ -32,15 +33,22 @@ export async function createPaymentAction(commitmentId: string, projectId: strin
   }
 
   const paidAt = paidAtRaw.length > 0 ? new Date(paidAtRaw) : new Date();
-  await db.insert(payments).values({
-    commitmentId,
-    amount,
-    paidAt,
-    method,
-    reference,
-    notes,
-    status,
-  });
+  if (status === "Pending") {
+    await replacePendingPayment(db, { commitmentId, amount, paidAt, method, reference, notes });
+  } else {
+    await db
+      .delete(payments)
+      .where(and(eq(payments.commitmentId, commitmentId), eq(payments.status, "Pending")));
+    await db.insert(payments).values({
+      commitmentId,
+      amount,
+      paidAt,
+      method,
+      reference,
+      notes,
+      status,
+    });
+  }
   await syncCommitmentPaidStatusFromLedger(db, commitmentId);
 
   const afterSnap = paymentSnapshotForActivity({
@@ -88,6 +96,15 @@ export async function updatePaymentAction(paymentId: string, formData: FormData)
   const beforeSnap = paymentSnapshotForActivity(row as unknown as Record<string, unknown>);
   const nextPaidAt = paidAtRaw.length > 0 ? new Date(paidAtRaw) : row.paidAt;
 
+  await db
+    .delete(payments)
+    .where(
+      and(
+        eq(payments.commitmentId, row.commitmentId),
+        eq(payments.status, "Pending"),
+        ne(payments.id, paymentId),
+      ),
+    );
   await db
     .update(payments)
     .set({
