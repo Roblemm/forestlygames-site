@@ -1483,6 +1483,7 @@ export const __discordRouteTestHooks = {
   parseHireTypeSelection,
   buildHireModalCustomId,
   parseHireModalCustomId,
+  paymentInitiationInstructionsMessage,
   buildPaymentInitiationMessage,
   setCommitmentStatus,
   clearPendingPaymentsForCommitment,
@@ -3545,16 +3546,16 @@ function paymentInitiationReadyForCoffee(initiation: PaymentInitiationView): boo
   return !!initiation.hireProvidedAt && !!initiation.ownerApprovedAt && !initiation.coffeePaidAt;
 }
 
-type PaymentInitiationMethod = "paypal" | "wise" | "crypto" | "other";
+type PaymentInitiationMethod = "paypal" | "wise" | "solana" | "other";
 
 function parsePaymentInitiationMethod(value: string): PaymentInitiationMethod | null {
-  return value === "paypal" || value === "wise" || value === "crypto" || value === "other" ? value : null;
+  return value === "paypal" || value === "wise" || value === "solana" || value === "other" ? value : null;
 }
 
 function paymentInitiationMethodLabel(method: PaymentInitiationMethod): string {
   if (method === "paypal") return "PayPal";
   if (method === "wise") return "Wise";
-  if (method === "crypto") return "Crypto";
+  if (method === "solana") return "Crypto via Solana";
   return "Other";
 }
 
@@ -3575,8 +3576,7 @@ function buildPaymentInitiationMessage(
     embeds: [
       makeEmbed(ctx, {
         title: `Initiate payment · ${clip(commitmentDisplayName(item.personLabel, 60), 80)}`,
-        description:
-          "This payment uses a 3-step checkoff. The hire adds payment details, an owner approves it, then Coffee marks it paid.",
+        description: "Live payment status. This card updates as each payout step is completed.",
         color: coffeeDone ? COLOR_CANOPY : paymentInitiationReadyForCoffee(initiation) ? COLOR_GOLD : COLOR_FOREST,
         fields: [
           { name: "Commitment", value: item.publicCode ? `${commitmentDisplayName(item.personLabel, 40)}\n\`${item.publicCode}\`` : commitmentDisplayName(item.personLabel, 40), inline: true },
@@ -3600,6 +3600,30 @@ function buildPaymentInitiationMessage(
   };
 }
 
+function paymentInitiationInstructionsMessage(
+  ctx: ViewCtx,
+  initiation: PaymentInitiationView,
+): DiscordPayload {
+  return {
+    content: `Payment initiation started for <@${initiation.hireDiscordUserId}>.`,
+    embeds: [
+      makeEmbed(ctx, {
+        title: "Payment initiation · instructions",
+        description: "This is the permanent payout guide. Use the live status card below to complete each step.",
+        color: COLOR_AZURE,
+        fields: [
+          { name: "1. Hire details", value: "The hire selects **Enter payment details** on the live status card and supplies their payment information.", inline: false },
+          { name: "2. Owner approval", value: "An owner verifies the details and selects **Owner approve**.", inline: false },
+          { name: "3. Coffee payout", value: "Coffee sends the payment and selects **Mark paid by Coffee**.", inline: false },
+          { name: "Payment standard", value: "PayPal, Wise, or crypto via Solana. Use Other only when none of the supported methods work.", inline: false },
+        ],
+        ...thumbnail(ctx, ASSET_LOGO),
+      }),
+    ],
+    allowed_mentions: { users: [initiation.hireDiscordUserId], parse: [] },
+  };
+}
+
 function paymentInitiationMethodPrompt(initiationId: string, ctx: ViewCtx): DiscordPayload {
   return {
     flags: EPHEMERAL,
@@ -3607,11 +3631,11 @@ function paymentInitiationMethodPrompt(initiationId: string, ctx: ViewCtx): Disc
       makeEmbed(ctx, {
         title: "Choose payment method",
         description:
-          "Enter your payment details. We accept PayPal, Wise, or crypto. Please include your preferred method and the exact account or wallet information needed to send payment.",
+          "Enter your payment details. We accept PayPal, Wise, or crypto via Solana. Please include your preferred method and the exact account or wallet information needed to send payment.",
         color: COLOR_AZURE,
         fields: [
-          { name: "Preferred choices", value: "PayPal, Wise, or Crypto", inline: true },
-          { name: "Other", value: "Not really supported, but you can still try it if needed.", inline: true },
+          { name: "Supported methods", value: "PayPal, Wise, or crypto via Solana", inline: true },
+          { name: "Exception", value: "Use Other only if none of the supported methods work for you.", inline: true },
           { name: "Links", value: "If your payment method supports links, you can paste the direct payment link.", inline: false },
         ],
       }),
@@ -3620,7 +3644,7 @@ function paymentInitiationMethodPrompt(initiationId: string, ctx: ViewCtx): Disc
       row(
         button({ id: `initiate:method:${initiationId}:paypal`, label: "PayPal", style: BTN_PRIMARY }),
         button({ id: `initiate:method:${initiationId}:wise`, label: "Wise", style: BTN_PRIMARY }),
-        button({ id: `initiate:method:${initiationId}:crypto`, label: "Crypto", style: BTN_PRIMARY }),
+        button({ id: `initiate:method:${initiationId}:solana`, label: "Solana crypto", style: BTN_PRIMARY }),
         button({ id: `initiate:method:${initiationId}:other`, label: "Other", style: BTN_SECONDARY }),
       ),
     ],
@@ -3635,19 +3659,19 @@ function paymentInitiationStructuredModal(
   const detailLabel =
     method === "paypal"
       ? "PayPal email, username, or payment link"
-      : method === "wise"
-        ? "Wise email, payment link, or recipient details"
-        : method === "crypto"
-          ? "Wallet address"
-          : "Account, payment link, or wallet details";
+        : method === "wise"
+          ? "Wise email, payment link, or recipient details"
+          : method === "solana"
+            ? "Solana wallet address"
+            : "Account, payment link, or wallet details";
   const detailPlaceholder =
     method === "paypal"
       ? "name@example.com, @username, or a PayPal payment link"
-      : method === "wise"
-        ? "Wise email, payment link, or exact recipient details"
-        : method === "crypto"
-          ? "Wallet address + network if needed"
-          : "Exact details needed to send payment";
+        : method === "wise"
+          ? "Wise email, payment link, or exact recipient details"
+          : method === "solana"
+            ? "Solana wallet address (base58)"
+            : "Exact details needed to send payment";
 
   return {
     custom_id: `${MODAL_INITIATE_DETAILS_PREFIX}${initiationId}:${method}`,
@@ -3669,7 +3693,7 @@ function paymentInitiationStructuredModal(
         id: "note",
         label: "Optional extra instructions",
         style: TEXT_INPUT_PARAGRAPH,
-        placeholder: method === "other" ? "If this is another method, explain exactly how to pay you." : "Optional note if needed",
+        placeholder: method === "other" ? "Explain exactly how to pay you." : "Optional note if needed",
         required: false,
         maxLength: 500,
       }),
@@ -3909,11 +3933,12 @@ async function createPaymentInitiationAction(
   const initiation = await getPaymentInitiationById(created.id);
   if (!initiation) return errorPayload(ctx, "Initiation failed", "The payment initiation could not be loaded after creation.", COLOR_DANGER);
   const message = buildPaymentInitiationMessage(ctx, item, initiation);
+  await discordBotWrite(`/channels/${channelId}/messages`, "POST", paymentInitiationInstructionsMessage(ctx, initiation));
   const posted = await discordBotWrite(`/channels/${channelId}/messages`, "POST", {
-    content: `Payment initiation started for <@${initiation.hireDiscordUserId}>.`,
+    content: "Live payment status",
     embeds: message.embeds,
     components: message.components,
-    allowed_mentions: { users: [initiation.hireDiscordUserId], parse: [] },
+    allowed_mentions: { parse: [] },
   });
   if (posted?.id) {
     await db
@@ -4896,7 +4921,10 @@ async function handlePaymentInitiationDetailsModal(interaction: DiscordInteracti
   }
 
   const values = modalValues(interaction);
-  const chosenMethod = parsePaymentInitiationMethod(methodRaw ?? "") ?? "other";
+  const chosenMethod = parsePaymentInitiationMethod(methodRaw ?? "");
+  if (!chosenMethod) {
+    return errorPayload(ctx, "Unsupported method", "Choose PayPal, Wise, crypto via Solana, or Other.", COLOR_GOLD);
+  }
   const preferredMethod = (values.method ?? "").trim() || paymentInitiationMethodLabel(chosenMethod);
   const paymentTarget = (values.payment_target ?? "").trim();
   const note = (values.note ?? "").trim();
@@ -4927,10 +4955,10 @@ async function handlePaymentInitiationDetailsModal(interaction: DiscordInteracti
   if (updated && item && updated.messageId) {
     const message = buildPaymentInitiationMessage(ctx, item, updated);
     await discordBotWrite(`/channels/${updated.channelId}/messages/${updated.messageId}`, "PATCH", {
-      content: `Payment initiation started for <@${updated.hireDiscordUserId}>.`,
+      content: "Live payment status",
       embeds: message.embeds,
       components: message.components,
-      allowed_mentions: { users: [updated.hireDiscordUserId], parse: [] },
+      allowed_mentions: { parse: [] },
     });
   }
   if (!updated || !item) {
@@ -5662,7 +5690,9 @@ export async function POST(request: Request) {
       if (raw.startsWith("onb:agrreview:")) {
         return modalResponse(await buildAgreementTermsModal(raw, rawInteraction) as unknown as DiscordModalPayload);
       }
-      // Sign-off / refresh buttons: authorize, then defer + edit the source message.
+      // These controls update only their own dynamic message (such as a sign-off
+      // card or manager panel). The payment requirement is a separate,
+      // non-interactive agreement-thread notice and remains visible.
       const authz = await authorizeOnboardingComponent(raw, rawInteraction);
       if (!authz.ok) {
         return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: authz.payload });
@@ -5789,7 +5819,7 @@ export async function POST(request: Request) {
         if (ctx.userId !== initiation.hireDiscordUserId) {
           return ephemeralMessageResponse(errorPayload(ctx, "Not your button", "Only the hire on this commitment can enter payment details.", COLOR_GOLD));
         }
-        return updateMessageResponse(paymentInitiationMethodPrompt(initiation.id, ctx));
+        return ephemeralMessageResponse(paymentInitiationMethodPrompt(initiation.id, ctx));
       }
 
       if (action === "method") {
@@ -5798,7 +5828,7 @@ export async function POST(request: Request) {
         }
         const method = parsePaymentInitiationMethod(raw.split(":")[3] ?? "");
         if (!method) {
-          return ephemeralMessageResponse(errorPayload(ctx, "Invalid method", "Pick PayPal, Wise, Crypto, or Other.", COLOR_GOLD));
+          return ephemeralMessageResponse(errorPayload(ctx, "Invalid method", "Pick PayPal, Wise, crypto via Solana, or Other.", COLOR_GOLD));
         }
         return modalResponse(paymentInitiationStructuredModal(initiation.id, method));
       }

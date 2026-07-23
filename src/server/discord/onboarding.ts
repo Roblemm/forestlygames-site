@@ -645,10 +645,8 @@ async function createOnboardingRecord(input: {
       addThreadMember(agreementThreadId, input.managerId),
     ]);
 
-    await postChannelMessage(agreementThreadId, {
-      ...welcome.welcome,
-      components: welcome.controls.components,
-    });
+    await postChannelMessage(agreementThreadId, welcome.welcome);
+    await postChannelMessage(agreementThreadId, welcome.controls);
     await postChannelMessage(agreementThreadId, welcome.mentions);
 
     try {
@@ -911,8 +909,14 @@ export function onboardingThreadWelcomePayload(input: {
       embeds: [
         embed({
           title: "Welcome to the channel",
-          description: `Welcome to the channel, <@${input.personId}>.`,
+          description: `Welcome to the channel, <@${input.personId}>. Before we begin, please confirm which supported payment method you can use: **PayPal, Wise, or crypto via Solana**.`,
           color: COLOR.azure,
+          fields: [
+            {
+              name: "Payment question (required)",
+              value: "Do you have PayPal, Wise, or a Solana wallet? Reply with every option you can use.",
+            },
+          ],
         }),
       ],
       allowed_mentions: { users: [input.personId] },
@@ -922,6 +926,7 @@ export function onboardingThreadWelcomePayload(input: {
       allowed_mentions: { roles: [managerRoleId, ownerRoleId] },
     },
     controls: {
+      content: "Managers: use these controls to start the agreement or add another member.",
       components: [
         actionRow(
           button({ id: `onb:begin:${input.onboardingId}`, label: "Begin agreement", style: 3, emoji: "📝" }),
@@ -1294,6 +1299,7 @@ function signoffPayload(opts: {
     { name: "Role", value: opts.role, inline: true },
     { name: "Payment", value: fmtUsd(opts.amount), inline: true },
     { name: "Deadline", value: opts.dueDate, inline: true },
+    { name: "Payout method", value: "Hire must be able to receive payment through PayPal, Wise, or crypto via Solana.", inline: false },
   ];
   if (opts.notes) fields.push({ name: "Details", value: opts.notes.slice(0, 1024), inline: false });
   fields.push({
