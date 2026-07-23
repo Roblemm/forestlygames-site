@@ -32,7 +32,7 @@ type GameProjectCardProps = {
 };
 
 const actionButtonClass =
-  "inline-flex min-h-12 w-[7.5rem] self-stretch items-center justify-center rounded-md border px-3 text-center text-sm font-semibold leading-none";
+  "inline-flex min-h-11 min-w-[7.25rem] items-center justify-center rounded-lg border px-4 text-center text-sm font-semibold leading-none";
 
 const actionButtonLabelClass = "block whitespace-normal text-center leading-tight";
 
@@ -107,6 +107,37 @@ function projectAttentionClass(tone: ProjectAttention["tone"]): string {
   return "border-amber-600/80 bg-amber-950/45 text-amber-100 hover:border-amber-400 hover:bg-amber-900/35";
 }
 
+function projectAlertBanner(
+  attention: ProjectAttention[],
+  project: GameProjectCardData,
+  canEditSettings: boolean,
+): ReactNode {
+  if (attention.length === 0) return null;
+
+  const primary = attention[0]!;
+  const href = `/admin/projects/${project.id}?tab=${canEditSettings ? "settings" : "overview"}`;
+  const toneClass =
+    primary.tone === "overdue"
+      ? "border-rose-500/30 bg-rose-950/45 text-rose-100"
+      : primary.tone === "over-budget"
+        ? "border-orange-500/30 bg-orange-950/45 text-orange-100"
+        : "border-amber-500/30 bg-amber-950/40 text-amber-100";
+  const icon = primary.tone === "overdue" ? "!" : primary.tone === "over-budget" ? "$" : "i";
+
+  return (
+    <Link
+      href={href}
+      className={`mt-3 flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition hover:border-white/20 ${toneClass}`}
+      title={primary.title}
+    >
+      <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-current/30 text-[11px] font-bold">
+        {icon}
+      </span>
+      <span className="font-medium">{primary.title}</span>
+    </Link>
+  );
+}
+
 export function GameProjectCard({ project, archiveAction, canEditSettings = true }: GameProjectCardProps) {
   const archived = project.archivedAt != null;
   const attention = projectAttention(project);
@@ -117,10 +148,10 @@ export function GameProjectCard({ project, archiveAction, canEditSettings = true
   const createdDate = createdAtIso ? formatAdminDate(createdAtIso.slice(0, 10)) : "-";
 
   return (
-    <article className={`rounded-xl border p-3 transition sm:p-4 ${projectCardTone(archived, attention)}`}>
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-stretch justify-between gap-3">
-          <div className="min-w-[16rem] flex-1">
+    <article className={`rounded-2xl border p-4 transition sm:p-5 ${projectCardTone(archived, attention)}`}>
+      <div className="space-y-4">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(15rem,0.8fr)_minmax(16rem,0.95fr)] xl:items-start">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <StudioBadge
                 slug={project.studioSlug}
@@ -144,70 +175,101 @@ export function GameProjectCard({ project, archiveAction, canEditSettings = true
                 </span>
               ) : null}
             </div>
-            <h3 className="mt-2 max-w-full text-base font-semibold leading-snug text-white">{project.name}</h3>
+            <h3 className="mt-3 max-w-full text-xl font-semibold leading-tight text-white">{project.name}</h3>
+            {projectAlertBanner(attention, project, canEditSettings)}
           </div>
 
-          <div className="flex flex-wrap items-stretch gap-2 sm:justify-end">
-            <Link
-              href={`/admin/projects/${project.id}`}
-              className={`${actionButtonClass} border-emerald-700/55 bg-emerald-950/40 text-emerald-200 hover:border-emerald-500/70`}
-            >
-              <span className={actionButtonLabelClass}>{QUICK_ACTIONS.open}</span>
-            </Link>
-            <Link
-              href={`/admin/projects/${project.id}?tab=payments`}
-              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
-            >
-              <span className={actionButtonLabelClass}>{QUICK_ACTIONS.recordPayment}</span>
-            </Link>
-            <Link
-              href={`/admin/projects/${project.id}?tab=commitments&action=add`}
-              className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
-            >
-              <span className={actionButtonLabelClass}>{QUICK_ACTIONS.addCost}</span>
-            </Link>
-            {canEditSettings ? (
-              <Link
-                href={`/admin/projects/${project.id}?tab=settings`}
-                className={`${actionButtonClass} border-zinc-600 bg-zinc-900/80 text-zinc-200 hover:border-zinc-500`}
-              >
-                <span className={actionButtonLabelClass}>{QUICK_ACTIONS.edit}</span>
-              </Link>
-            ) : null}
-            {!archived && archiveAction ? archiveAction : null}
+          <div className="grid gap-3 rounded-xl border border-white/6 bg-black/10 p-3 sm:grid-cols-2 xl:grid-cols-1">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">
+                {COLUMN_LABELS.deadline}
+              </p>
+              <p className="mt-1 text-sm font-medium text-zinc-100">
+                {project.targetDeadline ? formatAdminDate(project.targetDeadline) : "No deadline yet"}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">
+                {COLUMN_LABELS.lead}
+              </p>
+              <p className="mt-1 text-sm font-medium text-zinc-100">{project.projectLead?.trim() || "Unassigned"}</p>
+            </div>
+            <div className="sm:col-span-2 xl:col-span-1">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">Created</p>
+              <p className="mt-1 text-sm text-zinc-400">{createdDate}</p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/6 bg-black/10 p-3">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">
+                  {COLUMN_LABELS.paid}
+                </p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-zinc-100">
+                  {formatUsd(project.livePaidUsd)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">
+                  {COLUMN_LABELS.stillOwe}
+                </p>
+                <p className="mt-1 text-lg font-semibold tabular-nums text-amber-200">
+                  {formatUsd(project.liveOpenObligationsUsd)}
+                </p>
+              </div>
+              {budgetLeft != null ? (
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-zinc-500">
+                    {COLUMN_LABELS.budgetLeft}
+                  </p>
+                  <p className={`mt-1 text-lg font-semibold tabular-nums ${budgetLeft < 0 ? "text-orange-300" : "text-emerald-300"}`}>
+                    {formatUsd(budgetLeft)}
+                  </p>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
 
-        <dl className="grid gap-x-5 gap-y-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
-          <div>
-            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Created</dt>
-            <dd className="text-zinc-300">{createdDate}</dd>
-          </div>
-          <div>
-            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.deadline}</dt>
-            <dd className="text-zinc-300">{project.targetDeadline ? formatAdminDate(project.targetDeadline) : "-"}</dd>
-          </div>
-          <div>
-            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.lead}</dt>
-            <dd className="text-zinc-300">{project.projectLead?.trim() || "-"}</dd>
-          </div>
-          <div>
-            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.paid}</dt>
-            <dd className="tabular-nums text-zinc-200">{formatUsd(project.livePaidUsd)}</dd>
-          </div>
-          <div>
-            <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.stillOwe}</dt>
-            <dd className="tabular-nums text-amber-200/90">{formatUsd(project.liveOpenObligationsUsd)}</dd>
-          </div>
-          {budgetLeft != null ? (
-            <div>
-              <dt className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{COLUMN_LABELS.budgetLeft}</dt>
-              <dd className={`tabular-nums ${budgetLeft < 0 ? "text-amber-400" : "text-emerald-300/90"}`}>
-                {formatUsd(budgetLeft)}
-              </dd>
+        <div className="flex flex-wrap items-center gap-2 border-t border-white/6 pt-4">
+          <Link
+            href={`/admin/projects/${project.id}`}
+            className={`${actionButtonClass} border-emerald-700/55 bg-emerald-950/40 text-emerald-200 hover:border-emerald-500/70`}
+          >
+            <span className={actionButtonLabelClass}>{QUICK_ACTIONS.open}</span>
+          </Link>
+          <details className="group relative">
+            <summary className="inline-flex min-h-11 cursor-pointer list-none items-center justify-center rounded-lg border border-zinc-700 bg-zinc-950/70 px-4 text-sm font-semibold text-zinc-200 transition hover:border-zinc-500 hover:text-white [&::-webkit-details-marker]:hidden">
+              More
+            </summary>
+            <div className="absolute left-0 top-[calc(100%+0.6rem)] z-20 min-w-[12rem] rounded-xl border border-zinc-700/80 bg-zinc-950/95 p-2 shadow-2xl shadow-black/40 backdrop-blur">
+              <div className="flex flex-col gap-1">
+                <Link
+                  href={`/admin/projects/${project.id}?tab=payments`}
+                  className="rounded-lg px-3 py-2 text-sm font-medium text-zinc-200 transition hover:bg-white/[0.06] hover:text-white"
+                >
+                  {QUICK_ACTIONS.recordPayment}
+                </Link>
+                <Link
+                  href={`/admin/projects/${project.id}?tab=commitments&action=add`}
+                  className="rounded-lg px-3 py-2 text-sm font-medium text-zinc-200 transition hover:bg-white/[0.06] hover:text-white"
+                >
+                  {QUICK_ACTIONS.addCost}
+                </Link>
+                {canEditSettings ? (
+                  <Link
+                    href={`/admin/projects/${project.id}?tab=settings`}
+                    className="rounded-lg px-3 py-2 text-sm font-medium text-zinc-200 transition hover:bg-white/[0.06] hover:text-white"
+                  >
+                    {QUICK_ACTIONS.edit}
+                  </Link>
+                ) : null}
+                {!archived && archiveAction ? archiveAction : null}
+              </div>
             </div>
-          ) : null}
-        </dl>
+          </details>
+        </div>
       </div>
     </article>
   );
