@@ -261,7 +261,34 @@ describe("payment initiation payload", () => {
     assert.equal(serialized.includes("Enter payment details"), true);
     assert.equal(serialized.includes("Owner approve"), true);
     assert.equal(serialized.includes("Mark paid by Coffee"), true);
-    assert.equal(serialized.includes("This payment uses a 3-step checkoff"), true);
+    assert.equal(serialized.includes("Live payment status"), true);
+
+    const instructions = __discordRouteTestHooks.paymentInitiationInstructionsMessage(
+      { assetBase: null, userId: "owner-user", channelId: "channel-1" },
+      {
+        id: "init-1",
+        commitmentId: "commitment-1",
+        projectId: "project-1",
+        channelId: "channel-1",
+        messageId: null,
+        hireDiscordUserId: "hire-user",
+        hireDisplayName: "Jath",
+        initiatedByDiscordUserId: "owner-user",
+        hireProvidedAt: null,
+        hirePaymentDetails: null,
+        ownerApprovedAt: null,
+        ownerApprovedByDiscordUserId: null,
+        coffeeNotifiedAt: null,
+        coffeePaidAt: null,
+        coffeePaidByDiscordUserId: null,
+        status: "awaiting_hire",
+        createdAt: new Date("2026-07-13T00:00:00Z"),
+        updatedAt: new Date("2026-07-13T00:00:00Z"),
+      },
+    );
+    const instructionText = JSON.stringify(instructions);
+    assert.equal(instructionText.includes("permanent payout guide"), true);
+    assert.equal(instructionText.includes("PayPal, Wise, or crypto via Solana"), true);
   });
 
   it("renders the pending board summary with payment info and thread details", async () => {

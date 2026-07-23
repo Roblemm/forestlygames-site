@@ -503,7 +503,7 @@ First embed example:
 
 ```text
 Title: Agreement · <person>
-Description: Added the hire to this thread. Pick the budget line this hire fills, then enter the terms.
+Description: Added the hire to this thread. Before terms begin, the hire confirms they can receive payment through PayPal, Wise, or crypto via Solana. Then pick the budget line this hire fills and enter the terms.
 ```
 
 Controls:
@@ -529,6 +529,7 @@ Description: <project> · review the terms, then press your button below.
 Fields:
 - Role
 - Payment
+- Payout method: Hire must be able to receive payment through PayPal, Wise, or crypto via Solana.
 - Deadline
 - Details (optional)
 - Sign-off

@@ -74,10 +74,14 @@ describe("onboarding panel responses", () => {
 
     assert.equal(payload.welcome.embeds?.[0]?.title, "Welcome to the channel");
     assert.equal(payload.welcome.allowed_mentions?.users?.[0], "hire_123");
+    assert.equal(payload.welcome.components, undefined);
+    assert.equal(JSON.stringify(payload.welcome).includes("PayPal, Wise, or crypto via Solana"), true);
+    assert.equal(JSON.stringify(payload.welcome).includes("Do you have PayPal, Wise, or a Solana wallet?"), true);
     assert.equal(payload.mentions.content, `<@&${ONBOARDING_CONFIG.programManagerMentionRoleId}> <@&owner_role>`);
     assert.deepEqual(payload.mentions.allowed_mentions, {
       roles: [ONBOARDING_CONFIG.programManagerMentionRoleId, "owner_role"],
     });
+    assert.equal(payload.controls.content, "Managers: use these controls to start the agreement or add another member.");
     assert.equal(JSON.stringify(payload.controls).includes("onb:begin:onb_123"), true);
     assert.equal(JSON.stringify(payload.controls).includes("onb:addmember:onb_123"), true);
   });
