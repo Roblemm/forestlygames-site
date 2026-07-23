@@ -255,6 +255,7 @@ type DiscordPayload = {
   embeds?: DiscordEmbed[];
   components?: DiscordActionRow[];
   flags?: number;
+  allowed_mentions?: { users?: string[]; roles?: string[]; parse?: string[] };
 };
 
 type DiscordInteraction = {
