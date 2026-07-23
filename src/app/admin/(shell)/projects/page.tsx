@@ -74,12 +74,12 @@ function ProjectsList({
           canEditSettings={canManageProjects}
           archiveAction={
             canManageProjects && p.archivedAt == null ? (
-              <form action={archiveProjectAction.bind(null, p.id)} className="flex self-stretch">
+              <form action={archiveProjectAction.bind(null, p.id)}>
                 <button
                   type="submit"
-                  className="inline-flex h-full min-h-12 w-[7.5rem] items-center justify-center rounded-md border border-zinc-700 bg-zinc-950/60 px-3 text-center text-sm font-semibold leading-none text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                  className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-zinc-300 transition hover:bg-white/[0.06] hover:text-white"
                 >
-                  <span className="block whitespace-normal text-center leading-tight">{QUICK_ACTIONS.archive}</span>
+                  <span className="block leading-tight">{QUICK_ACTIONS.archive}</span>
                 </button>
               </form>
             ) : undefined
