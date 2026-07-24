@@ -10,6 +10,7 @@ ForestlyGames Website is the public web presence and internal operations dashboa
 - Discord slash command and interaction endpoint for studio operations
 - Vercel cron endpoint for budget digest delivery
 - Local Discord worker for Gateway-based channel, thread, activity, and ops-summary sync
+- Local MCP server for Codex retrieval of the Discord message archive
 - Drizzle migrations for the database schema
 
 ## Architecture
@@ -118,6 +119,14 @@ The project has two Discord integration paths:
 
 - `/api/discord/interactions` handles Discord HTTP interactions such as slash commands, buttons, and modals.
 - `npm run discord:worker` starts the local Gateway worker for channel/thread sync, message activity, and stored ops briefings.
+- `npm run discord:mcp` starts the local stdio MCP server for archived-message search, timelines, and sync status.
+- `npm run discord:worker:install` installs the worker as a Windows sign-in task with automatic restart.
+
+### Discord message archive
+
+The local worker stores text messages, embeds, attachment metadata, authors, and timestamps for every guild channel and thread that the bot can read. The first durable backfill defaults to 150 days and resumes from channel checkpoints after any interruption. Message deletions in Discord do not remove already archived content.
+
+Codex uses the local `forestly_discord_archive` MCP configuration to search text or retrieve complete timelines. The MCP service also reports sync/storage status and can queue or resume a backfill. It never exposes the archive through Vercel.
 
 The worker is intentionally local-first for now. It should not be deployed to Vercel as a long-running process.
 

@@ -16,10 +16,13 @@
     "discord:application:register": "tsx scripts/register-application-commands.ts",
     "discord:register": "tsx scripts/register-discord-commands.ts",
     "discord:worker": "tsx scripts/discord-worker.ts",
+    "discord:mcp": "tsx scripts/discord-archive-mcp.ts",
+    "discord:worker:install": "powershell -ExecutionPolicy Bypass -File scripts/install-discord-worker-task.ps1",
     "rotrends:fetch": "tsx scripts/rotrends-fetch.ts"
   },
   "dependencies": {
     "@auth/core": "^0.41.2",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "@neondatabase/serverless": "^1.1.0",
     "discord.js": "^14.26.4",
     "drizzle-orm": "^0.45.2",

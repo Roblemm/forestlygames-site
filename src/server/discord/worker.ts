@@ -26,6 +26,7 @@ import { extractAndStore, extractChannelMessages, generateOpsSummary, type Chann
 import { hasAnyProjectDiscordLinks, runBasicOpsRiskDetectors } from "./ops-detectors";
 import { recordBotAuditAndLog } from "./public-bot-log";
 import { joinAllThreads } from "./thread-manager";
+import { archiveDiscordMessage, ensureArchiveJob, runNextArchiveJob } from "./message-archive";
 import { loadEnvForCli } from "../env/load-env-for-cli";
 
 loadEnvForCli();
@@ -36,6 +37,7 @@ const catchupDays = Number.parseInt(process.env.DISCORD_CATCHUP_DAYS ?? "14", 10
 const catchupMessageLimit = Number.parseInt(process.env.DISCORD_CATCHUP_MESSAGE_LIMIT ?? "500", 10);
 const opsSummaryMessageLimit = Number.parseInt(process.env.DISCORD_OPS_SUMMARY_MESSAGE_LIMIT ?? "30", 10);
 const opsSummaryConcurrency = Number.parseInt(process.env.DISCORD_OPS_SUMMARY_CONCURRENCY ?? "1", 10);
+const archiveBackfillDays = Number.parseInt(process.env.DISCORD_ARCHIVE_BACKFILL_DAYS ?? "150", 10);
 const enableMemberIntent = process.env.DISCORD_WORKER_ENABLE_MEMBER_INTENT === "true";
 
 if (!token || !guildId) {
@@ -496,9 +498,10 @@ async function runStartupCatchup(guild: Guild): Promise<CatchupSummary> {
     warnings.push("Risk detectors failed during startup; summary scan still ran.");
     return { created: 0, updated: 0, skipped: 0 };
   });
-  console.log("[discord worker] startup: launching all-channel ops summary scan");
-  // Generate ops summary in background after structure is synced (channels in DB)
-  scanAllChannelsForSummary(guild).catch((e) => console.error("[discord worker] ops-summary generation failed", e));
+  if (process.env.DISCORD_OPS_SUMMARIES_ENABLED === "true") {
+    console.log("[discord worker] startup: launching all-channel ops summary scan");
+    scanAllChannelsForSummary(guild).catch((e) => console.error("[discord worker] ops-summary generation failed", e));
+  }
 
   const summary: CatchupSummary = {
     roles: structure.roles,
@@ -544,11 +547,31 @@ const client = new Client({
   partials: [Partials.Channel, Partials.Message],
 });
 
+let archiveJobRunning = false;
+async function runPendingArchiveJob(guild: Guild): Promise<void> {
+  if (archiveJobRunning) return;
+  archiveJobRunning = true;
+  try {
+    const job = await runNextArchiveJob(guild);
+    if (job) console.log(`[discord archive] job ${job.id} ${job.status}: ${job.messagesArchived} messages across ${job.channelsCompleted}/${job.channelsTotal} channels`);
+  } catch (error) {
+    console.error("[discord archive] backfill paused; it will resume on the next worker poll", error);
+  } finally {
+    archiveJobRunning = false;
+  }
+}
+
 client.once(Events.ClientReady, async () => {
   const guild = await client.guilds.fetch(guildId);
   console.log(`[discord worker] connected as ${client.user?.tag ?? client.user?.id}`);
   console.log(`[discord worker] catch-up window ${catchupDays} day(s), message limit ${catchupMessageLimit}/channel`);
   console.log(`[discord worker] ops summary message limit ${opsSummaryMessageLimit}/channel, concurrency ${Math.max(1, opsSummaryConcurrency)}`);
+  console.log(`[discord archive] configured initial backfill: ${archiveBackfillDays} day(s), storage guard ${process.env.DISCORD_ARCHIVE_STORAGE_GUARD_MB ?? "400"} MB`);
+
+  // Start archival immediately; the legacy structure and ops synchronization can take several minutes.
+  await ensureArchiveJob(guild.id, Math.max(1, archiveBackfillDays), "worker-startup");
+  void runPendingArchiveJob(guild);
+  setInterval(() => void runPendingArchiveJob(guild), 30_000).unref();
 
   try {
     const summary = await runStartupCatchup(guild);
@@ -569,10 +592,13 @@ client.once(Events.ClientReady, async () => {
       console.error("[discord worker] failed to record startup error", stateError),
     );
   }
+
 });
 
 client.on(Events.MessageCreate, async (message) => {
-  if (!message.guild || message.author.bot) return;
+  if (!message.guild) return;
+  await archiveDiscordMessage(message).catch((err) => console.error("[discord archive] message insert failed", err));
+  if (message.author.bot) return;
 
   const channelId = message.channel.id;
   const [link] = await db
@@ -583,6 +609,12 @@ client.on(Events.MessageCreate, async (message) => {
     .limit(1);
 
   await recordMessageActivity(message, link?.projectId ?? null).catch((err) => console.error("[discord worker] message activity failed", err));
+});
+
+client.on(Events.MessageUpdate, async (_oldMessage, updatedMessage) => {
+  if (!updatedMessage.guild) return;
+  const message = updatedMessage.partial ? await updatedMessage.fetch().catch(() => null) : updatedMessage;
+  if (message) await archiveDiscordMessage(message).catch((err) => console.error("[discord archive] message update failed", err));
 });
 
 client.on(Events.ThreadCreate, async (thread) => {
