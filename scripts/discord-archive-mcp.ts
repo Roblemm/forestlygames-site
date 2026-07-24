@@ -145,7 +145,7 @@ server.registerTool(
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
   async ({ lookbackDays }) => {
-    const job = await ensureArchiveJob(guildId, lookbackDays, "codex-mcp");
+    const job = await ensureArchiveJob(guildId, lookbackDays, "codex-mcp", true);
     return text({ queued: true, job });
   },
 );

@@ -26,7 +26,7 @@ import { extractAndStore, extractChannelMessages, generateOpsSummary, type Chann
 import { hasAnyProjectDiscordLinks, runBasicOpsRiskDetectors } from "./ops-detectors";
 import { recordBotAuditAndLog } from "./public-bot-log";
 import { joinAllThreads } from "./thread-manager";
-import { archiveDiscordMessage, ensureArchiveJob, runNextArchiveJob } from "./message-archive";
+import { archiveDiscordMessage, catchUpMissedArchiveMessages, ensureArchiveJob, runNextArchiveJob } from "./message-archive";
 import { loadEnvForCli } from "../env/load-env-for-cli";
 
 loadEnvForCli();
@@ -569,8 +569,14 @@ client.once(Events.ClientReady, async () => {
   console.log(`[discord archive] configured initial backfill: ${archiveBackfillDays} day(s), storage guard ${process.env.DISCORD_ARCHIVE_STORAGE_GUARD_MB ?? "400"} MB`);
 
   // Start archival immediately; the legacy structure and ops synchronization can take several minutes.
-  await ensureArchiveJob(guild.id, Math.max(1, archiveBackfillDays), "worker-startup");
-  void runPendingArchiveJob(guild);
+  const archiveJob = await ensureArchiveJob(guild.id, Math.max(1, archiveBackfillDays), "worker-startup");
+  if (archiveJob.status === "completed") {
+    void catchUpMissedArchiveMessages(guild)
+      .then((imported) => console.log(`[discord archive] restart catch-up imported ${imported} missed message(s)`))
+      .catch((error) => console.error("[discord archive] restart catch-up failed", error));
+  } else {
+    void runPendingArchiveJob(guild);
+  }
   setInterval(() => void runPendingArchiveJob(guild), 30_000).unref();
 
   try {

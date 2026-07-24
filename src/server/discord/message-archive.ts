@@ -202,17 +202,22 @@ async function archiveChannelHistory(guild: Guild, channelId: string, lookbackDa
 
 async function archiveTargetChannelIds(guildId: string): Promise<string[]> {
   const db = getDb();
-  const rows = await db
-    .select({ id: discordChannels.id, channelType: discordChannels.channelType, isArchived: discordChannels.isArchived })
-    .from(discordChannels)
-    .where(eq(discordChannels.guildId, guildId));
-  const textTypes = new Set(["GuildText", "GuildPublicThread", "GuildPrivateThread", "GuildAnnouncement", "GuildForum"]);
+  const result = await db.execute<{ id: string }>(sql`
+    select c.id
+    from discord_channels c
+    left join discord_archived_messages m
+      on m.guild_id = c.guild_id and m.channel_id = c.id
+    where c.guild_id = ${guildId}
+      and c.channel_type in ('GuildText', 'GuildPublicThread', 'GuildPrivateThread', 'GuildAnnouncement', 'GuildForum')
+    group by c.id
+    order by max(m.created_at) desc nulls last, c.id
+  `);
   // Archived threads remain part of the requested history. Fetch failures are handled per target
   // and naturally leave inaccessible private threads out of the archive.
-  return rows.filter((row) => textTypes.has(row.channelType)).map((row) => row.id);
+  return result.rows.map((row) => row.id);
 }
 
-export async function ensureArchiveJob(guildId: string, lookbackDays = 150, requestedBy = "worker"): Promise<ArchiveJob> {
+export async function ensureArchiveJob(guildId: string, lookbackDays = 150, requestedBy = "worker", force = false): Promise<ArchiveJob> {
   const db = getDb();
   const [existing] = await db
     .select()
@@ -222,11 +227,60 @@ export async function ensureArchiveJob(guildId: string, lookbackDays = 150, requ
     .limit(1);
   if (existing && existing.guildId === guildId) return existing;
 
+  if (!force) {
+    const [completed] = await db
+      .select()
+      .from(discordArchiveJobs)
+      .where(eq(discordArchiveJobs.guildId, guildId))
+      .orderBy(desc(discordArchiveJobs.completedAt))
+      .limit(1);
+    if (completed?.status === "completed" && completed.lookbackDays >= lookbackDays) return completed;
+  }
+
   const [created] = await db
     .insert(discordArchiveJobs)
     .values({ guildId, lookbackDays: Math.max(1, lookbackDays), requestedBy, status: "pending" })
     .returning();
   return created;
+}
+
+/** On restart, import only messages created after each completed channel's checkpoint. */
+export async function catchUpMissedArchiveMessages(guild: Guild): Promise<number> {
+  const targetIds = await archiveTargetChannelIds(guild.id);
+  let imported = 0;
+  const concurrency = 4;
+
+  for (let i = 0; i < targetIds.length; i += concurrency) {
+    const batch = targetIds.slice(i, i + concurrency);
+    const counts = await Promise.all(
+      batch.map(async (channelId) => {
+        const checkpoint = await loadCheckpoint(channelId);
+        if (!checkpoint.backfillComplete || !checkpoint.newestMessageId) return 0;
+        const channel = await withTimeout(`fetching restart catch-up channel ${channelId}`, guild.channels.fetch(channelId)).catch(() => null);
+        if (!channel?.isTextBased() || channel.isDMBased()) return 0;
+
+        let after = checkpoint.newestMessageId;
+        let count = 0;
+        while (true) {
+          const messages = await withTimeout(`fetching restart catch-up messages for ${channelId}`, channel.messages.fetch({ limit: FETCH_PAGE_SIZE, after }));
+          if (messages.size === 0) break;
+          for (const message of messages.values()) {
+            await archiveDiscordMessage(message);
+            count += 1;
+            if (BigInt(message.id) > BigInt(after)) after = message.id;
+          }
+          if (messages.size < FETCH_PAGE_SIZE) break;
+        }
+
+        if (after !== checkpoint.newestMessageId) {
+          await upsertCheckpoint(guild.id, channelId, { ...checkpoint, newestMessageId: after });
+        }
+        return count;
+      }),
+    );
+    imported += counts.reduce((total, count) => total + count, 0);
+  }
+  return imported;
 }
 
 export async function runNextArchiveJob(guild: Guild): Promise<ArchiveJob | null> {
