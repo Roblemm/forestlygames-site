@@ -217,6 +217,18 @@ async function archiveTargetChannelIds(guildId: string): Promise<string[]> {
   return result.rows.map((row) => row.id);
 }
 
+async function completedArchiveChannelIds(guildId: string): Promise<Set<string>> {
+  const db = getDb();
+  const result = await db.execute<{ channel_id: string }>(sql`
+    select channel_id
+    from discord_sync_state
+    where guild_id = ${guildId}
+      and scope = 'archive_channel'
+      and coalesce((metadata->>'backfillComplete')::boolean, false)
+  `);
+  return new Set(result.rows.map((row) => row.channel_id));
+}
+
 export async function ensureArchiveJob(guildId: string, lookbackDays = 150, requestedBy = "worker", force = false): Promise<ArchiveJob> {
   const db = getDb();
   const [existing] = await db
@@ -296,9 +308,14 @@ export async function runNextArchiveJob(guild: Guild): Promise<ArchiveJob | null
   await db.update(discordArchiveJobs).set({ status: "running", startedAt: job.startedAt ?? new Date(), lastError: null, updatedAt: new Date() }).where(eq(discordArchiveJobs.id, job.id));
 
   try {
-    const targets = await archiveTargetChannelIds(guild.id);
-    await db.update(discordArchiveJobs).set({ channelsTotal: targets.length, updatedAt: new Date() }).where(eq(discordArchiveJobs.id, job.id));
-    let completed = 0;
+    const allTargetIds = await archiveTargetChannelIds(guild.id);
+    const completedIds = await completedArchiveChannelIds(guild.id);
+    const targets = allTargetIds.filter((channelId) => !completedIds.has(channelId));
+    await db
+      .update(discordArchiveJobs)
+      .set({ channelsTotal: allTargetIds.length, channelsCompleted: completedIds.size, updatedAt: new Date() })
+      .where(eq(discordArchiveJobs.id, job.id));
+    let completed = completedIds.size;
     // Preserve prior progress when a worker restart resumes the same durable job.
     let messagesArchived = job.messagesArchived;
 
