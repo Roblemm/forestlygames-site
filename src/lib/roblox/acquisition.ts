@@ -1,5 +1,5 @@
 type RobloxPoint = { value?: unknown };
-type RobloxSeries = { dataPoints?: RobloxPoint[] };
+type RobloxSeries = { dataPoints?: RobloxPoint[]; breakdowns?: { dimension?: string; value?: string }[] };
 type RobloxEnvelope = {
   done?: boolean;
   path?: string;
@@ -13,6 +13,14 @@ export type AcquisitionSnapshot = {
   usersWithImpressions: number | null;
   d1Retention: number | null;
   averageNewUserPlaytimeMinutes: number | null;
+  sponsoredAds: SourcePlaytime;
+  homeRecommendation: SourcePlaytime;
+};
+
+export type SourcePlaytime = {
+  /** The public API currently exposes source plays but not source-level playtime. */
+  averagePlaytimeMinutes: number | null;
+  plays: number | null;
 };
 
 const API_ROOT = "https://apis.roblox.com/analytics-query-api";
@@ -23,6 +31,13 @@ function asNumber(value: unknown): number | null {
 
 function firstValue(payload: RobloxEnvelope): number | null {
   return asNumber(payload.response?.values?.[0]?.dataPoints?.[0]?.value);
+}
+
+function sourceValue(payload: RobloxEnvelope, source: string): number | null {
+  const series = payload.response?.values?.find((value) =>
+    value.breakdowns?.some((breakdown) => breakdown.dimension === "AcquisitionSource" && breakdown.value === source),
+  );
+  return asNumber(series?.dataPoints?.[0]?.value);
 }
 
 async function queryMetric(
@@ -66,8 +81,9 @@ export async function getAcquisitionSnapshot(
 
   const newUserFilter = [{ dimension: "IsNewUser", values: ["New"], operation: "In" }];
   const base = { startTime, endTime, granularity: "None", filter: newUserFilter };
-  const [plays, impressions, d1Retention, averageNewUserPlaytimeMinutes] = await Promise.all([
+  const [plays, sourcePlays, impressions, d1Retention, averageNewUserPlaytimeMinutes] = await Promise.all([
     queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithPlaySessions" }),
+    queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithPlaySessions", breakdown: ["AcquisitionSource"] }),
     queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithImpressions" }),
     queryMetric(universeId, key, {
       metric: "ForwardD1Retention",
@@ -87,5 +103,7 @@ export async function getAcquisitionSnapshot(
     usersWithImpressions: firstValue(impressions),
     d1Retention: d1Values.length ? d1Values.reduce((total, value) => total + value, 0) / d1Values.length : null,
     averageNewUserPlaytimeMinutes: firstValue(averageNewUserPlaytimeMinutes),
+    sponsoredAds: { averagePlaytimeMinutes: null, plays: sourceValue(sourcePlays, "SponsoredAds") },
+    homeRecommendation: { averagePlaytimeMinutes: null, plays: sourceValue(sourcePlays, "HomeRecommendation") },
   };
 }
