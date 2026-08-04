@@ -10,6 +10,7 @@ export const APP_STATUS_BADGE = "Admin workspace";
 export const NAV_ITEMS = [
   { href: "/admin", label: "Overview", emoji: "🏠" },
   { href: "/admin/analytics", label: "Reports", emoji: "📊" },
+  { href: "/admin/acquisition", label: "Acquisition", emoji: "↗" },
   { href: "/admin/projects", label: "Games", emoji: "🎮" },
   { href: "/admin/commitments", label: "Commitments", emoji: "💸" },
   { href: "/admin/payments", label: "Payments", emoji: "✅" },
@@ -21,6 +22,7 @@ export const NAV_ITEMS = [
 export const PAGE_TITLES = {
   home: { emoji: "Home", title: "Overview" },
   reports: { emoji: "Trends", title: "Reports" },
+  acquisition: { emoji: "Growth", title: "Acquisition" },
   games: { emoji: "Games", title: "Games" },
   moneyOwed: { emoji: "Budget", title: "Commitments" },
   payments: { emoji: "Paid", title: "Payments" },
