@@ -1,109 +1,84 @@
+import { unstable_cache } from "next/cache";
+
 type RobloxPoint = { value?: unknown };
 type RobloxSeries = { dataPoints?: RobloxPoint[]; breakdowns?: { dimension?: string; value?: string }[] };
-type RobloxEnvelope = {
-  done?: boolean;
-  path?: string;
-  response?: { values?: RobloxSeries[] };
-  error?: { message?: string };
-};
+type RobloxEnvelope = { done?: boolean; path?: string; response?: { values?: RobloxSeries[] }; error?: { message?: string } };
 
+export type SourceD1Retention = { d1Retention: number | null; plays: number | null };
 export type AcquisitionSnapshot = {
   universeId: string;
   usersWithPlays: number | null;
   usersWithImpressions: number | null;
   d1Retention: number | null;
   averageNewUserPlaytimeMinutes: number | null;
-  sponsoredAds: SourcePlaytime;
-  homeRecommendation: SourcePlaytime;
-};
-
-export type SourcePlaytime = {
-  /** The public API currently exposes source plays but not source-level playtime. */
-  averagePlaytimeMinutes: number | null;
-  plays: number | null;
+  sponsoredAds: SourceD1Retention;
+  homeRecommendation: SourceD1Retention;
 };
 
 const API_ROOT = "https://apis.roblox.com/analytics-query-api";
+const delay = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const asNumber = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) ? value : null;
 
-function asNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function firstValue(payload: RobloxEnvelope): number | null {
-  return asNumber(payload.response?.values?.[0]?.dataPoints?.[0]?.value);
-}
-
+function firstValue(payload: RobloxEnvelope): number | null { return asNumber(payload.response?.values?.[0]?.dataPoints?.[0]?.value); }
 function sourceValue(payload: RobloxEnvelope, source: string): number | null {
-  const series = payload.response?.values?.find((value) =>
-    value.breakdowns?.some((breakdown) => breakdown.dimension === "AcquisitionSource" && breakdown.value === source),
-  );
+  const series = payload.response?.values?.find((value) => value.breakdowns?.some((breakdown) => breakdown.dimension === "AcquisitionSource" && breakdown.value === source));
   return asNumber(series?.dataPoints?.[0]?.value);
 }
+function averageSeriesValue(payload: RobloxEnvelope, source?: string): number | null {
+  const series = source ? payload.response?.values?.find((value) => value.breakdowns?.some((breakdown) => breakdown.dimension === "AcquisitionSource" && breakdown.value === source)) : payload.response?.values?.[0];
+  const values = (series?.dataPoints ?? []).map((point) => asNumber(point.value)).filter((value): value is number => value != null);
+  return values.length ? values.reduce((total, value) => total + value, 0) / values.length : null;
+}
 
-async function queryMetric(
-  universeId: string,
-  key: string,
-  input: Record<string, unknown>,
-): Promise<RobloxEnvelope> {
-  const request = await fetch(`${API_ROOT}/v1/universes/${universeId}/metrics`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-api-key": key },
-    body: JSON.stringify(input),
-    cache: "no-store",
-  });
-  const payload = (await request.json().catch(() => ({}))) as RobloxEnvelope;
-  if (!request.ok || payload.error) {
-    throw new Error(payload.error?.message || `Roblox analytics request failed (${request.status}).`);
-  }
-
-  if (payload.done === false && payload.path) {
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      const operation = await fetch(`${API_ROOT}/${payload.path}`, {
-        headers: { "x-api-key": key },
-        cache: "no-store",
-      });
+async function queryMetric(universeId: string, key: string, input: Record<string, unknown>): Promise<RobloxEnvelope> {
+  let payload: RobloxEnvelope = {};
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const request = await fetch(`${API_ROOT}/v1/universes/${universeId}/metrics`, { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": key }, body: JSON.stringify(input), cache: "no-store" });
+    payload = (await request.json().catch(() => ({}))) as RobloxEnvelope;
+    if (request.status === 429) {
+      const retryAfter = Number(request.headers.get("retry-after"));
+      await delay(Number.isFinite(retryAfter) ? retryAfter * 1000 : 700 * (attempt + 1));
+      continue;
+    }
+    if (!request.ok || payload.error) throw new Error(payload.error?.message || `Roblox analytics request failed (${request.status}).`);
+    if (payload.done !== false || !payload.path) return payload;
+    for (let poll = 0; poll < 8; poll += 1) {
+      await delay(400);
+      const operation = await fetch(`${API_ROOT}/${payload.path}`, { headers: { "x-api-key": key }, cache: "no-store" });
       const completed = (await operation.json()) as RobloxEnvelope;
       if (completed.done) return completed;
     }
     throw new Error("Roblox analytics query is still processing. Please refresh in a moment.");
   }
-  return payload;
+  throw new Error(payload.error?.message || "Roblox rate limit is busy. Please retry in a moment.");
 }
 
-export async function getAcquisitionSnapshot(
-  universeId: string,
-  startTime: string,
-  endTime: string,
-): Promise<AcquisitionSnapshot> {
+export async function getAcquisitionSnapshot(universeId: string, startTime: string, endTime: string): Promise<AcquisitionSnapshot> {
   const key = process.env.ROBLOX_ANALYTICS_API_KEY?.trim();
   if (!key) throw new Error("ROBLOX_ANALYTICS_API_KEY is not configured.");
-
   const newUserFilter = [{ dimension: "IsNewUser", values: ["New"], operation: "In" }];
   const base = { startTime, endTime, granularity: "None", filter: newUserFilter };
-  const [plays, sourcePlays, impressions, d1Retention, averageNewUserPlaytimeMinutes] = await Promise.all([
-    queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithPlaySessions" }),
+  const [sourcePlays, impressions, d1Retention, sourceD1Retention, averageNewUserPlaytimeMinutes] = await Promise.all([
     queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithPlaySessions", breakdown: ["AcquisitionSource"] }),
     queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithImpressions" }),
-    queryMetric(universeId, key, {
-      metric: "ForwardD1Retention",
-      granularity: "OneDay",
-      startTime,
-      endTime,
-    }),
+    queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", startTime, endTime }),
+    queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", breakdown: ["AcquisitionSource"], startTime, endTime }),
     queryMetric(universeId, key, { ...base, metric: "AveragePlayTimeMinutesPerDAU" }),
   ]);
-
-  const d1Points = d1Retention.response?.values?.flatMap((series) => series.dataPoints ?? []) ?? [];
-  const d1Values = d1Points.map((point) => asNumber(point.value)).filter((value): value is number => value != null);
-
+  const usersWithPlays = (sourcePlays.response?.values ?? []).reduce((total, series) => total + (firstValue({ response: { values: [series] } }) ?? 0), 0);
   return {
     universeId,
-    usersWithPlays: firstValue(plays),
+    usersWithPlays,
     usersWithImpressions: firstValue(impressions),
-    d1Retention: d1Values.length ? d1Values.reduce((total, value) => total + value, 0) / d1Values.length : null,
+    d1Retention: averageSeriesValue(d1Retention),
     averageNewUserPlaytimeMinutes: firstValue(averageNewUserPlaytimeMinutes),
-    sponsoredAds: { averagePlaytimeMinutes: null, plays: sourceValue(sourcePlays, "SponsoredAds") },
-    homeRecommendation: { averagePlaytimeMinutes: null, plays: sourceValue(sourcePlays, "HomeRecommendation") },
+    sponsoredAds: { d1Retention: averageSeriesValue(sourceD1Retention, "SponsoredAds"), plays: sourceValue(sourcePlays, "SponsoredAds") },
+    homeRecommendation: { d1Retention: averageSeriesValue(sourceD1Retention, "HomeRecommendation"), plays: sourceValue(sourcePlays, "HomeRecommendation") },
   };
 }
+
+export const getCachedAcquisitionSnapshot = unstable_cache(
+  async (universeId: string, startTime: string, endTime: string) => getAcquisitionSnapshot(universeId, startTime, endTime),
+  ["roblox-acquisition-snapshot"],
+  { revalidate: 300 },
+);

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { getAcquisitionSnapshot } from "@/lib/roblox/acquisition";
+import { getCachedAcquisitionSnapshot } from "@/lib/roblox/acquisition";
 import { canAccessOwnerArea, getAdminPermissionContextOrNull } from "@/lib/admin/permissions";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,11 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const snapshots = await Promise.all(universeIds.map((universeId) => getAcquisitionSnapshot(universeId, `${start}T00:00:00Z`, `${end}T00:00:00Z`)));
+    const snapshots = [];
+    for (let index = 0; index < universeIds.length; index += 1) {
+      snapshots.push(await getCachedAcquisitionSnapshot(universeIds[index], `${start}T00:00:00Z`, `${end}T00:00:00Z`));
+      if (index < universeIds.length - 1) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
     return NextResponse.json({ snapshots, start, end });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Could not load Roblox analytics." }, { status: 502 });
