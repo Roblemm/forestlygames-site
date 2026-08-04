@@ -67,32 +67,20 @@ export async function getAcquisitionSnapshot(universeId: string, startTime: stri
   await delay(150);
   // Attribution metrics are already new-user cohorts. Do not add IsNewUser here.
   const attributionPlaytime = await queryMetric(universeId, key, { metric: "Attribution1DPlaytimePerUserInMinutes", granularity: "None", breakdown: ["AcquisitionSource"], startTime, endTime });
+  await delay(150);
+  const attributionTotalPlaytime = await queryMetric(universeId, key, { metric: "Attribution1DPlaytimePerUserInMinutes", granularity: "None", startTime, endTime });
   const usersWithPlays = (sourcePlays.response?.values ?? []).reduce((total, series) => total + (firstValue({ response: { values: [series] } }) ?? 0), 0);
   return {
     universeId,
     usersWithPlays,
     usersWithImpressions: firstValue(impressions),
     d1Retention: averageSeriesValue(d1Retention),
-    averageNewUserPlaytimeMinutes: weightedAttributionAverage(attributionPlaytime, sourcePlays),
+    averageNewUserPlaytimeMinutes: firstValue(attributionTotalPlaytime),
     sponsoredAds: { averagePlaytimeMinutes: sourceValue(attributionPlaytime, "SponsoredAds"), plays: sourceValue(sourcePlays, "SponsoredAds") },
     homeRecommendation: { averagePlaytimeMinutes: sourceValue(attributionPlaytime, "HomeRecommendation"), plays: sourceValue(sourcePlays, "HomeRecommendation") },
   };
 }
 
-function weightedAttributionAverage(playtime: RobloxEnvelope, plays: RobloxEnvelope): number | null {
-  let weightedTotal = 0;
-  let totalPlays = 0;
-  for (const series of playtime.response?.values ?? []) {
-    const source = series.breakdowns?.find((breakdown) => breakdown.dimension === "AcquisitionSource")?.value;
-    const minutes = asNumber(series.dataPoints?.[0]?.value);
-    if (!source || minutes == null) continue;
-    const sourcePlays = sourceValue(plays, source);
-    if (sourcePlays == null) continue;
-    weightedTotal += minutes * sourcePlays;
-    totalPlays += sourcePlays;
-  }
-  return totalPlays ? weightedTotal / totalPlays : null;
-}
 
 export const getCachedAcquisitionSnapshot = unstable_cache(
   async (universeId: string, startTime: string, endTime: string) => getAcquisitionSnapshot(universeId, startTime, endTime),

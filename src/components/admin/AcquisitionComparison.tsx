@@ -30,7 +30,8 @@ const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 function isoDay(date: Date) { return date.toISOString().slice(0, 10); }
 function rangeForDays(days: number) {
   const end = new Date();
-  end.setUTCDate(end.getUTCDate() - 1);
+  // Roblox's preset excludes its two newest UTC days while acquisition cohorts settle.
+  end.setUTCDate(end.getUTCDate() - 2);
   const start = new Date(end);
   start.setUTCDate(start.getUTCDate() - (days - 1));
   return { start: isoDay(start), end: isoDay(end) };
