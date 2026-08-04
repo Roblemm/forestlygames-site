@@ -60,7 +60,6 @@ export function AcquisitionComparison() {
   const [sortKey, setSortKey] = useState<SortKey>("averageNewUserPlaytimeMinutes");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
 
-  /* eslint-disable react-hooks/set-state-in-effect -- Hydration and fetch lifecycle state are tied to external browser state. */
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(STORAGE_KEY);
@@ -73,20 +72,30 @@ export function AcquisitionComparison() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    const params = new URLSearchParams({ universes: games.map((game) => game.universeId).join(","), start, end: apiEndDate(end) });
-    fetch(`/api/admin/roblox-acquisition?${params}`, { signal: controller.signal })
-      .then(async (response) => {
-        const payload = (await response.json()) as { snapshots?: Snapshot[]; error?: string };
-        if (!response.ok) throw new Error(payload.error || "Could not load acquisition analytics.");
-        setSnapshots(Object.fromEntries((payload.snapshots ?? []).map((snapshot) => [snapshot.universeId, snapshot])));
-      })
-      .catch((reason: unknown) => {
-        if (!(reason instanceof DOMException && reason.name === "AbortError")) setError(reason instanceof Error ? reason.message : "Could not load acquisition analytics.");
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    setSnapshots({});
+    void (async () => {
+      const failures: string[] = [];
+      for (const game of games) {
+        if (controller.signal.aborted) return;
+        const params = new URLSearchParams({ universes: game.universeId, start, end: apiEndDate(end) });
+        try {
+          const response = await fetch(`/api/admin/roblox-acquisition?${params}`, { signal: controller.signal });
+          const payload = (await response.json()) as { snapshots?: Snapshot[]; error?: string };
+          if (!response.ok) throw new Error(payload.error || "Could not load acquisition analytics.");
+          const snapshot = payload.snapshots?.[0];
+          if (snapshot) setSnapshots((current) => ({ ...current, [snapshot.universeId]: snapshot }));
+        } catch (reason) {
+          if (controller.signal.aborted) return;
+          failures.push(`${game.name}: ${reason instanceof Error ? reason.message : "Could not load."}`);
+        }
+      }
+      if (!controller.signal.aborted) {
+        setError(failures.length ? `${failures.length} game${failures.length === 1 ? "" : "s"} could not load. ${failures.join(" ")}` : null);
+        setLoading(false);
+      }
+    })();
     return () => controller.abort();
   }, [games, start, end]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const rows = useMemo(() => {
     const valueFor = (snapshot: Snapshot | undefined, game: Game): number | string | null => {
@@ -132,7 +141,7 @@ export function AcquisitionComparison() {
     </div>
     <form onSubmit={addGame} className="flex flex-wrap items-end gap-2 rounded-2xl border border-white/8 bg-zinc-950/35 p-3"><label className="min-w-[11rem] flex-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Game name<input required value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="e.g. Forest Run" className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-medium normal-case tracking-normal text-zinc-100 placeholder:text-zinc-600" /></label><label className="min-w-[11rem] flex-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Universe ID<input required pattern="[0-9]{4,20}" value={newUniverseId} onChange={(event) => setNewUniverseId(event.target.value)} placeholder="1234567890" className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-medium normal-case tracking-normal text-zinc-100 placeholder:text-zinc-600" /></label><button className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-2 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-400/20">Add game</button></form>
     {error ? <p className="rounded-xl border border-rose-400/25 bg-rose-950/25 px-4 py-3 text-sm text-rose-200">{error}</p> : null}
-    <div className="overflow-x-auto rounded-[22px] border border-white/8 bg-zinc-950/35"><table className="min-w-[1220px] w-full text-left"><thead className="border-b border-white/8 bg-white/[0.025] text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500"><tr><SortHeader label="Game" sortKey="name" active={sortKey} direction={sortDirection} onSort={changeSort} align="left" /><SortHeader label="Users with impressions" sortKey="usersWithImpressions" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Users with plays" sortKey="usersWithPlays" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="D1 retention" sortKey="d1Retention" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Avg total playtime" sortKey="averageNewUserPlaytimeMinutes" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="D1 · Ads" sortKey="sponsoredAds" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="D1 · Home Rec" sortKey="homeRecommendation" active={sortKey} direction={sortDirection} onSort={changeSort} /><th className="w-12 px-3 py-4"><span className="sr-only">Remove</span></th></tr></thead><tbody className="divide-y divide-white/[0.06]">{rows.map(({ game, snapshot }) => <tr key={game.universeId} className={`group transition hover:bg-emerald-400/[0.035] ${snapshot?.usersWithPlays != null && snapshot.usersWithPlays < 100 ? "bg-rose-500/[0.07]" : ""}`}><td className="px-5 py-4"><p className="font-semibold text-zinc-100">{game.name}</p><p className="mt-0.5 font-mono text-[11px] text-zinc-600">{game.universeId}</p></td><Metric value={formatCount(snapshot?.usersWithImpressions ?? null)} loading={loading} /><Metric value={formatCount(snapshot?.usersWithPlays ?? null)} loading={loading} emphasis /><Metric value={formatPercent(snapshot?.d1Retention ?? null)} loading={loading} /><Metric value={formatMinutes(snapshot?.averageNewUserPlaytimeMinutes ?? null)} loading={loading} /><SourceD1Metric source={snapshot?.sponsoredAds} loading={loading} /><SourceD1Metric source={snapshot?.homeRecommendation} loading={loading} /><td className="px-3 py-4 text-right"><button onClick={() => updateGames(games.filter((item) => item.universeId !== game.universeId))} className="rounded-md px-2 py-1 text-xs text-zinc-600 opacity-0 transition hover:bg-rose-400/10 hover:text-rose-300 group-hover:opacity-100" aria-label={`Remove ${game.name}`}>×</button></td></tr>)}{!rows.length ? <tr><td colSpan={8} className="px-5 py-12 text-center text-sm text-zinc-500">Add a game universe to begin comparing acquisition.</td></tr> : null}</tbody></table></div>
+    <div className="overflow-x-auto rounded-[22px] border border-white/8 bg-zinc-950/35"><table className="min-w-[1220px] w-full text-left"><thead className="border-b border-white/8 bg-white/[0.025] text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500"><tr><SortHeader label="Game" sortKey="name" active={sortKey} direction={sortDirection} onSort={changeSort} align="left" /><SortHeader label="Users with impressions" sortKey="usersWithImpressions" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Users with plays" sortKey="usersWithPlays" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="D1 retention" sortKey="d1Retention" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Avg total playtime" sortKey="averageNewUserPlaytimeMinutes" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="D1 · Ads" sortKey="sponsoredAds" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="D1 · Home Rec" sortKey="homeRecommendation" active={sortKey} direction={sortDirection} onSort={changeSort} /><th className="w-12 px-3 py-4"><span className="sr-only">Remove</span></th></tr></thead><tbody className="divide-y divide-white/[0.06]">{rows.map(({ game, snapshot }) => <tr key={game.universeId} className={`group transition hover:bg-emerald-400/[0.035] ${snapshot?.usersWithPlays != null && snapshot.usersWithPlays < 100 ? "bg-rose-500/[0.07]" : ""}`}><td className="px-5 py-4"><p className="font-semibold text-zinc-100">{game.name}</p><p className="mt-0.5 font-mono text-[11px] text-zinc-600">{game.universeId}</p></td><Metric value={formatCount(snapshot?.usersWithImpressions ?? null)} loading={loading && !snapshot} /><Metric value={formatCount(snapshot?.usersWithPlays ?? null)} loading={loading && !snapshot} emphasis /><Metric value={formatPercent(snapshot?.d1Retention ?? null)} loading={loading && !snapshot} /><Metric value={formatMinutes(snapshot?.averageNewUserPlaytimeMinutes ?? null)} loading={loading && !snapshot} /><SourceD1Metric source={snapshot?.sponsoredAds} loading={loading && !snapshot} /><SourceD1Metric source={snapshot?.homeRecommendation} loading={loading && !snapshot} /><td className="px-3 py-4 text-right"><button onClick={() => updateGames(games.filter((item) => item.universeId !== game.universeId))} className="rounded-md px-2 py-1 text-xs text-zinc-600 opacity-0 transition hover:bg-rose-400/10 hover:text-rose-300 group-hover:opacity-100" aria-label={`Remove ${game.name}`}>×</button></td></tr>)}{!rows.length ? <tr><td colSpan={8} className="px-5 py-12 text-center text-sm text-zinc-500">Add a game universe to begin comparing acquisition.</td></tr> : null}</tbody></table></div>
     <p className="text-xs leading-5 text-zinc-500">Click any column heading to sort. Rows with fewer than 100 total plays are tinted red. Hover source-level D1 retention to see the number of plays behind it; values with fewer than 100 plays are marked as too few data points.</p>
   </section>;
 }
