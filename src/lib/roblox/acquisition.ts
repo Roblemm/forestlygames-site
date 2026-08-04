@@ -58,13 +58,16 @@ export async function getAcquisitionSnapshot(universeId: string, startTime: stri
   if (!key) throw new Error("ROBLOX_ANALYTICS_API_KEY is not configured.");
   const newUserFilter = [{ dimension: "IsNewUser", values: ["New"], operation: "In" }];
   const base = { startTime, endTime, granularity: "None", filter: newUserFilter };
-  const [sourcePlays, impressions, d1Retention, sourceD1Retention, averageNewUserPlaytimeMinutes] = await Promise.all([
-    queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithPlaySessions", breakdown: ["AcquisitionSource"] }),
-    queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithImpressions" }),
-    queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", startTime, endTime }),
-    queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", breakdown: ["AcquisitionSource"], startTime, endTime }),
-    queryMetric(universeId, key, { ...base, metric: "AveragePlayTimeMinutesPerDAU" }),
-  ]);
+  // Keep a single game's requests paced as well: Roblox rate-limits the API key globally.
+  const sourcePlays = await queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithPlaySessions", breakdown: ["AcquisitionSource"] });
+  await delay(150);
+  const impressions = await queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithImpressions" });
+  await delay(150);
+  const d1Retention = await queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", startTime, endTime });
+  await delay(150);
+  const sourceD1Retention = await queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", breakdown: ["AcquisitionSource"], startTime, endTime });
+  await delay(150);
+  const averageNewUserPlaytimeMinutes = await queryMetric(universeId, key, { ...base, metric: "AveragePlayTimeMinutesPerDAU" });
   const usersWithPlays = (sourcePlays.response?.values ?? []).reduce((total, series) => total + (firstValue({ response: { values: [series] } }) ?? 0), 0);
   return {
     universeId,
