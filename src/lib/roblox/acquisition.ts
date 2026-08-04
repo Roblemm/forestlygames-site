@@ -4,15 +4,15 @@ type RobloxPoint = { value?: unknown };
 type RobloxSeries = { dataPoints?: RobloxPoint[]; breakdowns?: { dimension?: string; value?: string }[] };
 type RobloxEnvelope = { done?: boolean; path?: string; response?: { values?: RobloxSeries[] }; error?: { message?: string } };
 
-export type SourceD1Retention = { d1Retention: number | null; plays: number | null };
+export type SourcePlaytime = { averagePlaytimeMinutes: number | null; plays: number | null };
 export type AcquisitionSnapshot = {
   universeId: string;
   usersWithPlays: number | null;
   usersWithImpressions: number | null;
   d1Retention: number | null;
   averageNewUserPlaytimeMinutes: number | null;
-  sponsoredAds: SourceD1Retention;
-  homeRecommendation: SourceD1Retention;
+  sponsoredAds: SourcePlaytime;
+  homeRecommendation: SourcePlaytime;
 };
 
 const API_ROOT = "https://apis.roblox.com/analytics-query-api";
@@ -65,19 +65,33 @@ export async function getAcquisitionSnapshot(universeId: string, startTime: stri
   await delay(150);
   const d1Retention = await queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", startTime, endTime });
   await delay(150);
-  const sourceD1Retention = await queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", breakdown: ["AcquisitionSource"], startTime, endTime });
-  await delay(150);
-  const averageNewUserPlaytimeMinutes = await queryMetric(universeId, key, { ...base, metric: "AveragePlayTimeMinutesPerDAU" });
+  // Attribution metrics are already new-user cohorts. Do not add IsNewUser here.
+  const attributionPlaytime = await queryMetric(universeId, key, { metric: "Attribution1DPlaytimePerUserInMinutes", granularity: "None", breakdown: ["AcquisitionSource"], startTime, endTime });
   const usersWithPlays = (sourcePlays.response?.values ?? []).reduce((total, series) => total + (firstValue({ response: { values: [series] } }) ?? 0), 0);
   return {
     universeId,
     usersWithPlays,
     usersWithImpressions: firstValue(impressions),
     d1Retention: averageSeriesValue(d1Retention),
-    averageNewUserPlaytimeMinutes: firstValue(averageNewUserPlaytimeMinutes),
-    sponsoredAds: { d1Retention: averageSeriesValue(sourceD1Retention, "SponsoredAds"), plays: sourceValue(sourcePlays, "SponsoredAds") },
-    homeRecommendation: { d1Retention: averageSeriesValue(sourceD1Retention, "HomeRecommendation"), plays: sourceValue(sourcePlays, "HomeRecommendation") },
+    averageNewUserPlaytimeMinutes: weightedAttributionAverage(attributionPlaytime, sourcePlays),
+    sponsoredAds: { averagePlaytimeMinutes: sourceValue(attributionPlaytime, "SponsoredAds"), plays: sourceValue(sourcePlays, "SponsoredAds") },
+    homeRecommendation: { averagePlaytimeMinutes: sourceValue(attributionPlaytime, "HomeRecommendation"), plays: sourceValue(sourcePlays, "HomeRecommendation") },
   };
+}
+
+function weightedAttributionAverage(playtime: RobloxEnvelope, plays: RobloxEnvelope): number | null {
+  let weightedTotal = 0;
+  let totalPlays = 0;
+  for (const series of playtime.response?.values ?? []) {
+    const source = series.breakdowns?.find((breakdown) => breakdown.dimension === "AcquisitionSource")?.value;
+    const minutes = asNumber(series.dataPoints?.[0]?.value);
+    if (!source || minutes == null) continue;
+    const sourcePlays = sourceValue(plays, source);
+    if (sourcePlays == null) continue;
+    weightedTotal += minutes * sourcePlays;
+    totalPlays += sourcePlays;
+  }
+  return totalPlays ? weightedTotal / totalPlays : null;
 }
 
 export const getCachedAcquisitionSnapshot = unstable_cache(
