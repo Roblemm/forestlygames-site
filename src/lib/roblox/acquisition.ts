@@ -52,14 +52,16 @@ async function queryMetric(universeId: string, key: string, input: Record<string
   throw new Error(payload.error?.message || "Roblox rate limit is busy. Please retry in a moment.");
 }
 
-async function getAcquisitionSnapshotForRange(universeId: string, startTime: string, endTime: string): Promise<AcquisitionSnapshot> {
+async function getAcquisitionSnapshotForRange(universeId: string, startTime: string, endTime: string, includeD1Retention: boolean): Promise<AcquisitionSnapshot> {
   const key = process.env.ROBLOX_ANALYTICS_API_KEY?.trim();
   if (!key) throw new Error("ROBLOX_ANALYTICS_API_KEY is not configured.");
   const newUserFilter = [{ dimension: "IsNewUser", values: ["New"], operation: "In" }];
   const base = { startTime, endTime, granularity: "None", filter: newUserFilter };
   // Keep a single game's requests paced as well: Roblox rate-limits the API key globally.
   const sourcePlays = await queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithPlaySessions", breakdown: ["AcquisitionSource"] });
-  const d1Retention = await queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", startTime, endTime });
+  const d1Retention = includeD1Retention
+    ? await queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", startTime, endTime })
+    : null;
   await delay(150);
   // Attribution metrics are already new-user cohorts. Do not add IsNewUser here.
   const attributionPlaytime = await queryMetric(universeId, key, { metric: "Attribution1DPlaytimePerUserInMinutes", granularity: "None", breakdown: ["AcquisitionSource"], startTime, endTime });
@@ -69,7 +71,7 @@ async function getAcquisitionSnapshotForRange(universeId: string, startTime: str
   return {
     universeId,
     usersWithPlays,
-    d1Retention: averageSeriesValue(d1Retention),
+    d1Retention: d1Retention ? averageSeriesValue(d1Retention) : null,
     averageNewUserPlaytimeMinutes: firstValue(attributionTotalPlaytime),
     sponsoredAds: { averagePlaytimeMinutes: sourceValue(attributionPlaytime, "SponsoredAds"), plays: sourceValue(sourcePlays, "SponsoredAds") },
     homeRecommendation: { averagePlaytimeMinutes: sourceValue(attributionPlaytime, "HomeRecommendation"), plays: sourceValue(sourcePlays, "HomeRecommendation") },
@@ -77,6 +79,12 @@ async function getAcquisitionSnapshotForRange(universeId: string, startTime: str
 }
 
 const MAX_ANALYTICS_RANGE_DAYS = 1468;
+
+function spansTwoYearsOrMore(start: Date, end: Date) {
+  const twoYearsAfterStart = new Date(start);
+  twoYearsAfterStart.setUTCFullYear(twoYearsAfterStart.getUTCFullYear() + 2);
+  return end >= twoYearsAfterStart;
+}
 
 function weightedAverage(rows: { value: number | null; weight: number | null }[]): number | null {
   let weightedTotal = 0;
@@ -114,13 +122,15 @@ export async function getAcquisitionSnapshot(universeId: string, startTime: stri
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start >= end) {
     throw new Error("Invalid Roblox analytics date range.");
   }
+  // ForwardD1Retention only supports OneDay granularity for ranges under two years.
+  const includeD1Retention = !spansTwoYearsOrMore(start, end);
   const snapshots: AcquisitionSnapshot[] = [];
   let cursor = start;
   while (cursor < end) {
     const next = new Date(cursor);
     next.setUTCDate(next.getUTCDate() + MAX_ANALYTICS_RANGE_DAYS);
     const chunkEnd = next < end ? next : end;
-    snapshots.push(await getAcquisitionSnapshotForRange(universeId, cursor.toISOString(), chunkEnd.toISOString()));
+    snapshots.push(await getAcquisitionSnapshotForRange(universeId, cursor.toISOString(), chunkEnd.toISOString(), includeD1Retention));
     cursor = chunkEnd;
   }
   return snapshots.length === 1 ? snapshots[0] : combineSnapshots(universeId, snapshots);
