@@ -34,11 +34,13 @@ function rangeForDays(days: number) {
   start.setUTCDate(start.getUTCDate() - (days - 1));
   return { start: isoDay(start), end: isoDay(end) };
 }
-function rangeForYears(years: number) {
+const MAX_ROBLOX_ANALYTICS_RETENTION_DAYS = 1468;
+function rangeForAnalyticsMaximum() {
   const end = completedDataEnd();
-  const start = new Date(end);
-  start.setUTCFullYear(start.getUTCFullYear() - years);
-  start.setUTCDate(start.getUTCDate() + 1);
+  // Roblox calculates retention against today, while this dashboard ends two
+  // completed UTC days earlier. That leaves a small safety margin on the max range.
+  const start = new Date();
+  start.setUTCDate(start.getUTCDate() - MAX_ROBLOX_ANALYTICS_RETENTION_DAYS);
   return { start: isoDay(start), end: isoDay(end) };
 }
 function apiEndDate(inclusiveEnd: string) {
@@ -184,7 +186,7 @@ export function AcquisitionComparison() {
     { label: "Last 7", range: () => rangeForDays(7) },
     { label: "Last 14", range: () => rangeForDays(14) },
     { label: "Last 28", range: () => rangeForDays(28) },
-    { label: "All time", range: () => rangeForYears(5) },
+    { label: "All time (4y max)", range: rangeForAnalyticsMaximum },
   ];
 
   return <section className="space-y-6">
