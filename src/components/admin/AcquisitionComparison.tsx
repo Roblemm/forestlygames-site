@@ -2,38 +2,43 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type Game = { name: string; universeId: string };
+import {
+  DEFAULT_ROBLOX_ACQUISITION_WATCHLIST,
+  type RobloxAcquisitionWatchlistGame,
+} from "@/lib/roblox/acquisition-watchlist";
+
+type Game = RobloxAcquisitionWatchlistGame;
 type SourcePlaytime = { averagePlaytimeMinutes: number | null; plays: number | null };
 type Snapshot = {
   universeId: string;
   usersWithPlays: number | null;
-  usersWithImpressions: number | null;
   d1Retention: number | null;
   averageNewUserPlaytimeMinutes: number | null;
   sponsoredAds: SourcePlaytime;
   homeRecommendation: SourcePlaytime;
 };
-type SortKey = "name" | "usersWithImpressions" | "usersWithPlays" | "d1Retention" | "averageNewUserPlaytimeMinutes" | "sponsoredAds" | "homeRecommendation";
+type SortKey = "name" | "usersWithPlays" | "d1Retention" | "averageNewUserPlaytimeMinutes" | "sponsoredAds" | "homeRecommendation" | "sponsoredAdsPlays" | "homeRecommendationPlays";
 
 const STORAGE_KEY = "forestly:acquisition-games:v2";
-const DEFAULT_GAMES: Game[] = [
-  { name: "Strikeout", universeId: "9560207033" },
-  { name: "MAD SHOT", universeId: "10275046115" },
-  { name: "My Brainrot House", universeId: "7937442146" },
-  { name: "Mad ASMR Obby", universeId: "10163773457" },
-  { name: "Merge a Mad Cat Army", universeId: "10382108608" },
-  { name: "Checkout Wars", universeId: "9848348280" },
-  { name: "+1 MAD PER SECOND", universeId: "10035960918" },
-];
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 function isoDay(date: Date) { return date.toISOString().slice(0, 10); }
-function rangeForDays(days: number) {
+function completedDataEnd() {
   const end = new Date();
-  // Roblox's preset excludes its two newest UTC days while acquisition cohorts settle.
   end.setUTCDate(end.getUTCDate() - 2);
+  return end;
+}
+function rangeForDays(days: number) {
+  const end = completedDataEnd();
   const start = new Date(end);
   start.setUTCDate(start.getUTCDate() - (days - 1));
+  return { start: isoDay(start), end: isoDay(end) };
+}
+function rangeForYears(years: number) {
+  const end = completedDataEnd();
+  const start = new Date(end);
+  start.setUTCFullYear(start.getUTCFullYear() - years);
+  start.setUTCDate(start.getUTCDate() + 1);
   return { start: isoDay(start), end: isoDay(end) };
 }
 function apiEndDate(inclusiveEnd: string) {
@@ -50,7 +55,7 @@ function formatMinutes(value: number | null) {
 
 export function AcquisitionComparison() {
   const range = rangeForDays(28);
-  const [games, setGames] = useState<Game[]>(DEFAULT_GAMES);
+  const [games, setGames] = useState<Game[]>([...DEFAULT_ROBLOX_ACQUISITION_WATCHLIST]);
   const [start, setStart] = useState(range.start);
   const [end, setEnd] = useState(range.end);
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
@@ -104,6 +109,8 @@ export function AcquisitionComparison() {
       if (!snapshot) return null;
       if (sortKey === "sponsoredAds") return snapshot.sponsoredAds.averagePlaytimeMinutes;
       if (sortKey === "homeRecommendation") return snapshot.homeRecommendation.averagePlaytimeMinutes;
+      if (sortKey === "sponsoredAdsPlays") return snapshot.sponsoredAds.plays;
+      if (sortKey === "homeRecommendationPlays") return snapshot.homeRecommendation.plays;
       return snapshot[sortKey];
     };
     return games.map((game) => ({ game, snapshot: snapshots[game.universeId] })).sort((a, b) => {
@@ -133,17 +140,24 @@ export function AcquisitionComparison() {
     else { setSortKey(nextKey); setSortDirection(nextKey === "name" ? "asc" : "desc"); }
   }
 
+  const quickRanges = [
+    { label: "Last 7", range: () => rangeForDays(7) },
+    { label: "Last 14", range: () => rangeForDays(14) },
+    { label: "Last 28", range: () => rangeForDays(28) },
+    { label: "All time", range: () => rangeForYears(5) },
+  ];
+
   return <section className="space-y-6">
     <div className="rounded-[24px] border border-emerald-300/15 bg-[linear-gradient(135deg,rgba(16,185,129,0.12),rgba(9,9,11,0.28)_50%,rgba(56,189,248,0.08))] p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div><p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-emerald-300">New-user funnel</p><p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">A clean side-by-side view of the acquisition signals that matter. Your watchlist is saved in this browser; Roblox data is requested only from the protected server route.</p></div>
-        <div className="flex flex-wrap items-end gap-2 text-sm"><div className="flex flex-col gap-1"><span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Quick range</span><div className="flex rounded-lg border border-white/10 bg-zinc-950/70 p-0.5">{[7, 14, 28].map((days) => { const quickRange = rangeForDays(days); const active = start === quickRange.start && end === quickRange.end; return <button key={days} type="button" onClick={() => { setStart(quickRange.start); setEnd(quickRange.end); }} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${active ? "bg-emerald-400/15 text-emerald-100" : "text-zinc-400 hover:text-zinc-100"}`}>Last {days}</button>; })}</div></div><label className="flex flex-col gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">From<input value={start} onChange={(event) => setStart(event.target.value)} type="date" className="rounded-lg border border-white/10 bg-zinc-950/70 px-3 py-2 text-sm font-medium normal-case tracking-normal text-zinc-100" /></label><label className="flex flex-col gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">To<input value={end} min={start} onChange={(event) => setEnd(event.target.value)} type="date" className="rounded-lg border border-white/10 bg-zinc-950/70 px-3 py-2 text-sm font-medium normal-case tracking-normal text-zinc-100" /></label></div>
+        <div className="flex flex-wrap items-end gap-2 text-sm"><div className="flex flex-col gap-1"><span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Quick range</span><div className="flex rounded-lg border border-white/10 bg-zinc-950/70 p-0.5">{quickRanges.map((quickRange) => { const next = quickRange.range(); const active = start === next.start && end === next.end; return <button key={quickRange.label} type="button" onClick={() => { setStart(next.start); setEnd(next.end); }} className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${active ? "bg-emerald-400/15 text-emerald-100" : "text-zinc-400 hover:text-zinc-100"}`}>{quickRange.label}</button>; })}</div></div><label className="flex flex-col gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">From<input value={start} onChange={(event) => setStart(event.target.value)} type="date" className="rounded-lg border border-white/10 bg-zinc-950/70 px-3 py-2 text-sm font-medium normal-case tracking-normal text-zinc-100" /></label><label className="flex flex-col gap-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">To<input value={end} min={start} onChange={(event) => setEnd(event.target.value)} type="date" className="rounded-lg border border-white/10 bg-zinc-950/70 px-3 py-2 text-sm font-medium normal-case tracking-normal text-zinc-100" /></label></div>
       </div>
     </div>
     <form onSubmit={addGame} className="flex flex-wrap items-end gap-2 rounded-2xl border border-white/8 bg-zinc-950/35 p-3"><label className="min-w-[11rem] flex-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Game name<input required value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="e.g. Forest Run" className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-medium normal-case tracking-normal text-zinc-100 placeholder:text-zinc-600" /></label><label className="min-w-[11rem] flex-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Universe ID<input required pattern="[0-9]{4,20}" value={newUniverseId} onChange={(event) => setNewUniverseId(event.target.value)} placeholder="1234567890" className="mt-1.5 w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm font-medium normal-case tracking-normal text-zinc-100 placeholder:text-zinc-600" /></label><button className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-2 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-400/20">Add game</button></form>
     {error ? <p className="rounded-xl border border-rose-400/25 bg-rose-950/25 px-4 py-3 text-sm text-rose-200">{error}</p> : null}
-    <div className="overflow-x-auto rounded-[22px] border border-white/8 bg-zinc-950/35"><table className="min-w-[1220px] w-full text-left"><thead className="border-b border-white/8 bg-white/[0.025] text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500"><tr><SortHeader label="Game" sortKey="name" active={sortKey} direction={sortDirection} onSort={changeSort} align="left" /><SortHeader label="Users with impressions" sortKey="usersWithImpressions" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Users with plays" sortKey="usersWithPlays" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="D1 retention" sortKey="d1Retention" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Avg total playtime" sortKey="averageNewUserPlaytimeMinutes" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Avg playtime · Ads" sortKey="sponsoredAds" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Avg playtime · Home Rec" sortKey="homeRecommendation" active={sortKey} direction={sortDirection} onSort={changeSort} /><th className="w-12 px-3 py-4"><span className="sr-only">Remove</span></th></tr></thead><tbody className="divide-y divide-white/[0.06]">{rows.map(({ game, snapshot }) => <tr key={game.universeId} className={`group transition hover:bg-emerald-400/[0.035] ${snapshot?.usersWithPlays != null && snapshot.usersWithPlays < 100 ? "bg-rose-500/[0.07]" : ""}`}><td className="px-5 py-4"><p className="font-semibold text-zinc-100">{game.name}</p><p className="mt-0.5 font-mono text-[11px] text-zinc-600">{game.universeId}</p></td><Metric value={formatCount(snapshot?.usersWithImpressions ?? null)} loading={loading && !snapshot} /><Metric value={formatCount(snapshot?.usersWithPlays ?? null)} loading={loading && !snapshot} emphasis /><Metric value={formatPercent(snapshot?.d1Retention ?? null)} loading={loading && !snapshot} /><Metric value={formatMinutes(snapshot?.averageNewUserPlaytimeMinutes ?? null)} loading={loading && !snapshot} /><SourcePlaytimeMetric source={snapshot?.sponsoredAds} loading={loading && !snapshot} /><SourcePlaytimeMetric source={snapshot?.homeRecommendation} loading={loading && !snapshot} /><td className="px-3 py-4 text-right"><button onClick={() => updateGames(games.filter((item) => item.universeId !== game.universeId))} className="rounded-md px-2 py-1 text-xs text-zinc-600 opacity-0 transition hover:bg-rose-400/10 hover:text-rose-300 group-hover:opacity-100" aria-label={`Remove ${game.name}`}>×</button></td></tr>)}{!rows.length ? <tr><td colSpan={8} className="px-5 py-12 text-center text-sm text-zinc-500">Add a game universe to begin comparing acquisition.</td></tr> : null}</tbody></table></div>
-    <p className="text-xs leading-5 text-zinc-500">Click any column heading to sort. Rows with fewer than 100 total plays are tinted red. Playtime is 1D cumulative acquisition-cohort playtime per user. Hover source values to see the number of plays behind them; values with fewer than 100 plays are marked as too few data points.</p>
+    <div className="overflow-x-auto rounded-[22px] border border-white/8 bg-zinc-950/35"><table className="min-w-[1260px] w-full text-left"><thead className="border-b border-white/8 bg-white/[0.025] text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500"><tr><SortHeader label="Game" sortKey="name" active={sortKey} direction={sortDirection} onSort={changeSort} align="left" /><SortHeader label="Users with plays" sortKey="usersWithPlays" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Ad plays" sortKey="sponsoredAdsPlays" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Home plays" sortKey="homeRecommendationPlays" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Avg total playtime" sortKey="averageNewUserPlaytimeMinutes" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Avg playtime · Ads" sortKey="sponsoredAds" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="Avg playtime · Home Rec" sortKey="homeRecommendation" active={sortKey} direction={sortDirection} onSort={changeSort} /><SortHeader label="D1 retention" sortKey="d1Retention" active={sortKey} direction={sortDirection} onSort={changeSort} /><th className="w-12 px-3 py-4"><span className="sr-only">Remove</span></th></tr></thead><tbody className="divide-y divide-white/[0.06]">{rows.map(({ game, snapshot }) => <tr key={game.universeId} className={`group transition hover:bg-emerald-400/[0.035] ${snapshot?.usersWithPlays != null && snapshot.usersWithPlays < 100 ? "bg-rose-500/[0.07]" : ""}`}><td className="px-5 py-4"><p className="font-semibold text-zinc-100">{game.name}</p><p className="mt-0.5 font-mono text-[11px] text-zinc-600">{game.universeId}</p></td><Metric value={formatCount(snapshot?.usersWithPlays ?? null)} loading={loading && !snapshot} emphasis /><Metric value={formatCount(snapshot?.sponsoredAds.plays ?? null)} loading={loading && !snapshot} /><Metric value={formatCount(snapshot?.homeRecommendation.plays ?? null)} loading={loading && !snapshot} /><Metric value={formatMinutes(snapshot?.averageNewUserPlaytimeMinutes ?? null)} loading={loading && !snapshot} /><SourcePlaytimeMetric source={snapshot?.sponsoredAds} loading={loading && !snapshot} /><SourcePlaytimeMetric source={snapshot?.homeRecommendation} loading={loading && !snapshot} /><Metric value={formatPercent(snapshot?.d1Retention ?? null)} loading={loading && !snapshot} /><td className="px-3 py-4 text-right"><button onClick={() => updateGames(games.filter((item) => item.universeId !== game.universeId))} className="rounded-md px-2 py-1 text-xs text-zinc-600 opacity-0 transition hover:bg-rose-400/10 hover:text-rose-300 group-hover:opacity-100" aria-label={`Remove ${game.name}`}>×</button></td></tr>)}{!rows.length ? <tr><td colSpan={9} className="px-5 py-12 text-center text-sm text-zinc-500">Add a game universe to begin comparing acquisition.</td></tr> : null}</tbody></table></div>
+    <p className="text-xs leading-5 text-zinc-500">Click any column heading to sort. Rows with fewer than 100 total plays are tinted red. Playtime is 1D cumulative acquisition-cohort playtime per user; source playtime cells include their source play count below the value.</p>
   </section>;
 }
 
@@ -157,5 +171,5 @@ function SortHeader({ label, sortKey, active, direction, onSort, align = "right"
 function SourcePlaytimeMetric({ source, loading }: { source: SourcePlaytime | undefined; loading: boolean }) {
   const tooFew = source?.plays != null && source.plays < 100;
   const tooltip = source?.plays == null ? "Source plays unavailable" : tooFew ? `Too few data points — ${number.format(source.plays)} plays` : `${number.format(source.plays)} plays`;
-  return <td className="px-5 py-4 text-right text-sm font-semibold tabular-nums"><span title={tooltip} className={`cursor-help ${tooFew ? "text-rose-300" : "text-zinc-200"}`}>{loading ? <span className="inline-block h-4 w-14 animate-pulse rounded bg-zinc-800/90" /> : formatMinutes(source?.averagePlaytimeMinutes ?? null)}</span></td>;
+  return <td className="px-5 py-3 text-right tabular-nums"><span title={tooltip} className={`cursor-help text-sm font-semibold ${tooFew ? "text-rose-300" : "text-zinc-200"}`}>{loading ? <span className="inline-block h-4 w-14 animate-pulse rounded bg-zinc-800/90" /> : formatMinutes(source?.averagePlaytimeMinutes ?? null)}</span>{!loading && source?.plays != null ? <span className={`mt-1 block text-[11px] font-medium ${tooFew ? "text-rose-300/80" : "text-zinc-500"}`}>{formatCount(source.plays)} plays</span> : null}</td>;
 }

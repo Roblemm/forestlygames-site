@@ -8,7 +8,6 @@ export type SourcePlaytime = { averagePlaytimeMinutes: number | null; plays: num
 export type AcquisitionSnapshot = {
   universeId: string;
   usersWithPlays: number | null;
-  usersWithImpressions: number | null;
   d1Retention: number | null;
   averageNewUserPlaytimeMinutes: number | null;
   sponsoredAds: SourcePlaytime;
@@ -53,16 +52,13 @@ async function queryMetric(universeId: string, key: string, input: Record<string
   throw new Error(payload.error?.message || "Roblox rate limit is busy. Please retry in a moment.");
 }
 
-export async function getAcquisitionSnapshot(universeId: string, startTime: string, endTime: string): Promise<AcquisitionSnapshot> {
+async function getAcquisitionSnapshotForRange(universeId: string, startTime: string, endTime: string): Promise<AcquisitionSnapshot> {
   const key = process.env.ROBLOX_ANALYTICS_API_KEY?.trim();
   if (!key) throw new Error("ROBLOX_ANALYTICS_API_KEY is not configured.");
   const newUserFilter = [{ dimension: "IsNewUser", values: ["New"], operation: "In" }];
   const base = { startTime, endTime, granularity: "None", filter: newUserFilter };
   // Keep a single game's requests paced as well: Roblox rate-limits the API key globally.
   const sourcePlays = await queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithPlaySessions", breakdown: ["AcquisitionSource"] });
-  await delay(150);
-  const impressions = await queryMetric(universeId, key, { ...base, metric: "UniqueUsersWithImpressions" });
-  await delay(150);
   const d1Retention = await queryMetric(universeId, key, { metric: "ForwardD1Retention", granularity: "OneDay", startTime, endTime });
   await delay(150);
   // Attribution metrics are already new-user cohorts. Do not add IsNewUser here.
@@ -73,12 +69,61 @@ export async function getAcquisitionSnapshot(universeId: string, startTime: stri
   return {
     universeId,
     usersWithPlays,
-    usersWithImpressions: firstValue(impressions),
     d1Retention: averageSeriesValue(d1Retention),
     averageNewUserPlaytimeMinutes: firstValue(attributionTotalPlaytime),
     sponsoredAds: { averagePlaytimeMinutes: sourceValue(attributionPlaytime, "SponsoredAds"), plays: sourceValue(sourcePlays, "SponsoredAds") },
     homeRecommendation: { averagePlaytimeMinutes: sourceValue(attributionPlaytime, "HomeRecommendation"), plays: sourceValue(sourcePlays, "HomeRecommendation") },
   };
+}
+
+const MAX_ANALYTICS_RANGE_DAYS = 1468;
+
+function weightedAverage(rows: { value: number | null; weight: number | null }[]): number | null {
+  let weightedTotal = 0;
+  let totalWeight = 0;
+  for (const row of rows) {
+    if (row.value == null || row.weight == null) continue;
+    weightedTotal += row.value * row.weight;
+    totalWeight += row.weight;
+  }
+  return totalWeight ? weightedTotal / totalWeight : null;
+}
+
+function combineSnapshots(universeId: string, snapshots: AcquisitionSnapshot[]): AcquisitionSnapshot {
+  const totalPlays = snapshots.reduce((total, snapshot) => total + (snapshot.usersWithPlays ?? 0), 0);
+  const source = (key: "sponsoredAds" | "homeRecommendation"): SourcePlaytime => {
+    const plays = snapshots.reduce((total, snapshot) => total + (snapshot[key].plays ?? 0), 0);
+    return {
+      plays,
+      averagePlaytimeMinutes: weightedAverage(snapshots.map((snapshot) => ({ value: snapshot[key].averagePlaytimeMinutes, weight: snapshot[key].plays }))),
+    };
+  };
+  return {
+    universeId,
+    usersWithPlays: totalPlays,
+    averageNewUserPlaytimeMinutes: weightedAverage(snapshots.map((snapshot) => ({ value: snapshot.averageNewUserPlaytimeMinutes, weight: snapshot.usersWithPlays }))),
+    d1Retention: weightedAverage(snapshots.map((snapshot) => ({ value: snapshot.d1Retention, weight: snapshot.usersWithPlays }))),
+    sponsoredAds: source("sponsoredAds"),
+    homeRecommendation: source("homeRecommendation"),
+  };
+}
+
+export async function getAcquisitionSnapshot(universeId: string, startTime: string, endTime: string): Promise<AcquisitionSnapshot> {
+  const start = new Date(startTime);
+  const end = new Date(endTime);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start >= end) {
+    throw new Error("Invalid Roblox analytics date range.");
+  }
+  const snapshots: AcquisitionSnapshot[] = [];
+  let cursor = start;
+  while (cursor < end) {
+    const next = new Date(cursor);
+    next.setUTCDate(next.getUTCDate() + MAX_ANALYTICS_RANGE_DAYS);
+    const chunkEnd = next < end ? next : end;
+    snapshots.push(await getAcquisitionSnapshotForRange(universeId, cursor.toISOString(), chunkEnd.toISOString()));
+    cursor = chunkEnd;
+  }
+  return snapshots.length === 1 ? snapshots[0] : combineSnapshots(universeId, snapshots);
 }
 
 
