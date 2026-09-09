@@ -9,6 +9,7 @@ The Vercel deployment owns request/response web traffic:
 - Auth callback routes.
 - Discord HTTP interaction endpoint.
 - Budget digest cron endpoint.
+- Discord archive hourly sync endpoint.
 
 The local Discord worker is not a Vercel process. Run it separately when Gateway listening, channel/thread sync, and ops-summary ingestion are needed.
 
@@ -16,7 +17,7 @@ The local Discord worker is not a Vercel process. Run it separately when Gateway
 
 | Already in the repo | Configure manually |
 | --- | --- |
-| `vercel.json` cron schedule for `/api/cron/budget-digest` | Create Vercel project and set environment variables |
+| `vercel.json` cron schedules for `/api/cron/budget-digest` and `/api/cron/discord-archive-sync` | Create Vercel project and set environment variables |
 | `npm run build` / `npm start` | Create Postgres database and set `DATABASE_URL` |
 | Drizzle migrations | Run migrations against the intended database |
 | Discord interaction route | Configure Discord Developer Portal URLs and public key |
@@ -63,6 +64,10 @@ Add these in Vercel project settings.
 | `DISCORD_DEV_LOG_CHANNEL_ID` | Worker output | Channel for public worker summaries and announcements. |
 | `DISCORD_CATCHUP_DAYS` | No | Local worker startup catch-up window. Default: `14`. |
 | `DISCORD_CATCHUP_MESSAGE_LIMIT` | No | Local worker per-channel catch-up limit. Default: `500`. |
+| `DISCORD_ARCHIVE_CRON_LOOKBACK_HOURS` | No | Hosted archive sync lookback for channels without a checkpoint. Default: `6`. |
+| `DISCORD_ARCHIVE_CRON_MAX_CHANNELS` | No | Hosted archive sync channel cap per hourly run. Default: `250`. |
+| `DISCORD_ARCHIVE_CRON_MAX_PAGES_PER_CHANNEL` | No | Hosted archive sync REST pages per channel per run. Default: `2`. |
+| `DISCORD_ARCHIVE_CRON_CONCURRENCY` | No | Hosted archive sync channel concurrency. Default: `3`. |
 | `DISCORD_WORKER_ENABLE_MEMBER_INTENT` | No | Set `true` only after enabling Server Members Intent. |
 | `DISCORD_WORKER_ENABLE_MESSAGE_CONTENT_INTENT` | No | Set `true` only after enabling Message Content Intent. |
 | `CRON_SECRET` | Yes for cron | Random string checked by the cron route. |
@@ -139,11 +144,13 @@ Without member intent, member/role catch-up is skipped. Without message content 
 
 ## 7. Cron
 
-`vercel.json` runs `/api/cron/budget-digest` daily at `14:00 UTC`.
+`vercel.json` runs `/api/cron/discord-archive-sync` hourly and `/api/cron/budget-digest` daily at `14:00 UTC`.
 
 Set these production values:
 
 - `CRON_SECRET`
+- `DISCORD_BOT_TOKEN`
+- `DISCORD_GUILD_ID`
 - `DISCORD_WEBHOOK_URL`
 
 Vercel sends `Authorization: Bearer <CRON_SECRET>`, and the route verifies it.
@@ -152,6 +159,12 @@ Manual test:
 
 ```bash
 curl -sS -H "Authorization: Bearer YOUR_CRON_SECRET" "https://YOUR_DOMAIN/api/cron/budget-digest"
+```
+
+Manual archive sync test:
+
+```bash
+curl -sS -H "Authorization: Bearer YOUR_CRON_SECRET" "https://YOUR_DOMAIN/api/cron/discord-archive-sync"
 ```
 
 ## 8. First Deployment Checks
