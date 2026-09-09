@@ -11,3 +11,7 @@ npm ci
 npm run typecheck
 npx wrangler deploy --dry-run
 ```
+
+`POST /run` provides an authenticated diagnostic trigger using the same bounded job and pilot expiry as cron. Send the scheduler credential in an Authorization bearer header, never a URL. Unauthenticated requests return 401. This endpoint returns only execution status, not archive contents. A manual cloud invocation does not prove cron fired; use Cloudflare scheduled invocation analytics and Neon checkpoints for that check.
+
+Workers fetch uses `redirect: "manual"` and rejects non-2xx responses. Do not use Node's `redirect: "error"` here: Workers rejects that option before making the network request.
