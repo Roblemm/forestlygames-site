@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getOpsAnalytics, getOpsGroup } from "./ops-access";
+import { getOpsAnalytics, getOpsGroup, pollOpsAnalytics } from "./ops-access";
 
 test("Roblox reads reject unapproved resources, preserve points, and reject unsafe poll paths", async () => {
   const fetcher = globalThis.fetch, key = process.env.ROBLOX_ANALYTICS_API_KEY;
@@ -17,6 +17,13 @@ test("Roblox reads reject unapproved resources, preserve points, and reject unsa
     assert.deepEqual(result.result, { values: [{ dataPoints: [{ time: "2026-09-01", value: 2, status: "Projected" }] }] });
     globalThis.fetch = async () => Response.json({ done: false, path: "https://attacker.test/collect" });
     await assert.rejects(getOpsAnalytics(args), /unexpected operation path/);
+    const path = `v1/universes/${args.universeId}/operations/metrics/pending-query`;
+    globalThis.fetch = async () => Response.json({ done: false, path });
+    const pending = await getOpsAnalytics(args);
+    assert.equal(pending.status, "pending");
+    await assert.rejects(pollOpsAnalytics({ universeId: args.universeId, operationPath: path.replace(args.universeId, "9560207033") }), /unexpected operation/);
+    globalThis.fetch = async () => Response.json({ done: true, response: { values: [] } });
+    assert.equal((await pollOpsAnalytics({ universeId: args.universeId, operationPath: path })).status, "complete");
     globalThis.fetch = async () => Response.json({ done: true, error: { code: 2000 } });
     await assert.rejects(getOpsAnalytics(args), /operation failed/);
     globalThis.fetch = async () => Response.json({ done: true });

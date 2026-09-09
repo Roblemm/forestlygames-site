@@ -12,7 +12,7 @@ export async function getExperienceState(universeId: string, fetcher = fetch) {
   const configured = DEFAULT_ROBLOX_ACQUISITION_WATCHLIST.find((game) => game.universeId === universeId);
   if (!configured) throw new Error("Universe is not in the configured Forestly watchlist.");
   const response = await fetcher(`https://games.roblox.com/v1/games?universeIds=${universeId}`, {
-    signal: AbortSignal.timeout(8000), redirect: "error",
+    signal: AbortSignal.timeout(8000), redirect: "manual",
   });
   if (!response.ok) throw new Error(`Roblox experience read failed (HTTP ${response.status}); retry later.`);
   const payload = await response.json() as { data?: PublicExperience[] };
