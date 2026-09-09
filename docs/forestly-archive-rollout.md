@@ -25,7 +25,7 @@ Deletes retain the original evidence. There is no authoritative deletion flag in
 
 Keep existing `DISCORD_GUILD_ID=850543329037123585` in Vercel and Cloudflare MCP. Leave `DISCORD_ARCHIVE_GUILD_IDS` unset to preserve that approved default. When the owner approves additional guilds, set the **same explicit comma-separated list** in both runtimes. Never use bot membership as the list. An explicitly blank list fails closed. Keep the default guild in the list for existing ChatGPT requests.
 
-Vercel requires `DATABASE_URL`, `DISCORD_BOT_TOKEN`, and `CRON_SECRET`. An approved `APPLICATION_GUILD_ID` uses `APPLICATION_BOT_TOKEN`. Additional guilds using the main bot require that bot to be installed with View Channel, Read Message History, and enabled Message Content access. Private thread discovery/read access depends on Discord membership and permissions; do not broaden bot permissions without checking channel confidentiality.
+Vercel requires `DATABASE_URL`, `DISCORD_BOT_TOKEN`, and `ARCHIVE_CRON_SECRET` (falls back to `CRON_SECRET` when omitted). The dedicated archive credential leaves the budget cron secret unchanged. An approved `APPLICATION_GUILD_ID` uses `APPLICATION_BOT_TOKEN`. Additional guilds using the main bot require that bot to be installed with View Channel, Read Message History, and enabled Message Content access. Private thread discovery/read access depends on Discord membership and permissions; do not broaden bot permissions without checking channel confidentiality.
 
 Optional Vercel limits: `DISCORD_ARCHIVE_CRON_MAX_CHANNELS` (default 40, maximum 100), `DISCORD_ARCHIVE_CRON_MAX_PAGES_PER_CHANNEL` (default 2, maximum 5), `DISCORD_ARCHIVE_STORAGE_GUARD_MB` (default 400). Old REST lookback-hour/concurrency settings are retired; the hosted coordinator is deliberately sequential and checkpointed.
 
@@ -34,7 +34,7 @@ MCP retains `DATABASE_URL`, `DISCORD_GUILD_ID`, `MCP_SHARED_SECRET`, and `OAUTH_
 The independent `cloudflare/forestly-archive-scheduler` Worker requires:
 
 - `ARCHIVE_SYNC_URL`: fixed HTTPS production URL ending `/api/cron/discord-archive-sync`.
-- `CRON_SECRET`: matching Vercel secret, stored through Cloudflare secret configuration.
+- `CRON_SECRET`: matching Vercel archive secret, stored through Cloudflare secret configuration.
 - `ARCHIVE_SCHEDULER_ENABLED=true`: set only after validating the deployed route. Otherwise scheduled invocations do nothing.
 - `ARCHIVE_SCHEDULER_STOP_AT`: required ISO timestamp, set 24 hours after pilot activation. The scheduler stops making requests when it expires.
 
