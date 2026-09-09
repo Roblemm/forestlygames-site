@@ -64,6 +64,37 @@ test("live read-only Roblox tool returns real watchlist experience through MCP",
   console.log(JSON.stringify({ universeId: data.universeId, name: data.name, visits: data.visits, currentPlayers: data.currentPlayers, observedAt: data.observedAt }));
 });
 
+test("old OAuth grants cannot use project writes or reach the backend", async () => {
+  const old = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new Error("Unexpected backend call"); };
+  try {
+    const response = await rpc("tools/call", { name: "forestly_update_project_state", arguments: {
+      projectId: "00000000-0000-4000-8000-000000000001", requestId: "00000000-0000-4000-8000-000000000002", expectedUpdatedAt: "2026-09-01T00:00:00Z", reason: "Requested by owner", patch: { lastUpdate: "Reviewed" },
+    } });
+    assert.equal(response.result.isError, true);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = old; }
+});
+
+test("explicit owner write scope uses only the fixed authenticated operations endpoint", async () => {
+  const old = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url, init) => {
+    calls++;
+    assert.equal(String(url), "https://www.forestlygames.com/api/mcp/ops");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer write-test");
+    assert.equal(JSON.parse(String(init?.body)).operation, "project_update");
+    return Response.json({ data: { replayed: false } });
+  };
+  try {
+    const writeHandler = createMcpHandler(() => createForestlyServer({ ...env, MCP_OPS_WRITE_SECRET: "write-test" } as Parameters<typeof createForestlyServer>[0], { userId: "forestly-owner", scopes: ["mcp:read", "mcp:write"] }), { legacy: "stateless", responseMode: "auto" });
+    const response = await writeHandler.fetch(new Request("https://example.test/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-03-26" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "forestly_update_project_state", arguments: { projectId: "00000000-0000-4000-8000-000000000001", requestId: "00000000-0000-4000-8000-000000000002", expectedUpdatedAt: "2026-09-01T00:00:00Z", reason: "Requested by owner", patch: { lastUpdate: "Reviewed" } } } }) }));
+    assert.equal(response.status, 200);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = old; }
+});
+
 test("SQL pagination retrieves every matching message once, including equal and microsecond timestamps", async () => {
   const pg = new PGlite();
   const saved = neonConfig.fetchFunction;
