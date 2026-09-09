@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { projectsInput, expensesInput, paymentsInput, projectUpdateInput } from "../lib/forestly-ops-contract";
+import { paymentWriteInput } from "../lib/forestly-ops-contract";
+import { mutatePayment, paymentVersion } from "../lib/budget/payment-mutations";
 
 export async function listOpsProjects(input: unknown) {
   const a = projectsInput.parse(input);
@@ -35,7 +37,15 @@ export async function listOpsPayments(input: unknown) {
     and (${a.afterId ?? null}::uuid is null or pay.id>${a.afterId ?? null}::uuid)
     order by pay.id limit ${a.limit + 1}`);
   const items = rows.rows.slice(0, a.limit);
-  return { payments: items, hasMore: rows.rows.length > a.limit, nextAfterId: rows.rows.length > a.limit ? items.at(-1)?.id : null };
+  return { payments: items.map(row => ({ ...row, version: paymentVersion({ amount: String(row.amount), status: String(row.status), paidAt: row.paid_at as Date | string, method: row.method as string | null, reference: row.reference as string | null, notes: row.notes as string | null }) })), hasMore: rows.rows.length > a.limit, nextAfterId: rows.rows.length > a.limit ? items.at(-1)?.id : null };
+}
+
+export async function writeOpsPayment(input: unknown) {
+  const a = paymentWriteInput.parse(input);
+  return mutatePayment({ kind: a.kind, paymentId: a.paymentId, commitmentId: a.commitmentId, projectId: a.projectId,
+    actorLabel: "Forestly MCP owner", actorUserId: "forestly-owner", requestKey: a.requestId, auditRequest: a,
+    reason: a.reason, expectedCurrency: a.currency, expected: a.expectedVersion,
+    expectedRemaining: a.expectedRemaining === undefined ? undefined : Number(a.expectedRemaining), values: { ...a.values } });
 }
 
 export async function listOpsCommitments(input: unknown) {

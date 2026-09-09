@@ -83,6 +83,7 @@ test("explicit owner write scope uses only the fixed authenticated operations en
   globalThis.fetch = async (url, init) => {
     calls++;
     assert.equal(String(url), "https://www.forestlygames.com/api/mcp/ops");
+    assert.equal(init?.redirect, "manual");
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer write-test");
     assert.equal(JSON.parse(String(init?.body)).operation, "project_update");
     return Response.json({ data: { replayed: false } });
@@ -93,6 +94,24 @@ test("explicit owner write scope uses only the fixed authenticated operations en
     assert.equal(response.status, 200);
     assert.equal(calls, 1);
   } finally { globalThis.fetch = old; }
+});
+
+test("project write grants cannot silently gain finance or Roblox writes", async () => {
+  const saved = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return Response.json({ data: {} }); };
+  const entries = [
+    { name: "forestly_write_payment", scope: "mcp:finance:write", arguments: { kind: "create", paymentId: "00000000-0000-4000-8000-000000000001", projectId: "00000000-0000-4000-8000-000000000002", commitmentId: "00000000-0000-4000-8000-000000000003", requestId: "00000000-0000-4000-8000-000000000004", reason: "Owner requested record", currency: "USD", expectedRemaining: "50.00", values: { amount: "10.00", paidAt: "2026-09-01T00:00:00Z", status: "Recorded", method: null, reference: null, notes: null } } },
+    { name: "roblox_change_group_role", scope: "mcp:roblox:write", arguments: { groupId: "7027091", userId: "123", roleId: "2", action: "assign", expectedRoles: [], requestId: "00000000-0000-4000-8000-000000000004", reason: "Owner requested role", dryRun: true } },
+  ];
+  try {
+    for (const entry of entries) for (const granted of [false, true]) {
+      calls = 0;
+      const handler = createMcpHandler(() => createForestlyServer({ ...env, MCP_OPS_WRITE_SECRET: "write-test" } as Parameters<typeof createForestlyServer>[0], { userId: "forestly-owner", scopes: ["mcp:read", "mcp:write", ...(granted ? [entry.scope] : [])] }), { legacy: "stateless", responseMode: "auto" });
+      await handler.fetch(new Request("https://example.test/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-03-26" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: entry.name, arguments: entry.arguments } }) }));
+      assert.equal(calls, granted ? 1 : 0);
+    }
+  } finally { globalThis.fetch = saved; }
 });
 
 test("SQL pagination retrieves every matching message once, including equal and microsecond timestamps", async () => {

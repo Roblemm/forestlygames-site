@@ -14,10 +14,11 @@ import { archiveGuildIds, requireArchiveGuild } from "../../../src/lib/discord-a
 
 import { readCursor, messagePage } from "./pagination";
 import { registerOpsTools, type OpsEnv } from "./ops-tools";
+import { writeScopeChallenge } from "./write-authorization";
 
 const MCP_ORIGIN = "https://forestly-discord-mcp.littleahonsi.workers.dev";
 const MCP_RESOURCE = `${MCP_ORIGIN}/mcp`;
-const ALLOWED_SCOPES = new Set(["mcp:read", "mcp:write", "offline_access"]);
+const ALLOWED_SCOPES = new Set(["mcp:read", "mcp:write", "mcp:finance:write", "mcp:roblox:write", "offline_access"]);
 
 type AuthProps = {
   userId: string;
@@ -331,7 +332,7 @@ function authPage(clientName: string, scopes: string[], oauthRequest: AuthReques
   <main>
     <h1>Authorize Forestly Discord Archive</h1>
     <p><span class="client">${escapeHtml(clientName)}</span> is requesting ${escapeHtml(scopeText)}.</p>
-    <p>This grants access to private Forestly Discord, project, expense and Roblox data. ${scopes.includes("mcp:write") ? "The requested mcp:write scope also allows audited changes to project owners, deadlines, updates and priority." : "This connection cannot change records without separately authorizing mcp:write."} Enter the private MCP shared secret to approve this connection.</p>
+    <p>This grants access to private Forestly Discord, project, expense and Roblox data. ${scopes.includes("mcp:write") ? "The requested mcp:write scope also allows audited changes to project owners, deadlines, updates and priority." : "This connection cannot change records without separately authorizing mcp:write."} ${scopes.includes("mcp:finance:write") ? "The requested finance permission allows audited payment-record creation and corrections (not money transfers)." : ""} ${scopes.includes("mcp:roblox:write") ? "The requested Roblox permission allows assigning and removing group roles." : ""} Enter the private MCP shared secret to approve this connection.</p>
     ${errorBlock}
     <form method="post" action="/approve">
       <input type="hidden" name="oauth_request" value="${oauthRequestJson}" />
@@ -371,6 +372,8 @@ export class McpApiHandler extends WorkerEntrypoint<Env, AuthProps> {
   override async fetch(request: Request): Promise<Response> {
     try {
       requireEnv(this.env);
+      const challenge = await writeScopeChallenge(request, this.ctx.props ?? {});
+      if (challenge) return challenge;
       const handler = createMcpHandler(() => createForestlyServer(this.env, this.ctx.props), {
         legacy: "stateless",
         responseMode: "auto",
@@ -477,11 +480,11 @@ export default new OAuthProvider<Env>({
   tokenEndpoint: "/oauth/token",
   clientRegistrationEndpoint: "/oauth/register",
   clientIdMetadataDocumentEnabled: true,
-  scopesSupported: ["mcp:read", "mcp:write", "offline_access"],
+  scopesSupported: ["mcp:read", "mcp:write", "mcp:finance:write", "mcp:roblox:write", "offline_access"],
   resourceMetadata: {
     resource: MCP_RESOURCE,
     authorization_servers: [MCP_ORIGIN],
-    scopes_supported: ["mcp:read", "mcp:write", "offline_access"],
+    scopes_supported: ["mcp:read", "mcp:write", "mcp:finance:write", "mcp:roblox:write", "offline_access"],
     bearer_methods_supported: ["header"],
     resource_name: "Forestly Discord Archive",
   },
