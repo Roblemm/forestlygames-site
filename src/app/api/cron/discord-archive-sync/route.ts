@@ -6,7 +6,8 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
+  // Separate archive credentials leave the existing budget cron credential untouched.
+  const secret = process.env.ARCHIVE_CRON_SECRET ?? process.env.CRON_SECRET;
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
     return new Response("Unauthorized", { status: 401 });
   }
