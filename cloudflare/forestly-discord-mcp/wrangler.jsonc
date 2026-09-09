@@ -3,6 +3,13 @@
   "name": "forestly-discord-mcp",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-09",
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
-  "keep_vars": true
+  "keep_vars": true,
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "f750ec8e93ac43e5b6c3f8ba803409d6"
+    }
+  ]
 }
