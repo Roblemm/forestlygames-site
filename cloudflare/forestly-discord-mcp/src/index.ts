@@ -13,17 +13,19 @@ import { getExperienceState } from "../../../src/lib/roblox/experience-state";
 import { archiveGuildIds, requireArchiveGuild } from "../../../src/lib/discord-archive-config";
 
 import { readCursor, messagePage } from "./pagination";
+import { registerOpsTools, type OpsEnv } from "./ops-tools";
 
 const MCP_ORIGIN = "https://forestly-discord-mcp.littleahonsi.workers.dev";
 const MCP_RESOURCE = `${MCP_ORIGIN}/mcp`;
-const ALLOWED_SCOPES = new Set(["mcp:read", "offline_access"]);
+const ALLOWED_SCOPES = new Set(["mcp:read", "mcp:write", "offline_access"]);
 
 type AuthProps = {
   userId: string;
   displayName: string;
+  scopes?: string[];
 };
 
-type Env = {
+type Env = OpsEnv & {
   DATABASE_URL?: string;
   DISCORD_GUILD_ID?: string;
   DISCORD_ARCHIVE_GUILD_IDS?: string;
@@ -47,16 +49,18 @@ function textResult(value: unknown) {
   };
 }
 
-export function createForestlyServer(env: Env) {
+export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
   const { databaseUrl } = requireEnv(env);
   const sql = neon(databaseUrl);
   const server = new McpServer(
     { name: "forestly-discord-archive", version: "0.2.1-cloud" },
     {
       instructions:
-        "Read-only ForestlyGames Discord archive tools. Use list_channels to resolve channel IDs before narrowing searches when the user has not supplied an exact channel. Search/timeline results are pages: continue with nextCursor and identical filters while hasMore is true.",
+        "Forestly operational tools. Read evidence before drawing conclusions; use capabilities to inspect access. Project writes require explicit user intent and mcp:write. Use list_channels to resolve channel IDs. Search/timeline results are pages: continue with nextCursor and identical filters while hasMore is true. Finance amounts retain native currencies and payment status.",
     },
   );
+
+  registerOpsTools(server, env, auth);
 
   server.registerTool("discord_archive_list_guilds", {
     title: "List approved Discord archive guilds",
@@ -327,7 +331,7 @@ function authPage(clientName: string, scopes: string[], oauthRequest: AuthReques
   <main>
     <h1>Authorize Forestly Discord Archive</h1>
     <p><span class="client">${escapeHtml(clientName)}</span> is requesting ${escapeHtml(scopeText)}.</p>
-    <p>This grants read-only access to the ForestlyGames archive stored in Neon. Enter the private MCP shared secret to approve this connection.</p>
+    <p>This grants access to private Forestly Discord, project, expense and Roblox data. ${scopes.includes("mcp:write") ? "The requested mcp:write scope also allows audited changes to project owners, deadlines, updates and priority." : "This connection cannot change records without separately authorizing mcp:write."} Enter the private MCP shared secret to approve this connection.</p>
     ${errorBlock}
     <form method="post" action="/approve">
       <input type="hidden" name="oauth_request" value="${oauthRequestJson}" />
@@ -367,7 +371,7 @@ export class McpApiHandler extends WorkerEntrypoint<Env, AuthProps> {
   override async fetch(request: Request): Promise<Response> {
     try {
       requireEnv(this.env);
-      const handler = createMcpHandler(() => createForestlyServer(this.env), {
+      const handler = createMcpHandler(() => createForestlyServer(this.env, this.ctx.props), {
         legacy: "stateless",
         responseMode: "auto",
       });
@@ -450,6 +454,7 @@ const defaultHandler: ExportedHandler<Env> = {
           props: {
             userId: "forestly-owner",
             displayName: "Forestly owner",
+            scopes: grantedScopes,
           },
         });
 
@@ -472,11 +477,11 @@ export default new OAuthProvider<Env>({
   tokenEndpoint: "/oauth/token",
   clientRegistrationEndpoint: "/oauth/register",
   clientIdMetadataDocumentEnabled: true,
-  scopesSupported: ["mcp:read", "offline_access"],
+  scopesSupported: ["mcp:read", "mcp:write", "offline_access"],
   resourceMetadata: {
     resource: MCP_RESOURCE,
     authorization_servers: [MCP_ORIGIN],
-    scopes_supported: ["mcp:read", "offline_access"],
+    scopes_supported: ["mcp:read", "mcp:write", "offline_access"],
     bearer_methods_supported: ["header"],
     resource_name: "Forestly Discord Archive",
   },
