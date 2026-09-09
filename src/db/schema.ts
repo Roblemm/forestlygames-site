@@ -515,6 +515,56 @@ export const adminUserProjectAccess = pgTable(
   }),
 );
 
+/** Durable archive of Discord text that the local bot was permitted to read. */
+export const discordArchivedMessages = pgTable(
+  "discord_archived_messages",
+  {
+    id: text("id").primaryKey(),
+    guildId: text("guild_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    parentChannelId: text("parent_channel_id"),
+    authorDiscordUserId: text("author_discord_user_id").notNull(),
+    authorUsername: text("author_username"),
+    authorDisplayName: text("author_display_name"),
+    content: text("content").notNull().default(""),
+    embeds: jsonb("embeds").$type<Array<Record<string, unknown>>>().notNull().default([]),
+    attachments: jsonb("attachments").$type<Array<Record<string, unknown>>>().notNull().default([]),
+    referencedMessageId: text("referenced_message_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    firstArchivedAt: timestamp("first_archived_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    guildCreatedIdx: index("discord_archived_messages_guild_created_idx").on(table.guildId, table.createdAt),
+    channelCreatedIdx: index("discord_archived_messages_channel_created_idx").on(table.channelId, table.createdAt),
+    authorCreatedIdx: index("discord_archived_messages_author_created_idx").on(table.authorDiscordUserId, table.createdAt),
+  }),
+);
+
+/** A durable, locally-executed Discord archive backfill request. */
+export const discordArchiveJobs = pgTable(
+  "discord_archive_jobs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    guildId: text("guild_id").notNull(),
+    lookbackDays: integer("lookback_days").notNull(),
+    status: text("status").notNull().default("pending"),
+    requestedBy: text("requested_by").notNull().default("local"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    channelsTotal: integer("channels_total").notNull().default(0),
+    channelsCompleted: integer("channels_completed").notNull().default(0),
+    messagesArchived: integer("messages_archived").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => ({
+    guildStatusIdx: index("discord_archive_jobs_guild_status_idx").on(table.guildId, table.status, table.updatedAt),
+  }),
+);
+
 export const paymentInitiations = pgTable("payment_initiations", {
   id: uuid("id").defaultRandom().primaryKey(),
   commitmentId: uuid("commitment_id")
