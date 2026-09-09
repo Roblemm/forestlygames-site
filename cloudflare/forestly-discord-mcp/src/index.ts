@@ -44,7 +44,7 @@ function createForestlyServer(env: Env) {
   const { databaseUrl, guildId } = requireEnv(env);
   const sql = neon(databaseUrl);
   const server = new McpServer(
-    { name: "forestly-discord-archive", version: "0.2.0-cloud" },
+    { name: "forestly-discord-archive", version: "0.2.1-cloud" },
     {
       instructions:
         "Read-only ForestlyGames Discord archive tools. Use list_channels to resolve channel IDs before narrowing searches when the user has not supplied an exact channel.",
@@ -219,10 +219,10 @@ function escapeHtml(value: string) {
     .replaceAll("'", "&#039;");
 }
 
-function authPage(request: Request, clientName: string, scopes: string[], error?: string) {
-  const action = escapeHtml(request.url);
+function authPage(clientName: string, scopes: string[], oauthRequest: AuthRequest, error?: string) {
   const scopeText = scopes.length ? scopes.join(", ") : "read-only MCP access";
   const errorBlock = error ? `<p class="error">${escapeHtml(error)}</p>` : "";
+  const oauthRequestJson = escapeHtml(JSON.stringify(oauthRequest));
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -249,7 +249,8 @@ function authPage(request: Request, clientName: string, scopes: string[], error?
     <p><span class="client">${escapeHtml(clientName)}</span> is requesting ${escapeHtml(scopeText)}.</p>
     <p>This grants read-only access to the ForestlyGames archive stored in Neon. Enter the private MCP shared secret to approve this connection.</p>
     ${errorBlock}
-    <form method="post" action="${action}">
+    <form method="post" action="/approve">
+      <input type="hidden" name="oauth_request" value="${oauthRequestJson}" />
       <label for="secret">MCP shared secret</label>
       <input id="secret" name="secret" type="password" autocomplete="current-password" required autofocus />
       <button type="submit">Authorize ChatGPT</button>
@@ -312,54 +313,74 @@ const defaultHandler: ExportedHandler<Env> = {
       });
     }
 
-    if (url.pathname !== "/authorize") {
-      return json({ error: "Not found", health: "/health", mcp: "/mcp" }, 404);
-    }
-
     if (!env.MCP_SHARED_SECRET) {
       return json({ error: "MCP_SHARED_SECRET is not configured." }, 503);
     }
 
-    let oauthRequest: AuthRequest;
-    try {
-      oauthRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request.clone());
-    } catch (error) {
-      if (error instanceof AuthorizationError) return authorizationErrorResponse(error);
-      throw error;
+    if (url.pathname === "/authorize") {
+      if (request.method !== "GET") {
+        return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
+      }
+
+      let oauthRequest: AuthRequest;
+      try {
+        oauthRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request.clone());
+      } catch (error) {
+        if (error instanceof AuthorizationError) return authorizationErrorResponse(error);
+        throw error;
+      }
+
+      const client = await env.OAUTH_PROVIDER.lookupClient(oauthRequest.clientId);
+      if (!client) return new Response("Unknown OAuth client", { status: 400 });
+
+      return authPage(client.clientName || "ChatGPT", oauthRequest.scope, oauthRequest);
     }
 
-    const client = await env.OAUTH_PROVIDER.lookupClient(oauthRequest.clientId);
-    if (!client) return new Response("Unknown OAuth client", { status: 400 });
+    if (url.pathname === "/approve") {
+      if (request.method !== "POST") {
+        return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+      }
 
-    const clientName = client.clientName || "ChatGPT";
+      const form = await request.formData();
+      const suppliedSecret = String(form.get("secret") ?? "");
+      const rawOauthRequest = String(form.get("oauth_request") ?? "");
 
-    if (request.method === "GET") {
-      return authPage(request, clientName, oauthRequest.scope);
+      let oauthRequest: AuthRequest;
+      try {
+        oauthRequest = JSON.parse(rawOauthRequest) as AuthRequest;
+      } catch {
+        return new Response("Invalid authorization request", { status: 400 });
+      }
+
+      const client = await env.OAUTH_PROVIDER.lookupClient(oauthRequest.clientId);
+      if (!client) return new Response("Unknown OAuth client", { status: 400 });
+      const clientName = client.clientName || "ChatGPT";
+
+      if (suppliedSecret !== env.MCP_SHARED_SECRET) {
+        return authPage(clientName, oauthRequest.scope, oauthRequest, "That shared secret is not correct.");
+      }
+
+      const grantedScopes = oauthRequest.scope.filter((scope) => ALLOWED_SCOPES.has(scope));
+      try {
+        const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
+          request: oauthRequest,
+          userId: "forestly-owner",
+          metadata: { clientName },
+          scope: grantedScopes,
+          props: {
+            userId: "forestly-owner",
+            displayName: "Forestly owner",
+          },
+        });
+
+        return Response.redirect(redirectTo, 302);
+      } catch (error) {
+        if (error instanceof AuthorizationError) return authorizationErrorResponse(error);
+        throw error;
+      }
     }
 
-    if (request.method !== "POST") {
-      return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
-    }
-
-    const form = await request.formData();
-    const suppliedSecret = String(form.get("secret") ?? "");
-    if (suppliedSecret !== env.MCP_SHARED_SECRET) {
-      return authPage(request, clientName, oauthRequest.scope, "That shared secret is not correct.");
-    }
-
-    const grantedScopes = oauthRequest.scope.filter((scope) => ALLOWED_SCOPES.has(scope));
-    const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
-      request: oauthRequest,
-      userId: "forestly-owner",
-      metadata: { clientName },
-      scope: grantedScopes,
-      props: {
-        userId: "forestly-owner",
-        displayName: "Forestly owner",
-      },
-    });
-
-    return Response.redirect(redirectTo, 302);
+    return json({ error: "Not found", health: "/health", mcp: "/mcp" }, 404);
   },
 };
 
