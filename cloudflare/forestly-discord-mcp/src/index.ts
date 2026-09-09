@@ -1,11 +1,28 @@
+import OAuthProvider, {
+  AuthorizationError,
+  type AuthRequest,
+  type OAuthHelpers,
+} from "@cloudflare/workers-oauth-provider";
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { neon } from "@neondatabase/serverless";
 import * as z from "zod/v4";
+
+const MCP_ORIGIN = "https://forestly-discord-mcp.littleahonsi.workers.dev";
+const MCP_RESOURCE = `${MCP_ORIGIN}/mcp`;
+const ALLOWED_SCOPES = new Set(["mcp:read", "offline_access"]);
+
+type AuthProps = {
+  userId: string;
+  displayName: string;
+};
 
 type Env = {
   DATABASE_URL?: string;
   DISCORD_GUILD_ID?: string;
   MCP_SHARED_SECRET?: string;
+  OAUTH_KV: KVNamespace;
+  OAUTH_PROVIDER: OAuthHelpers;
 };
 
 function requireEnv(env: Env) {
@@ -27,7 +44,7 @@ function createForestlyServer(env: Env) {
   const { databaseUrl, guildId } = requireEnv(env);
   const sql = neon(databaseUrl);
   const server = new McpServer(
-    { name: "forestly-discord-archive", version: "0.1.0-cloud" },
+    { name: "forestly-discord-archive", version: "0.2.0-cloud" },
     {
       instructions:
         "Read-only ForestlyGames Discord archive tools. Use list_channels to resolve channel IDs before narrowing searches when the user has not supplied an exact channel.",
@@ -193,14 +210,96 @@ function json(value: unknown, status = 200) {
   });
 }
 
-function isAuthorized(request: Request, env: Env) {
-  const secret = env.MCP_SHARED_SECRET?.trim();
-  if (!secret) return false;
-  return request.headers.get("authorization") === `Bearer ${secret}`;
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
 }
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+function authPage(request: Request, clientName: string, scopes: string[], error?: string) {
+  const action = escapeHtml(request.url);
+  const scopeText = scopes.length ? scopes.join(", ") : "read-only MCP access";
+  const errorBlock = error ? `<p class="error">${escapeHtml(error)}</p>` : "";
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Authorize Forestly Discord Archive</title>
+  <style>
+    :root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #111827; color: #f9fafb; }
+    main { width: min(520px, calc(100vw - 40px)); background: #1f2937; border: 1px solid #374151; border-radius: 18px; padding: 28px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+    h1 { margin-top: 0; font-size: 24px; }
+    p { line-height: 1.5; color: #d1d5db; }
+    .client { color: #fff; font-weight: 700; }
+    label { display: block; margin: 22px 0 8px; font-weight: 650; }
+    input { box-sizing: border-box; width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #4b5563; background: #111827; color: #fff; font-size: 16px; }
+    button { width: 100%; margin-top: 16px; padding: 12px 14px; border: 0; border-radius: 10px; background: #fff; color: #111827; font-weight: 750; font-size: 16px; cursor: pointer; }
+    .small { font-size: 13px; color: #9ca3af; }
+    .error { color: #fecaca; background: #7f1d1d; border-radius: 10px; padding: 10px 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Authorize Forestly Discord Archive</h1>
+    <p><span class="client">${escapeHtml(clientName)}</span> is requesting ${escapeHtml(scopeText)}.</p>
+    <p>This grants read-only access to the ForestlyGames archive stored in Neon. Enter the private MCP shared secret to approve this connection.</p>
+    ${errorBlock}
+    <form method="post" action="${action}">
+      <label for="secret">MCP shared secret</label>
+      <input id="secret" name="secret" type="password" autocomplete="current-password" required autofocus />
+      <button type="submit">Authorize ChatGPT</button>
+    </form>
+    <p class="small">The shared secret is checked by this Cloudflare Worker and is not sent to ChatGPT.</p>
+  </main>
+</body>
+</html>`;
+
+  return new Response(html, {
+    status: error ? 401 : 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    },
+  });
+}
+
+function authorizationErrorResponse(error: AuthorizationError) {
+  if (!error.redirectUri) {
+    return new Response(error.description, { status: 400 });
+  }
+  const redirect = new URL(error.redirectUri);
+  redirect.searchParams.set("error", error.code);
+  redirect.searchParams.set("error_description", error.description);
+  if (error.state) redirect.searchParams.set("state", error.state);
+  if (error.issuer) redirect.searchParams.set("iss", error.issuer);
+  return Response.redirect(redirect.toString(), 302);
+}
+
+export class McpApiHandler extends WorkerEntrypoint<Env, AuthProps> {
+  override async fetch(request: Request): Promise<Response> {
+    try {
+      requireEnv(this.env);
+      const handler = createMcpHandler(() => createForestlyServer(this.env), {
+        legacy: "stateless",
+        responseMode: "auto",
+      });
+      return handler.fetch(request);
+    } catch (error) {
+      console.error("[forestly-discord-mcp] MCP request failed", error);
+      return json({ error: error instanceof Error ? error.message : String(error) }, 500);
+    }
+  }
+}
+
+const defaultHandler: ExportedHandler<Env> = {
+  async fetch(request, env) {
     const url = new URL(request.url);
 
     if (url.pathname === "/health") {
@@ -208,11 +307,12 @@ export default {
         ok: true,
         service: "forestly-discord-mcp",
         mcpPath: "/mcp",
-        configured: Boolean(env.DATABASE_URL && env.DISCORD_GUILD_ID && env.MCP_SHARED_SECRET),
+        auth: "oauth",
+        configured: Boolean(env.DATABASE_URL && env.DISCORD_GUILD_ID && env.MCP_SHARED_SECRET && env.OAUTH_KV),
       });
     }
 
-    if (url.pathname !== "/mcp") {
+    if (url.pathname !== "/authorize") {
       return json({ error: "Not found", health: "/health", mcp: "/mcp" }, 404);
     }
 
@@ -220,23 +320,63 @@ export default {
       return json({ error: "MCP_SHARED_SECRET is not configured." }, 503);
     }
 
-    if (!isAuthorized(request, env)) {
-      return new Response("Unauthorized", {
-        status: 401,
-        headers: { "www-authenticate": 'Bearer realm="forestly-discord-mcp"' },
-      });
+    let oauthRequest: AuthRequest;
+    try {
+      oauthRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request.clone());
+    } catch (error) {
+      if (error instanceof AuthorizationError) return authorizationErrorResponse(error);
+      throw error;
     }
 
-    try {
-      requireEnv(env);
-      const handler = createMcpHandler(() => createForestlyServer(env), {
-        legacy: "stateless",
-        responseMode: "auto",
-      });
-      return handler.fetch(request);
-    } catch (error) {
-      console.error("[forestly-discord-mcp] request failed", error);
-      return json({ error: error instanceof Error ? error.message : String(error) }, 500);
+    const client = await env.OAUTH_PROVIDER.lookupClient(oauthRequest.clientId);
+    if (!client) return new Response("Unknown OAuth client", { status: 400 });
+
+    const clientName = client.clientName || "ChatGPT";
+
+    if (request.method === "GET") {
+      return authPage(request, clientName, oauthRequest.scope);
     }
+
+    if (request.method !== "POST") {
+      return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
+    }
+
+    const form = await request.formData();
+    const suppliedSecret = String(form.get("secret") ?? "");
+    if (suppliedSecret !== env.MCP_SHARED_SECRET) {
+      return authPage(request, clientName, oauthRequest.scope, "That shared secret is not correct.");
+    }
+
+    const grantedScopes = oauthRequest.scope.filter((scope) => ALLOWED_SCOPES.has(scope));
+    const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
+      request: oauthRequest,
+      userId: "forestly-owner",
+      metadata: { clientName },
+      scope: grantedScopes,
+      props: {
+        userId: "forestly-owner",
+        displayName: "Forestly owner",
+      },
+    });
+
+    return Response.redirect(redirectTo, 302);
   },
 };
+
+export default new OAuthProvider<Env>({
+  apiRoute: "/mcp",
+  apiHandler: McpApiHandler,
+  defaultHandler,
+  authorizeEndpoint: "/authorize",
+  tokenEndpoint: "/oauth/token",
+  clientRegistrationEndpoint: "/oauth/register",
+  clientIdMetadataDocumentEnabled: true,
+  scopesSupported: ["mcp:read", "offline_access"],
+  resourceMetadata: {
+    resource: MCP_RESOURCE,
+    authorization_servers: [MCP_ORIGIN],
+    scopes_supported: ["mcp:read", "offline_access"],
+    bearer_methods_supported: ["header"],
+    resource_name: "Forestly Discord Archive",
+  },
+});
