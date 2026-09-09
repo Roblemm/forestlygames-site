@@ -2,6 +2,10 @@
 
 This directory contains the hosted, read-only Forestly Discord Archive MCP Worker.
 
+The archive expansion preserves the four existing tools, adds optional approved `guildId` filters and `discord_archive_list_guilds`, and exposes hosted sync coverage/errors. `roblox_list_experiences` and `roblox_get_experience` reuse the existing Forestly watchlist and official public Roblox metadata. Omitted guild filters retain `DISCORD_GUILD_ID`; set `DISCORD_ARCHIVE_GUILD_IDS` only for explicitly approved guilds. This remains an owner-only integration, not per-user/channel authorization.
+
+See [the architecture report](../../docs/forestly-ops-brain-architecture.md) and [rollout runbook](../../docs/forestly-archive-rollout.md). Ingestion runs on Vercel, triggered by the separate archive scheduler; it is not part of MCP request handling.
+
 ## Purpose
 
 It replaces the local stdio + Secure MCP Tunnel read path with a remote HTTP MCP endpoint:
