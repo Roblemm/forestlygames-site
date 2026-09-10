@@ -1478,7 +1478,12 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
   };
 }
 
+function canConfirmCoffeePayout(userId: string | null, interaction: RawInteraction): boolean {
+  return !!userId && (userId === COFFEE_DISCORD_USER_ID || isOwner(interaction));
+}
+
 export const __discordRouteTestHooks = {
+  canConfirmCoffeePayout,
   payMethodStep,
   budgetListView,
   buildHireCommitmentChoiceValue,
@@ -3588,7 +3593,7 @@ function buildPaymentInitiationMessage(
           { name: "Payment amount", value: fmtCompactUsd(activeAmount), inline: true },
           { name: "1. Hire details", value: hireDone ? `✅ <@${initiation.hireDiscordUserId}> entered payment details.` : `⬜ Waiting on <@${initiation.hireDiscordUserId}>`, inline: false },
           { name: "2. Owner approval", value: ownerDone ? `✅ Approved by <@${initiation.ownerApprovedByDiscordUserId ?? ""}>.` : "⬜ Waiting on owner approval", inline: false },
-          { name: "3. Coffee payout", value: coffeeDone ? `✅ Paid by <@${initiation.coffeePaidByDiscordUserId ?? COFFEE_DISCORD_USER_ID}>.` : paymentInitiationReadyForCoffee(initiation) ? `🟨 Waiting on <@${COFFEE_DISCORD_USER_ID}> to mark paid.` : "⬜ Waiting until steps 1 and 2 are done", inline: false },
+          { name: "3. Coffee payout", value: coffeeDone ? `✅ Coffee payout marked paid by <@${initiation.coffeePaidByDiscordUserId ?? COFFEE_DISCORD_USER_ID}>.` : paymentInitiationReadyForCoffee(initiation) ? `🟨 Waiting on <@${COFFEE_DISCORD_USER_ID}> or an owner to mark paid.` : "⬜ Waiting until steps 1 and 2 are done", inline: false },
           { name: "Payment details", value: detailsPreview, inline: false },
         ],
         ...thumbnail(ctx, ASSET_LOGO),
@@ -3618,7 +3623,7 @@ function paymentInitiationInstructionsMessage(
         fields: [
           { name: "1. Hire details", value: "The hire selects **Enter payment details** on the live status card and supplies their payment information.", inline: false },
           { name: "2. Owner approval", value: "An owner verifies the details and selects **Owner approve**.", inline: false },
-          { name: "3. Coffee payout", value: "Coffee sends the payment and selects **Mark paid by Coffee**.", inline: false },
+          { name: "3. Coffee payout", value: "Coffee sends the payment. Coffee or an owner then selects **Mark paid by Coffee** to confirm it.", inline: false },
           { name: "Payment standard", value: "PayPal, Wise, or crypto via Solana. Use Other only when none of the supported methods work.", inline: false },
         ],
         ...thumbnail(ctx, ASSET_LOGO),
@@ -5836,8 +5841,8 @@ export async function POST(request: Request) {
       }
 
       if (action === "paid") {
-        if (ctx.userId !== COFFEE_DISCORD_USER_ID) {
-          return ephemeralMessageResponse(errorPayload(ctx, "Coffee only", "Only Coffee can mark this payment as paid.", COLOR_GOLD));
+        if (!canConfirmCoffeePayout(ctx.userId, interaction as unknown as RawInteraction)) {
+          return ephemeralMessageResponse(errorPayload(ctx, "Coffee or owners only", "Only Coffee or an owner can mark this payment as paid.", COLOR_GOLD));
         }
         if (!paymentInitiationReadyForCoffee(initiation)) {
           return ephemeralMessageResponse(errorPayload(ctx, "Not ready", "The hire details and owner approval both need to be done first.", COLOR_GOLD));

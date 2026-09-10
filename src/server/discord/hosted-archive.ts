@@ -105,7 +105,7 @@ async function syncChannel(guildId: string, channel: { id: string; parent_id: st
   const read = async (before?: string) => {
     const messages = await rest<DiscordRestMessage[]>(`/channels/${channel.id}/messages?limit=100${before ? `&before=${before}` : ""}`);
     if (messages.some((m) => m.channel_id !== channel.id)) throw new Error("Discord returned a mismatched channel.");
-    imported += await archiveDiscordRestMessages(messages, guildId, parent);
+    imported += await archiveDiscordRestMessages(messages, guildId, parent, deadline);
     return messages;
   };
   try {

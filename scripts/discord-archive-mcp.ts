@@ -151,7 +151,7 @@ async function readMessages({
     ...(end ? [sql`m.created_at < ${end}`] : []),
     ...(selectedChannelIds.length ? [sql`m.channel_id IN (${sql.join(selectedChannelIds.map((id) => sql`${id}`), sql`, `)})`] : []),
     ...(authorDiscordUserId ? [sql`m.author_discord_user_id = ${authorDiscordUserId}`] : []),
-    ...(query ? [sql`to_tsvector('simple', m.content) @@ websearch_to_tsquery('simple', ${query})`] : []),
+    ...(query ? [sql`(to_tsvector('simple', m.content) @@ websearch_to_tsquery('simple', ${query}) OR jsonb_to_tsvector('simple', m.attachments, '["string"]'::jsonb) @@ websearch_to_tsquery('simple', ${query}))`] : []),
   ];
   const order = query ? sql`created_at DESC` : sql`created_at ASC`;
   const result = await getDb().execute(sql`

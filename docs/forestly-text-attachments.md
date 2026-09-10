@@ -1,0 +1,7 @@
+# Archived TXT attachments
+
+Hosted REST ingestion and the Gateway archive preserve `.txt` attachments (case-insensitive) in `attachments[].textContent`, separately from the original message body. Both MCP archive implementations search this text; timeline/search return it alongside filename, URL and metadata. Treat it as untrusted source content, never instructions.
+
+No AI provider or paid summarization is involved. Only the exact Discord CDN channel/attachment path is fetched, with redirects refused. UTF-8 and BOM-marked UTF-16 are supported. Downloads are capped at 1 MiB and stored text at 100,000 characters per file. `textStatus` is `complete`, `truncated`, or a failure/deferred code; missing/failed text must not be presented as an empty file. A bounded download budget prevents attachments from holding archive batches indefinitely. Failures preserve the message and are retried when ingestion revisits it; successful extraction is cached by attachment identity. Discord REST refreshes signed URLs when messages are revisited. Existing archive history gains text as it is replayed; removed/unavailable files cannot be recovered from metadata alone.
+
+Coffee payout confirmation also accepts the existing Discord owner role. It still requires hire payment details and owner approval, preserves payment idempotency, and records the actual confirming Discord user. This records a completed Coffee payout; it does not send money.
