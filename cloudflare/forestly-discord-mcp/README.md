@@ -66,3 +66,7 @@ npm run dev
 Before deploying, set secrets with Wrangler or the Cloudflare dashboard rather than storing them in this repository.
 
 Runtime regression test: `node --test tests/workerd.test.mjs`. It runs real Workers fetch behavior with a mocked backend and no production credentials.
+
+## Field contracts
+
+See [MCP field contracts and website terminology](../../docs/forestly-mcp-field-contracts.md) for supported statuses/priorities, write prerequisites, null versus omission, dry-run defaults, pagination keys and deployment requirements. Use `forestly_capabilities` and the published tool schemas for discovery rather than inferring valid values from existing rows.

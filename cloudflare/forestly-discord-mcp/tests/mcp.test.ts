@@ -207,3 +207,22 @@ test("Discord post tool advertises logs-only input and separate OAuth scope", as
   const denied = await rpc("tools/call",{name:"discord_post_message",arguments:{content:"No send",requestId:"00000000-0000-4000-8000-000000000001",reason:"Test"}});
   assert.equal(denied.result.isError,true);
 });
+
+
+test("published tool contracts expose website enums and accurate list filters", async () => {
+  const list = await rpc("tools/list");
+  const tools = new Map<string, { inputSchema: { properties: Record<string, { properties: Record<string, { enum: string[] }> }> } }>(list.result.tools.map((tool: { name: string; inputSchema: unknown }) => [tool.name, tool]));
+  const patch = tools.get("forestly_update_project_state")!.inputSchema.properties.patch.properties;
+  assert.ok(patch.status.enum.includes("Paused"));
+  assert.deepEqual(patch.priority.enum, ["low", "normal", "high"]);
+  for (const name of ["studios", "funding_sources", "resources", "accounts"]) {
+    assert.equal(tools.get(`forestly_list_${name}`)!.inputSchema.properties.projectId, undefined);
+  }
+  assert.ok(tools.get("forestly_list_open_roles")!.inputSchema.properties.projectId);
+  const capabilities = await rpc("tools/call", { name: "forestly_capabilities", arguments: {} });
+  const data = capabilities.result.structuredContent.data;
+  assert.deepEqual(data.projectStatuses, patch.status.enum);
+  assert.deepEqual(data.projectPriorities, patch.priority.enum);
+  assert.ok(data.projectConfigurationFields.includes("owningStudioId"));
+  assert.equal(data.projectConfigurationWritesAuthorized, false);
+});
