@@ -14,7 +14,7 @@ import { archiveGuildIds, requireArchiveGuild } from "../../../src/lib/discord-a
 
 import { readCursor, messagePage } from "./pagination";
 import { registerOpsTools, type OpsEnv } from "./ops-tools";
-import { writeScopeChallenge } from "./write-authorization";
+import { toolAuth, writeScopeChallenge } from "./write-authorization";
 
 const MCP_ORIGIN = "https://forestly-discord-mcp.littleahonsi.workers.dev";
 const MCP_RESOURCE = `${MCP_ORIGIN}/mcp`;
@@ -63,7 +63,7 @@ export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
 
   registerOpsTools(server, env, auth);
 
-  server.registerTool("discord_archive_list_guilds", {
+  server.registerTool("discord_archive_list_guilds", { ...toolAuth(),
     title: "List approved Discord archive guilds",
     description: "Only explicitly approved guilds, including empty archives. Owner-only read access.",
     inputSchema: z.object({}),
@@ -82,7 +82,7 @@ export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
 
   server.registerTool(
     "discord_archive_list_channels",
-    {
+    { ...toolAuth(),
       title: "List Discord archive channels",
       description: "List archived Discord channel/thread metadata and message counts from Neon/Postgres. Read-only.",
       inputSchema: z.object({
@@ -119,7 +119,7 @@ export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
 
   server.registerTool(
     "discord_archive_search",
-    {
+    { ...toolAuth(),
       title: "Search Discord archive",
       description: "Full-text search raw archived Discord messages stored in Neon/Postgres. Read-only.",
       inputSchema: z.object({
@@ -175,7 +175,7 @@ export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
 
   server.registerTool(
     "discord_archive_timeline",
-    {
+    { ...toolAuth(),
       title: "Read Discord timeline",
       description: "Read raw archived Discord messages chronologically for a time range. Read-only.",
       inputSchema: z.object({
@@ -229,7 +229,7 @@ export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
 
   server.registerTool(
     "discord_archive_sync_status",
-    {
+    { ...toolAuth(),
       title: "Discord archive sync status",
       description: "Read archive freshness/checkpoint information from Neon/Postgres. Read-only.",
       inputSchema: z.object({
@@ -273,13 +273,13 @@ export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
     },
   );
 
-  server.registerTool("roblox_list_experiences", {
+  server.registerTool("roblox_list_experiences", { ...toolAuth(),
     title: "List configured Roblox experiences",
     description: "Existing Forestly analytics watchlist, not an automatic ownership inventory.",
     inputSchema: z.object({}),
   }, async () => textResult({ experiences: DEFAULT_ROBLOX_ACQUISITION_WATCHLIST, source: "Existing Forestly acquisition watchlist" }));
 
-  server.registerTool("roblox_get_experience", {
+  server.registerTool("roblox_get_experience", { ...toolAuth(),
     title: "Read live Roblox experience state",
     description: "Official public Roblox metadata, visits, current players and update timestamp. Does not establish release readiness.",
     inputSchema: z.object({ universeId: z.string().regex(/^\d+$/) }),
