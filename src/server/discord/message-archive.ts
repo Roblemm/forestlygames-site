@@ -28,6 +28,7 @@ export type DiscordRestChannel = {
   id: string;
   type: number;
   guild_id?: string;
+  last_message_id?: string | null;
   name?: string;
   parent_id?: string | null;
   thread_metadata?: { archived?: boolean; archive_timestamp?: string } | null;
