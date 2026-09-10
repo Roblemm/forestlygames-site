@@ -1,4 +1,6 @@
 "use server";
+import { assertOwner } from "@/lib/admin/permissions";
+
 
 import { revalidatePath } from "next/cache";
 
@@ -14,6 +16,7 @@ import { eq } from "drizzle-orm";
 
 export async function updateGmgCapAction(formData: FormData) {
   const session = await requireAuth();
+  assertOwner(session);
   const actor = activityActor(session);
   const cap = parseMoney(String(formData.get("cap") ?? "0"));
   const db = getDb();
@@ -42,6 +45,7 @@ export async function updateGmgCapAction(formData: FormData) {
 
 export async function updateCoffeePaidSourceAction(formData: FormData) {
   const session = await requireAuth();
+  assertOwner(session);
   const actor = activityActor(session);
   const accountName = String(formData.get("accountName") ?? "").trim();
   const db = getDb();
@@ -82,6 +86,7 @@ export async function updateCoffeePaidSourceAction(formData: FormData) {
 
 export async function createFundingSourceAction(formData: FormData) {
   const session = await requireAuth();
+  assertOwner(session);
   const actor = activityActor(session);
   const name = String(formData.get("name") ?? "").trim();
   if (!name) throw new Error("Name required");
@@ -107,6 +112,7 @@ export async function createFundingSourceAction(formData: FormData) {
 
 export async function createResourceLineAction(formData: FormData) {
   const session = await requireAuth();
+  assertOwner(session);
   const actor = activityActor(session);
   const ownerLabel = String(formData.get("ownerLabel") ?? "").trim() || null;
   const resourceType = String(formData.get("resourceType") ?? "").trim();
@@ -143,6 +149,7 @@ export async function createResourceLineAction(formData: FormData) {
 
 export async function deleteResourceLineAction(id: string) {
   const session = await requireAuth();
+  assertOwner(session);
   const actor = activityActor(session);
   const db = getDb();
   const [row] = await db.select().from(resourceLines).where(eq(resourceLines.id, id)).limit(1);

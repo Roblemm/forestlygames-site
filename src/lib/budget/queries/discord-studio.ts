@@ -1,3 +1,4 @@
+import { remainingCommitmentSql } from "@/lib/budget/remaining-sql";
 import { and, asc, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
@@ -82,6 +83,7 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
       and(
         eq(projects.owningStudioId, studio.id),
         inArray(projects.status, ["Active", "Released"]),
+        notArchivedFilter(),
       ),
     )
     .orderBy(asc(projects.isOverhead), asc(projects.name));
@@ -99,7 +101,6 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
       .where(
         and(
           inArray(commitments.projectId, projectIds),
-          ne(commitments.status, "CANCELLED"),
           eq(payments.status, "Recorded"),
         ),
       )
@@ -107,7 +108,7 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
     db
       .select({
         projectId: commitments.projectId,
-        detailed: sql<string>`coalesce(sum(${commitments.amount})::numeric, 0)`,
+        detailed: sql<string>`coalesce(sum(${remainingCommitmentSql})::numeric, 0)`,
       })
       .from(commitments)
       .where(and(inArray(commitments.projectId, projectIds), notInArray(commitments.status, ["PAID", "CANCELLED"])))
@@ -310,7 +311,7 @@ export async function getStudioOverviews(slug?: string): Promise<StudioOverview[
     const detailedRows = await db
       .select({
         projectId: commitments.projectId,
-        detailed: sql<string>`coalesce(sum(${commitments.amount})::numeric, 0)`,
+        detailed: sql<string>`coalesce(sum(${remainingCommitmentSql})::numeric, 0)`,
       })
       .from(commitments)
       .where(
@@ -419,7 +420,7 @@ export async function getStudioDetail(slug: string): Promise<StudioDetail | null
     const detailedRows = await db
       .select({
         projectId: commitments.projectId,
-        detailed: sql<string>`coalesce(sum(${commitments.amount})::numeric, 0)`,
+        detailed: sql<string>`coalesce(sum(${remainingCommitmentSql})::numeric, 0)`,
       })
       .from(commitments)
       .where(
@@ -470,7 +471,6 @@ export async function getLedgerAccountUtilization(): Promise<Record<string, Ledg
       .where(
         and(
           sql`${payments.method} is not null`,
-          ne(commitments.status, "CANCELLED"),
           eq(payments.status, "Recorded"),
         ),
       )
@@ -553,7 +553,7 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
     })
     .from(projects)
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(notArchivedFilter())
+    .where(sql`true`)
     .orderBy(asc(studios.slug), asc(projects.name));
 
   const projectIds = rows.map((row) => row.id);
@@ -570,7 +570,6 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
       .where(
         and(
           inArray(commitments.projectId, projectIds),
-          ne(commitments.status, "CANCELLED"),
           eq(payments.status, "Recorded"),
         ),
       )
@@ -796,7 +795,7 @@ export async function getDiscordCommitments(opts?: {
     .innerJoin(projects, eq(commitments.projectId, projects.id))
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
     .leftJoin(openRoles, eq(openRoles.filledByCommitmentId, commitments.id))
-    .where(notArchivedFilter())
+    .where(sql`true`)
     .orderBy(asc(commitments.dueDate), asc(commitments.createdAt));
 
   const commitmentIds = rows.map((row) => row.id);
@@ -875,7 +874,7 @@ export async function getPendingPaymentsForDiscord(): Promise<DiscordPendingPaym
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
     .innerJoin(projects, eq(commitments.projectId, projects.id))
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(and(eq(payments.status, "Pending"), notArchivedFilter()))
+    .where(eq(payments.status, "Pending"))
     .orderBy(desc(payments.paidAt));
 
   return rows.map((row) => ({

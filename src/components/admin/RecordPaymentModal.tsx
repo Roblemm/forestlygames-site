@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 
 import { createPaymentAction } from "@/app/admin/actions/payments";
 import { AdminModalPortal } from "@/components/admin/AdminModalPortal";
@@ -35,19 +35,28 @@ export function RecordPaymentModal({
 }: RecordPaymentModalProps) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submissionId = useRef<string | null>(null);
 
   const submit = useCallback(
     async (formData: FormData) => {
+      if (pending) return;
+      setError(null);
       setPending(true);
       try {
+        submissionId.current ??= crypto.randomUUID();
+        formData.set("submissionId", submissionId.current);
+        formData.set("expectedRemaining", String(defaultAmount));
         await createPaymentAction(commitmentId, projectId, formData);
         onClose();
         router.refresh();
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "Could not save. Please try again.");
       } finally {
         setPending(false);
       }
     },
-    [commitmentId, projectId, onClose, router],
+    [commitmentId, projectId, onClose, router, pending, defaultAmount],
   );
 
   useEffect(() => {
@@ -91,9 +100,10 @@ export function RecordPaymentModal({
           </button>
         </div>
         <p className="mb-4 text-xs text-zinc-500">
-          When the total covers what you owe, the line marks itself paid automatically.
+          Recorded means money was actually paid. Pending means awaiting confirmation. For a bonus, update the agreement total or explain the excess in Notes.
         </p>
         <form action={submit} className="grid gap-3">
+          {error && <p role="alert" className="rounded-lg border border-amber-600 p-3 text-sm text-amber-200">{error}</p>}
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
             {FORM_LABELS.amount}
             <input

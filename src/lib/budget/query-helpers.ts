@@ -21,6 +21,5 @@ export function gmgPaymentProjectFilter() {
     eq(studios.slug, "gmg"),
     eq(projects.countsAgainstStudioCap, true),
     eq(projects.isOverhead, false),
-    notArchivedFilter(),
   );
 }

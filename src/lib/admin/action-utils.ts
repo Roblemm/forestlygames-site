@@ -1,3 +1,4 @@
+import { parseAmount } from "@/lib/budget/money";
 import { revalidatePath } from "next/cache";
 
 import { revalidateAllAdminProjectData } from "@/lib/admin/cache";
@@ -23,11 +24,7 @@ export function activityActor(session: Awaited<ReturnType<typeof requireAuth>>) 
 }
 
 export function parseMoney(raw: string): string {
-  const n = Number.parseFloat(raw.replace(/,/g, ""));
-  if (!Number.isFinite(n)) {
-    throw new Error("Invalid amount");
-  }
-  return n.toFixed(2);
+  return parseAmount(raw);
 }
 
 export function isOverheadProjectName(name: string): boolean {

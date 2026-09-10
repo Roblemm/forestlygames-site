@@ -23,7 +23,7 @@ export default async function AdminDashboardPage() {
   }
 
   return (
-    <div className="space-y-12 pb-16">
+    <div className="space-y-8 pb-16">
       <Suspense fallback={<AdminSectionSkeleton rows={4} />}>
         <HomeCommandCenter />
       </Suspense>

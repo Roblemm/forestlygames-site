@@ -8,14 +8,15 @@ export function AdminNavLink({
   href,
   children,
   emoji,
+  activeOverride,
 }: {
   href: string;
   children: ReactNode;
   emoji?: string;
+  activeOverride?: boolean;
 }) {
   const pathname = usePathname();
-  const active =
-    href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
+  const active = activeOverride ?? (href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`));
 
   return (
     <Link

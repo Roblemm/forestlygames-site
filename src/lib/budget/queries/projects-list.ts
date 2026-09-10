@@ -53,6 +53,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
         projectId: commitments.projectId,
         amount: commitments.amount,
         dueDate: commitments.dueDate,
+        status: commitments.status,
       })
       .from(commitments)
       .where(
@@ -89,6 +90,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
     {
       livePaidUsd: number;
       liveOpenObligationsUsd: number;
+      livePlannedUsd: number;
       liveOverdueUsd: number;
       liveDueNext30Usd: number;
       liveDueNext60Usd: number;
@@ -100,6 +102,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
     liveByProject[p.id] = {
       livePaidUsd: paidByProject[p.id] ?? 0,
       liveOpenObligationsUsd: 0,
+      livePlannedUsd: 0,
       liveOverdueUsd: 0,
       liveDueNext30Usd: 0,
       liveDueNext60Usd: 0,
@@ -113,6 +116,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
     const remaining = Math.max(toNumber(c.amount) - (paidByCommitment[c.id] ?? 0), 0);
     if (remaining <= 0.005) continue;
     live.liveOpenObligationsUsd += remaining;
+    if(c.status === "PLANNED") live.livePlannedUsd += remaining;
     if (c.dueDate) {
       if (c.dueDate < today) live.liveOverdueUsd += remaining;
       if (c.dueDate >= today && c.dueDate <= due30) live.liveDueNext30Usd += remaining;
@@ -124,6 +128,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
     const live = liveByProject[p.id] ?? {
       livePaidUsd: 0,
       liveOpenObligationsUsd: 0,
+      livePlannedUsd: 0,
       liveOverdueUsd: 0,
       liveDueNext30Usd: 0,
       liveDueNext60Usd: 0,

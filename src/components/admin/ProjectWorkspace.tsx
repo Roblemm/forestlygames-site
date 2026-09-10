@@ -87,6 +87,7 @@ export type ProjectActivityEntry = {
 export type ProjectOverviewUsd = {
   paidUsd: number;
   openObligationsUsd: number;
+  plannedUsd: number;
   overdueUsd: number;
   dueNext7Usd: number;
   dueNext30Usd: number;
@@ -150,6 +151,7 @@ function currentProjectOverview(rows: WorkspaceCommitmentRow[]): ProjectOverview
   const due60 = addDaysIso(60);
   let paidUsd = 0;
   let openObligationsUsd = 0;
+  let plannedUsd = 0;
   let overdueUsd = 0;
   let dueNext7Usd = 0;
   let dueNext30Usd = 0;
@@ -164,6 +166,7 @@ function currentProjectOverview(rows: WorkspaceCommitmentRow[]): ProjectOverview
     const remaining = Math.max(moneyToNumber(row.commitment.amount) - linePaid, 0);
     if (remaining <= 0.005) continue;
     openObligationsUsd += remaining;
+    if(status === "PLANNED") { plannedUsd += remaining; continue; }
     const dueDate = row.commitment.dueDate;
     if (!dueDate) continue;
     if (!nextDueDate || dueDate < nextDueDate) nextDueDate = dueDate;
@@ -176,6 +179,7 @@ function currentProjectOverview(rows: WorkspaceCommitmentRow[]): ProjectOverview
   return {
     paidUsd,
     openObligationsUsd,
+    plannedUsd,
     overdueUsd,
     dueNext7Usd,
     dueNext30Usd,
@@ -223,10 +227,11 @@ function BudgetOverviewPanel({
           {stat("Game budget", project.projectBudgetAmount != null ? formatUsd(moneyToNumber(project.projectBudgetAmount)) : "—")}
           {stat("Robux budget", project.robuxBudgetAlloc != null && robuxN > 0 ? formatRobux(robuxN) : "—")}
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-4">
           {stat(COLUMN_LABELS.paid, formatUsd(overview.paidUsd), "text-emerald-200")}
-          {stat(COLUMN_LABELS.stillOwe, formatUsd(overview.openObligationsUsd), overview.openObligationsUsd > 0 ? "text-violet-200" : "text-white")}
-          {stat(COLUMN_LABELS.budgetLeft, formatUsd(unallocated), unallocated > 0 ? "text-slate-200" : "text-amber-200")}
+          {stat("Agreed unpaid", formatUsd(overview.openObligationsUsd - overview.plannedUsd))}
+          {stat("Planned", formatUsd(overview.plannedUsd))}
+          {stat(overBudget > 0 ? "Over budget" : "Unassigned allocation", formatUsd(overBudget > 0 ? overBudget : unallocated), overBudget > 0 ? "text-amber-200" : "text-white")}
         </div>
         <OpsShowDetails summary={`Show ${SECTION_TITLES.budgetDetails.toLowerCase()}`}>
           <div className="space-y-4 pt-2">

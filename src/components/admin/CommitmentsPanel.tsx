@@ -100,15 +100,17 @@ export function CommitmentsPanel({
   robuxToUsd,
   accountNames,
   canManageBudgetLocks = true,
+  initialEditId,
 }: {
   rows: CommitmentAdminListRow[];
   projectOptions: ProjectOption[];
   robuxToUsd: number;
   accountNames: string[];
   canManageBudgetLocks?: boolean;
+  initialEditId?: string;
 }) {
   const router = useRouter();
-  const [editing, setEditing] = useState<CommitmentAdminListRow | null>(null);
+  const [editing, setEditing] = useState<CommitmentAdminListRow | null>(() => rows.find(row=>row.id===initialEditId) ?? null);
   const [payTarget, setPayTarget] = useState<CommitmentAdminListRow | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);

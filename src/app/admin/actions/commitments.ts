@@ -41,7 +41,9 @@ export async function createCommitmentAction(projectId: string, formData: FormDa
   if (!personLabel) throw new Error("Person / slot required");
   const amount = parseMoney(String(formData.get("amount") ?? "0"));
   const dueRaw = String(formData.get("dueDate") ?? "").trim();
-  const status = parseCommitmentStatus(String(formData.get("status") ?? "APPROVED"));
+  const rawStatus = String(formData.get("status") ?? "APPROVED");
+  if (!["APPROVED", "PLANNED", "PAID", "CANCELLED"].includes(rawStatus)) throw new Error("Choose a valid agreement status.");
+  const status = parseCommitmentStatus(rawStatus);
   const needsReview = checkboxValue(formData, "agreementNeedsReview", true);
   const notes = String(formData.get("notes") ?? "").trim() || null;
   const publicCodeManual = String(formData.get("publicCode") ?? "").trim();
@@ -107,15 +109,22 @@ export async function updateCommitmentAction(commitmentId: string, projectId: st
   const amount = parseMoney(String(formData.get("amount") ?? "0"));
   const currency = String(formData.get("currency") ?? "USD").trim() || "USD";
   const dueRaw = String(formData.get("dueDate") ?? "").trim();
-  const status = parseCommitmentStatus(String(formData.get("status") ?? "APPROVED"));
+  const rawStatus = String(formData.get("status") ?? "APPROVED");
+  if (!["APPROVED", "PLANNED", "PAID", "CANCELLED"].includes(rawStatus)) throw new Error("Choose a valid agreement status.");
+  const status = parseCommitmentStatus(rawStatus);
   const needsReview = checkboxValue(formData, "agreementNeedsReview", false);
   const notes = String(formData.get("notes") ?? "").trim() || null;
 
   const db = getDb();
   const [beforeRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!beforeRow) throw new Error("Commitment not found");
+  await assertProjectAccess(beforeRow.projectId);
   assertCommitmentUnlockedForEditor(session, beforeRow);
 
+  if (currency !== beforeRow.currency) {
+    const [history] = await db.select({ id: payments.id }).from(payments).where(eq(payments.commitmentId, commitmentId)).limit(1);
+    if (history) throw new Error('Cannot change currency after payments have been recorded.');
+  }
   if (status === "PAID") {
     const [{ total }] = await db
       .select({
@@ -203,6 +212,7 @@ export async function deleteCommitmentAction(commitmentId: string) {
   const [beforeRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!beforeRow) throw new Error("Commitment not found");
   await assertProjectAccess(beforeRow.projectId);
+  await assertProjectAccess(beforeRow.projectId);
   assertCommitmentUnlockedForEditor(session, beforeRow);
 
   const [{ paymentCount }] = await db
@@ -243,13 +253,16 @@ export async function updateCommitmentStatusAction(
 ) {
   const session = await requireAuth();
   await assertProjectAccess(projectId);
-  const status = parseCommitmentStatus(String(formData.get("status") ?? "APPROVED"));
+  const rawStatus = String(formData.get("status") ?? "APPROVED");
+  if (!["APPROVED", "PLANNED", "PAID", "CANCELLED"].includes(rawStatus)) throw new Error("Choose a valid agreement status.");
+  const status = parseCommitmentStatus(rawStatus);
   if (status === "PAID") {
     throw new Error("Use Pay to record a payment. The line becomes PAID when payments cover the amount.");
   }
   const db = getDb();
   const [beforeRow] = await db.select().from(commitments).where(eq(commitments.id, commitmentId)).limit(1);
   if (!beforeRow) throw new Error("Commitment not found");
+  await assertProjectAccess(beforeRow.projectId);
   assertCommitmentUnlockedForEditor(session, beforeRow);
 
   const beforeStatus = parseCommitmentStatus(beforeRow.status);

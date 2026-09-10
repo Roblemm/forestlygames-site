@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { mutatePayment, paymentVersion, type PaymentValues } from "@/lib/budget/payment-mutations";
 ﻿import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import nacl from "tweetnacl";
@@ -95,7 +97,7 @@ import {
   type RawInteraction,
 } from "@/server/discord/onboarding";
 import { formatUsd } from "@/lib/format-money";
-import { and, desc, eq, gte, ilike, inArray, isNull, notInArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNull, notInArray } from "drizzle-orm";
 
 export const runtime = "nodejs";
 
@@ -173,6 +175,7 @@ type DiscordEmbed = {
 };
 
 type ViewCtx = {
+  requestId?: string;
   assetBase: string | null;
   /** Discord user id of the caller; used for `<@uid>` mentions in panel cards. */
   userId: string | null;
@@ -3806,6 +3809,22 @@ async function clearPendingPaymentsForCommitment(commitmentId: string): Promise<
     .where(and(eq(payments.commitmentId, commitmentId), eq(payments.status, "Pending")));
 }
 
+async function saveDiscordPayment(commitmentId:string, values:Omit<PaymentValues,'paidAt'>, ctx:ViewCtx, initiationId?:string) {
+  if(!ctx.requestId) throw new Error('Payment request identity is missing.');
+  const db=getDb();
+  const [c]=await db.select().from(commitments).where(eq(commitments.id,commitmentId)).limit(1);
+  if(!c) throw new Error('Agreement not found.');
+  const rows=await db.select().from(payments).where(eq(payments.commitmentId,commitmentId));
+  const pending=rows.find(row=>row.status==='Pending');
+  const key=createHash('sha256').update(ctx.requestId+':'+commitmentId).digest('hex');
+  const id=[key.slice(0,8),key.slice(8,12),key.slice(12,16),key.slice(16,20),key.slice(20,32)].join('-');
+  const paidAt=new Date(Number((BigInt(ctx.requestId)>>BigInt(22))+BigInt(1420070400000))).toISOString();
+  const paid=rows.filter(row=>row.status==='Recorded').reduce((sum,row)=>sum+Number(row.amount),0);
+  await mutatePayment({kind:pending?'update':'create',requestKey:id,initiationId,paymentId:pending?.id??id,commitmentId,projectId:c.projectId,
+    actorLabel:ctx.userId?'Discord '+ctx.userId:'Discord',actorUserId:ctx.userId,
+    values:{...values,paidAt},expected:pending?paymentVersion(pending):undefined,expectedRemaining:Math.max(Number(c.amount)-paid,0)});
+}
+
 async function createCommitmentPayment(opts: {
   commitmentId: string;
   status: "Recorded" | "Pending";
@@ -3819,27 +3838,7 @@ async function createCommitmentPayment(opts: {
   if (!Number.isFinite(amount) || amount <= 0.005) {
     return errorPayload(ctx, "Nothing to pay", "This commitment does not have a remaining balance.", COLOR_GOLD);
   }
-  const db = getDb();
-  if (opts.status === "Recorded") {
-    await clearPendingPaymentsForCommitment(item.id);
-    await db.insert(payments).values({
-      commitmentId: item.id,
-      amount: amount.toFixed(2),
-      paidAt: new Date(),
-      status: opts.status,
-      method: opts.method?.trim() || null,
-      reference: opts.reference?.trim() || null,
-    });
-  } else {
-    await replacePendingPayment(db, {
-      commitmentId: item.id,
-      amount: amount.toFixed(2),
-      paidAt: new Date(),
-      method: opts.method?.trim() || null,
-      reference: opts.reference?.trim() || null,
-    });
-  }
-  if (opts.status === "Recorded") await syncCommitmentPaidStatusFromLedger(db, item.id);
+  await saveDiscordPayment(item.id,{amount:amount.toFixed(2),status:opts.status,method:opts.method?.trim()||null,reference:opts.reference?.trim()||null,notes:null},ctx);
   revalidatePath("/admin");
   revalidatePath("/admin/payments");
   revalidatePath("/admin/commitments");
@@ -4348,14 +4347,7 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
     if (!c) {
       return errorPayload(ctx, "Commitment not found", "That payment line could not be found.", COLOR_GOLD);
     }
-    await clearPendingPaymentsForCommitment(c.id);
-    await db.insert(payments).values({
-      commitmentId: c.id,
-      amount: amountStr,
-      paidAt: new Date(),
-      status: "Recorded",
-    });
-    await syncCommitmentPaidStatusFromLedger(db, c.id);
+    await saveDiscordPayment(c.id,{amount:amountStr,status:'Recorded',method:null,reference:null,notes:null},ctx);
     revalidatePath("/admin");
     revalidatePath("/admin/payments");
     revalidatePath("/admin/commitments");
@@ -5105,7 +5097,7 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
     return wizardErrorPayload(ctx, "pay", "Commitment not found", "That payment line could not be found.");
   }
 
-  const db = getDb();
+
   const currency = commitment.currency ?? "USD";
   const isRobux = currency === "ROBUX";
   let storedAmountUsd: number | null = null;
@@ -5126,17 +5118,7 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
     storedAmountUsd = usd;
   }
 
-  await clearPendingPaymentsForCommitment(commitment.id);
-  await db.insert(payments).values({
-    commitmentId: commitment.id,
-    amount: storedAmountUsd.toFixed(2),
-    paidAt: new Date(),
-    status: "Recorded",
-    method: finalMethod.length > 0 ? finalMethod : null,
-    reference: reference.length > 0 ? reference : null,
-    notes: notes.length > 0 ? notes : null,
-  });
-  await syncCommitmentPaidStatusFromLedger(db, commitment.id);
+  await saveDiscordPayment(commitment.id,{amount:storedAmountUsd.toFixed(2),status:'Recorded',method:finalMethod||null,reference:reference||null,notes:notes||null},ctx);
   revalidatePath("/admin");
   revalidatePath("/admin/payments");
   revalidatePath("/admin/commitments");
@@ -5616,7 +5598,7 @@ export async function POST(request: Request) {
   }
 
   const uid = discordUserId(interaction);
-  const ctx: ViewCtx = { assetBase: getAssetBase(request), userId: uid, channelId: interaction.channel_id ?? null };
+  const ctx: ViewCtx = { requestId: interaction.id, assetBase: getAssetBase(request), userId: uid, channelId: interaction.channel_id ?? null };
   const token = interaction.token;
 
   // Onboarding interactions have their own role/identity authorization (managers
@@ -5862,16 +5844,7 @@ export async function POST(request: Request) {
         }
         const amountToRecord = item.pending > 0.005 ? item.pending : item.remaining;
         const db = getDb();
-        await clearPendingPaymentsForCommitment(initiation.commitmentId);
-        await db.insert(payments).values({
-          commitmentId: initiation.commitmentId,
-          amount: amountToRecord.toFixed(2),
-          paidAt: new Date(),
-          status: "Recorded",
-          method: "Coffee",
-          notes: initiation.hirePaymentDetails?.trim() ? `Initiated payout details: ${initiation.hirePaymentDetails.trim()}` : "Initiated payout",
-        });
-        await syncCommitmentPaidStatusFromLedger(db, initiation.commitmentId);
+        await saveDiscordPayment(initiation.commitmentId,{amount:amountToRecord.toFixed(2),status:'Recorded',method:'Coffee',reference:null,notes:initiation.hirePaymentDetails?.trim()||'Initiated payout'},ctx,initiation.id);
         await db
           .update(paymentInitiations)
           .set({
