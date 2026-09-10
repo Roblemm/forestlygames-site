@@ -49,7 +49,7 @@ export function GameProjectCard({
   const href = "/admin/projects/" + p.id;
   return (
     <article className="rounded-xl border border-zinc-700/70 bg-zinc-950/40 px-4 py-3">
-      <div className="grid gap-3 xl:grid-cols-[minmax(14rem,20rem)_minmax(0,40rem)] xl:items-center">
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,36rem)] xl:items-center">
         <div>
           <div>
             <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -63,9 +63,9 @@ export function GameProjectCard({
             </div>
             <Link
               href={href}
-              className="text-lg font-semibold text-white hover:text-emerald-300"
+              className="block max-w-full break-words text-lg font-semibold text-white hover:text-emerald-300"
             >
-              {p.name} →
+              {p.name}
             </Link>
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 text-xs leading-5 text-zinc-400">
