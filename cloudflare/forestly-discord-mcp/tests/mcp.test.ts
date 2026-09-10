@@ -231,3 +231,13 @@ test("published tool contracts expose website enums and accurate list filters", 
   assert.ok(data.projectConfigurationFields.includes("owningStudioId"));
   assert.equal(data.projectConfigurationWritesAuthorized, false);
 });
+
+
+test("website link guide is available through MCP and matches the checked-in reference", async () => {
+  const result = await rpc("tools/call", { name: "forestly_get_website_link_reference", arguments: {} });
+  assert.ok(!result.result.isError, JSON.stringify(result));
+  const data = result.result.structuredContent.data;
+  assert.equal(data.origin, "https://www.forestlygames.com");
+  assert.equal(data.guide, readFileSync("docs/forestly-website-links.md", "utf8").replace(/\r\n/g, "\n"));
+  assert.ok(data.guide.includes("?project={projectId}&edit={commitmentId}"));
+});
