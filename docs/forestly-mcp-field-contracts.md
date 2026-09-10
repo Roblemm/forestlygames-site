@@ -57,3 +57,7 @@ For MCP commitment creation, provide exactly one of values.personLabel or values
 The dashboard's budget-item checkbox now preserves an explicit selection while editing any field, and existing budget items stay selected when reopened. Names containing separators are stored with an explicit BUDGET prefix so they cannot be reinterpreted as a person/role pair. Display helpers remove the prefix.
 
 Rollout order: apply migration 0023 before deploying the website; then deploy the MCP worker and refresh client schemas. Existing Testing records are not silently reclassified; production was checked and none existed at rollout preparation.
+
+## Website navigation
+
+Use `forestly_get_website_link_reference` for scheduled report links. See [the complete website link guide](forestly-website-links.md) for supported routes, query parameters and record-ID lookup rules.

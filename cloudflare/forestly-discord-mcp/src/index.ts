@@ -57,7 +57,7 @@ export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
     { name: "forestly-discord-archive", version: "0.2.1-cloud" },
     {
       instructions:
-        "Forestly operational tools. Read evidence before drawing conclusions; use capabilities to inspect access. Project writes require explicit user intent and mcp:write. Use list_channels to resolve channel IDs. Search/timeline results are pages: continue with nextCursor and identical filters while hasMore is true. Finance amounts retain native currencies and payment status.",
+        "Forestly operational tools. Before constructing website links in reports or scheduled messages, call forestly_get_website_link_reference and resolve record IDs with read tools. Read evidence before drawing conclusions; use capabilities to inspect access. Project writes require explicit user intent and mcp:write. Use list_channels to resolve channel IDs. Search/timeline results are pages: continue with nextCursor and identical filters while hasMore is true. Finance amounts retain native currencies and payment status.",
     },
   );
 
