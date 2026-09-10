@@ -5,10 +5,22 @@ async function run(env: Env) {
   const url = new URL(env.ARCHIVE_SYNC_URL);
   if (url.protocol !== "https:" || url.hostname !== "www.forestlygames.com" || url.pathname !== "/api/cron/discord-archive-sync" || url.search || url.username || url.password || !env.CRON_SECRET) throw new Error("Invalid archive scheduler configuration.");
   // Workers supports only manual/follow. Refuse redirects without forwarding the credential.
-  const response = await fetch(url, { headers: { authorization: `Bearer ${env.CRON_SECRET}` }, redirect: "manual", signal: AbortSignal.timeout(55_000) });
-  await response.body?.cancel();
-  if (!response.ok) throw new Error(`Hosted archive returned HTTP ${response.status}.`);
-  return { state: "complete", upstreamStatus: response.status };
+  // Independent invocations: long archive batches never use the video's processing time budget.
+  const results = await Promise.allSettled([
+    fetch(url, { headers: { authorization: `Bearer ${env.CRON_SECRET}` }, redirect: "manual", signal: AbortSignal.timeout(55_000) }).then(async response => {
+      await response.body?.cancel();
+      if (!response.ok) throw new Error(`Hosted archive returned HTTP ${response.status}.`);
+      return response.status;
+    }),
+    fetch("https://www.forestlygames.com/api/cron/discord-video-summaries", { headers: { authorization: `Bearer ${env.CRON_SECRET}` }, redirect: "manual", signal: AbortSignal.timeout(55_000) }).then(async response => {
+      if (!response.ok) { await response.body?.cancel(); throw new Error(`Video summaries returned HTTP ${response.status}.`); }
+      const data = await response.json() as { state: string };
+      return data.state;
+    }),
+  ]);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure?.status === "rejected") throw failure.reason;
+  return { state: "complete", upstreamStatus: results[0].status === "fulfilled" ? results[0].value : null, videoSummaries: results[1].status === "fulfilled" ? results[1].value : null };
 }
 async function authorized(request: Request, secret: string) {
   if (!secret) return false;

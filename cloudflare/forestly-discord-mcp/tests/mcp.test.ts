@@ -119,6 +119,7 @@ test("SQL pagination retrieves every matching message once, including equal and 
   const saved = neonConfig.fetchFunction;
   try {
     await pg.exec(readFileSync("drizzle/0021_discord_message_archive.sql", "utf8"));
+    await pg.exec(readFileSync("drizzle/0024_discord_video_summaries.sql", "utf8"));
     await pg.exec(`create table discord_channels(id text primary key,name text,parent_name text);
       insert into discord_archived_messages(id,guild_id,channel_id,author_discord_user_id,content,created_at,first_archived_at)
       select (100000000000000000::bigint+i)::text,'${guild}','channel','author','project evidence',
@@ -153,6 +154,10 @@ test("SQL pagination retrieves every matching message once, including equal and 
       assert.equal(new Set(ids).size, 1201);
       assert.ok(!ids.includes("200000000000000000"));
     }
+    await pg.exec(`UPDATE discord_archived_messages SET attachment_summaries='[{"attachmentId":"video","description":"A collision bug near a purple doorway"}]'::jsonb WHERE id='100000000000000001'`);
+    const summaryOnly = await rpc("tools/call", { name: "discord_archive_search", arguments: { query: "purple doorway" } });
+    assert.equal(summaryOnly.result.structuredContent.data.messages.length, 1);
+    assert.match(summaryOnly.result.structuredContent.data.messages[0].attachmentSummaries[0].description, /collision/);
     const first = await rpc("tools/call", { name: "discord_archive_search", arguments: { query: "project", limit: 50 } });
     const cursor = first.result.structuredContent.data.nextCursor;
     const wrong = await rpc("tools/call", { name: "discord_archive_search", arguments: { query: "payment", cursor } });
