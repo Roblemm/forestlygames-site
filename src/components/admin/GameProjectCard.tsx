@@ -48,68 +48,72 @@ export function GameProjectCard({
     !p.archivedAt;
   const href = "/admin/projects/" + p.id;
   return (
-    <article className="rounded-xl border border-zinc-700/70 bg-zinc-950/40 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <article className="rounded-xl border border-zinc-700/70 bg-zinc-950/40 px-4 py-3">
+      <div className="grid gap-3 xl:grid-cols-[minmax(14rem,20rem)_minmax(0,40rem)] xl:items-center">
         <div>
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <StudioBadge slug={p.studioSlug} name={p.studioName} />
-            <GameProjectStatusPill status={p.status} />
-            {p.archivedAt && (
-              <span className="text-xs text-zinc-400">
-                Archived · costs retained
-              </span>
-            )}
-          </div>
-          <Link
-            href={href}
-            className="text-lg font-semibold text-white hover:text-emerald-300"
-          >
-            {p.name} →
-          </Link>
-        </div>
-        <div className="text-right text-xs leading-6 text-zinc-400">
-          <p>{p.projectLead || "Lead unassigned"}</p>
-          <p className={overdue ? "text-amber-300" : ""}>
-            {p.targetDeadline
-              ? `${overdue ? "Release overdue · " : ""}${formatAdminDate(p.targetDeadline)}`
-              : "No release date"}
-          </p>
-        </div>
-      </div>
-      <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-zinc-800 pt-4 sm:grid-cols-5">
-        {[
-          ["Budget", budget === null ? "Not set" : formatUsd(budget)],
-          ["Paid", formatUsd(p.livePaidUsd)],
-          [
-            "Agreed unpaid",
-            formatUsd((cents(p.liveOpenObligationsUsd) - cents(planned)) / 100),
-          ],
-          ["Planned", formatUsd(planned)],
-          [
-            remaining !== null && remaining < 0
-              ? "Over budget"
-              : "Unassigned in game",
-            remaining === null
-              ? "Budget not set"
-              : formatUsd(Math.abs(remaining)),
-          ],
-        ].map(([label, value], i) => (
-          <div key={label}>
-            <dt className="text-xs text-zinc-400">{label}</dt>
-            <dd
-              className={
-                "mt-1 text-lg font-semibold tabular-nums " +
-                (i === 4 && remaining !== null && remaining < 0
-                  ? "text-amber-300"
-                  : "text-zinc-100")
-              }
+          <div>
+            <div className="mb-1 flex flex-wrap items-center gap-2">
+              <StudioBadge slug={p.studioSlug} name={p.studioName} />
+              <GameProjectStatusPill status={p.status} />
+              {p.archivedAt && (
+                <span className="text-xs text-zinc-400">
+                  Archived · costs retained
+                </span>
+              )}
+            </div>
+            <Link
+              href={href}
+              className="text-lg font-semibold text-white hover:text-emerald-300"
             >
-              {value}
-            </dd>
+              {p.name} →
+            </Link>
           </div>
-        ))}
-      </dl>
-      <details className="mt-4 text-xs text-zinc-400">
+          <div className="mt-1 flex flex-wrap gap-x-3 text-xs leading-5 text-zinc-400">
+            <p>{p.projectLead || "Lead unassigned"}</p>
+            <p className={overdue ? "text-amber-300" : ""}>
+              {p.targetDeadline
+                ? `${overdue ? "Release overdue · " : ""}${formatAdminDate(p.targetDeadline)}`
+                : "No release date"}
+            </p>
+          </div>
+        </div>
+        <dl className="grid max-w-[40rem] grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-5">
+          {[
+            ["Budget", budget === null ? "Not set" : formatUsd(budget)],
+            ["Paid", formatUsd(p.livePaidUsd)],
+            [
+              "Still owed",
+              formatUsd((cents(p.liveOpenObligationsUsd) - cents(planned)) / 100),
+            ],
+            ["Planned", formatUsd(planned)],
+            [
+              remaining !== null && remaining < 0
+                ? "Over budget"
+                : "Unassigned",
+              remaining === null
+                ? "Budget not set"
+                : formatUsd(Math.abs(remaining)),
+            ],
+          ].map(([label, value], i) => (
+            <div key={label}>
+              <dt className="text-xs text-zinc-400">{label}</dt>
+              <dd
+                className={
+                  "mt-1 text-lg font-semibold tabular-nums " +
+                  (i === 4 && remaining !== null && remaining < 0
+                    ? "text-red-400"
+                    : i === 1
+                    ? "text-emerald-300"
+                    : "text-zinc-100")
+                }
+              >
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <details className="mt-1 text-xs text-zinc-400">
         <summary className="cursor-pointer py-1">Details and actions</summary>
         <p className="py-2">
           Remaining allocation includes planned costs. Marketing entries are
