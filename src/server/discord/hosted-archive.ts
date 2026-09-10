@@ -49,7 +49,7 @@ async function storeChannels(guildId: string, channels: DiscordRestChannel[], pa
 async function discover(guildId: string, rest: Rest) {
   const key = `hosted:${guildId}:discovery`;
   const previous = await state(key);
-  if (Date.now() - Number(previous.completedAt ?? 0) < 15 * 60_000) return;
+  // Refresh cheap channel heads every invocation; message reads are scheduled separately.
   try {
     const guild = await rest<{ id: string; name: string }>(`/guilds/${guildId}`);
     const channels = await rest<DiscordRestChannel[]>(`/guilds/${guildId}/channels`);
@@ -57,7 +57,7 @@ async function discover(guildId: string, rest: Rest) {
     await storeChannels(guildId, channels, parents);
     const active = await rest<{ threads: DiscordRestChannel[] }>(`/guilds/${guildId}/threads/active`);
     await storeChannels(guildId, active.threads, parents);
-    await save(key, guildId, "hosted_archive_discovery", { completedAt: Date.now(), name: guild.name });
+    await save(key, guildId, "hosted_archive_discovery", { completedAt: Date.now(), name: guild.name, heads: Object.fromEntries([...channels, ...active.threads].filter(c => c.last_message_id !== undefined).map(c => [c.id, c.last_message_id])) });
   } catch (error) {
     await save(key, guildId, "hosted_archive_discovery", previous, null, errorText(error));
     throw error;
@@ -93,7 +93,7 @@ async function discoverArchived(guildId: string, rest: Rest) {
   }
 }
 
-async function syncChannel(guildId: string, channel: { id: string; parent_id: string | null; channel_type: string }, rest: Rest, pages: number, deadline: number) {
+async function syncChannel(guildId: string, channel: { id: string; parent_id: string | null; channel_type: string }, rest: Rest, pages: number, deadline: number, mode: "fresh" | "history", observedHead?: string | null) {
   const key = channelKey(guildId, channel.id);
   let cursor = await state(key) as ArchiveCursor;
   if (cursor.historyComplete && cursor.historyCompletedAt && Date.now() - Date.parse(cursor.historyCompletedAt) > 7 * 86400_000) {
@@ -109,15 +109,22 @@ async function syncChannel(guildId: string, channel: { id: string; parent_id: st
     return messages;
   };
   try {
-    for (let i = 0; i < pages && Date.now() + 1500 < deadline; i++) {
+    for (let i = 0; mode === "fresh" && i < pages && Date.now() + 1500 < deadline; i++) {
+      if (!cursor.catchupBefore) cursor.catchupObservedHead = observedHead;
       const messages = await read(cursor.catchupBefore);
       cursor = advanceCatchup(cursor, messages);
+      cursor.lastPolledAt = Date.now();
+      if (!cursor.catchupBefore) {
+        cursor.observedHead = cursor.catchupObservedHead;
+        cursor.catchupObservedHead = undefined;
+      }
       await save(key, guildId, "hosted_archive_channel", { ...cursor }, channel.id);
       if (!cursor.catchupBefore) break;
     }
-    if (!cursor.historyComplete && Date.now() + 1500 < deadline) {
+    if (mode === "history" && !cursor.historyComplete && Date.now() + 1500 < deadline) {
       const messages = await read(cursor.historyBefore);
       cursor = advanceHistory(cursor, messages);
+      cursor.historyPolledAt = Date.now();
       if (cursor.historyComplete) cursor.historyCompletedAt = new Date().toISOString();
       await save(key, guildId, "hosted_archive_channel", { ...cursor }, channel.id);
     }
@@ -130,6 +137,7 @@ async function syncChannel(guildId: string, channel: { id: string; parent_id: st
 
 export type HostedArchiveResult = {
   guildId: string; imported: number; channelsScanned: number;
+  freshnessQueued?: number; historyChannelsScanned?: number;
   failures: Array<{ id: string; error: string }>; deferred: boolean; skipped?: string;
 };
 
@@ -162,26 +170,59 @@ export async function syncDiscordArchiveFromRest(guildId: string, options: { max
       onRateLimit: (until) => save(rateKey, guildId, "hosted_archive_rate_limit", { until }, null, "Discord rate limit; resume after persisted cooldown."),
     });
     try { await discover(guildId, rest); } catch (e) { result.failures.push({ id: "discovery", error: errorText(e) }); }
-    if (Date.now() + 4000 < deadline) {
-      try { await discoverArchived(guildId, rest); } catch (e) { result.failures.push({ id: "archived_threads", error: errorText(e) }); }
-    } else result.deferred = true;
-    const channels = await getDb().execute<{ id: string; parent_id: string | null; channel_type: string }>(sql`
-      select c.id,c.parent_id,c.channel_type from discord_channels c
+    const discovery = await state(`hosted:${guildId}:discovery`);
+    const heads = (discovery.heads ?? {}) as Record<string, string | null>;
+    const channels = await getDb().execute<{ id: string; parent_id: string | null; channel_type: string; metadata: ArchiveCursor | null; last_error: string | null; attempted: string | null }>(sql`
+      select c.id,c.parent_id,c.channel_type,s.metadata,s.last_error,s.updated_at as attempted from discord_channels c
       left join discord_sync_state s on s.key = 'hosted:' || c.guild_id || ':channel:' || c.id
       where c.guild_id=${guildId} and c.channel_type in ('GuildText','GuildAnnouncement','GuildNewsThread','GuildPublicThread','GuildPrivateThread')
-      order by s.updated_at asc nulls first,c.id limit ${boundedInteger(options.maxChannels, 40, 100)}
     `);
-    for (const channel of channels.rows) {
-      if (Date.now() + 4000 >= deadline) { result.deferred = true; break; }
+    const now = Date.now();
+    const priority = (c: typeof channels.rows[number]) => {
+      const m = c.metadata ?? {};
+      // An inaccessible channel must not monopolize the active queue every invocation.
+      if (c.last_error && now - Date.parse(c.attempted ?? '') < 3600_000) return 9;
+      if (m.catchupBefore) return 0;
+      const head = heads[c.id];
+      if (head && head !== m.observedHead && head !== m.newestMessageId) return 1;
+      if (!m.lastPolledAt || now - m.lastPolledAt >= 86400_000 || head === undefined) return 2;
+      return 9;
+    };
+    const fresh = channels.rows.filter(c => priority(c) < 9).sort((a,b) =>
+      priority(a) - priority(b) ||
+      // Bootstrap the most recently active channels first, not the oldest channel IDs.
+      (priority(a) === 1 ? (BigInt(heads[a.id]!) === BigInt(heads[b.id]!) ? 0 : BigInt(heads[a.id]!) > BigInt(heads[b.id]!) ? -1 : 1) : 0) ||
+      Number(a.metadata?.lastPolledAt ?? 0) - Number(b.metadata?.lastPolledAt ?? 0) || a.id.localeCompare(b.id));
+    result.freshnessQueued = fresh.length;
+    result.historyChannelsScanned = 0;
+    const cap = boundedInteger(options.maxChannels, 40, 100);
+    const freshnessDeadline = deadline - 6000;
+    for (const channel of fresh.slice(0, cap)) {
+      if (Date.now() + 4000 >= freshnessDeadline) { result.deferred = true; break; }
       result.channelsScanned++;
-      try { result.imported += await syncChannel(guildId, channel, rest, boundedInteger(options.maxPagesPerChannel, 2, 5), deadline); }
+      try { result.imported += await syncChannel(guildId, channel, rest, boundedInteger(options.maxPagesPerChannel, 2, 5), freshnessDeadline, "fresh", heads[channel.id]); }
       catch (e) { result.failures.push({ id: channel.id, error: errorText(e) }); }
     }
+    if (fresh.length > result.channelsScanned) result.deferred = true;
+    // Independent history fairness: frequent new messages no longer reset its queue position.
+    const history = channels.rows.filter(c => !c.last_error && (!c.metadata?.historyComplete ||
+      now - Date.parse(c.metadata.historyCompletedAt ?? '') > 7 * 86400_000))
+      .sort((a,b) => Number(a.metadata?.historyPolledAt ?? 0) - Number(b.metadata?.historyPolledAt ?? 0) || a.id.localeCompare(b.id));
+    for (const channel of history.slice(0, cap)) {
+      if (Date.now() + 4000 >= deadline) { result.deferred = true; break; }
+      result.historyChannelsScanned++;
+      try { result.imported += await syncChannel(guildId, channel, rest, 1, deadline, "history"); }
+      catch (e) { result.failures.push({ id: channel.id, error: errorText(e) }); }
+    }
+    if (Date.now() + 1500 < deadline) {
+      try { await discoverArchived(guildId, rest); } catch (e) { result.failures.push({ id: "archived_threads", error: errorText(e) }); }
+    }
+
 
   } catch (e) { result.failures.push({ id: guildId, error: errorText(e) }); }
   finally {
     try {
-      await save(key, guildId, "hosted_archive_sync", { ...result, running: false, finishedAt: new Date().toISOString(), deletionPolicy: "Retained; current Discord existence unknown", editCoverage: "Latest page each completed catch-up; 150-day history sweep repeated seven days after completion" }, null, result.failures.length ? `${result.failures.length} archive operation(s) failed.` : null);
+      await save(key, guildId, "hosted_archive_sync", { ...result, running: false, finishedAt: new Date().toISOString(), deletionPolicy: "Retained; current Discord existence unknown", editCoverage: "Active heads first; quiet latest-page reconciliation after 24 hours as budget permits; independent 150-day history sweep repeated seven days after completion" }, null, result.failures.length ? `${result.failures.length} archive operation(s) failed.` : null);
     } finally {
       await getDb().execute(sql`update discord_sync_state set metadata = jsonb_set(metadata,'{expiresAt}','0'::jsonb),updated_at=now() where key=${leaseKey} and metadata->>'owner'=${owner}`);
     }

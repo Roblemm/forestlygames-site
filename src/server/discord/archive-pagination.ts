@@ -1,5 +1,9 @@
 export type ArchiveCursor = {
   newestMessageId?: string;
+  observedHead?: string | null;
+  catchupObservedHead?: string | null;
+  lastPolledAt?: number;
+  historyPolledAt?: number;
   catchupBefore?: string;
   catchupHead?: string;
   historyBefore?: string;

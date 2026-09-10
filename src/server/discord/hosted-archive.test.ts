@@ -140,3 +140,44 @@ test("archived thread pagination persists its cursor and preserves guild/parent 
     assert.equal(completed.rows[0].metadata.before, null);
   } finally { globalThis.fetch = fallback; }
 });
+
+
+test("changed heads outrank quiet channels; unchanged and deleted heads do not cause repeated reads", async () => {
+  const quiet = "850543329037123588", busy = "850543329037123599";
+  await pg.query("delete from discord_channels");
+  await pg.query("delete from discord_sync_state where scope='hosted_archive_channel'");
+  let head = "1600000000000000000";
+  const reads: string[] = [];
+  const priorFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/channels')) return Response.json([
+      {id: quiet, type: 0, last_message_id: null},
+      {id: busy, type: 0, last_message_id: head},
+    ]);
+    if (url.pathname.endsWith('/messages')) {
+      const id = url.pathname.split('/').at(-2)!;
+      reads.push(id);
+      // A deleted head can exceed the latest message actually returned by Discord.
+      return Response.json(id === busy ? [{...messages[0], channel_id: busy, id: '1599999999999999999'}] : []);
+    }
+    return priorFetch(input);
+  };
+  try {
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 1});
+    assert.equal(reads[0], busy);
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 2});
+    reads.length = 0;
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 2});
+    assert.deepEqual(reads, [], 'unchanged channels with completed history require no message reads');
+    head = '1600000000000000001';
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 1});
+    assert.deepEqual(reads, [busy]);
+    reads.length = 0;
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 1});
+    assert.deepEqual(reads, [], 'a deleted advertised head must not remain perpetually hot');
+    await pg.query("update discord_sync_state set metadata=jsonb_set(metadata,'{lastPolledAt}','0') where channel_id=$1", [quiet]);
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 1});
+    assert.deepEqual(reads, [quiet], 'quiet channels still receive periodic edit reconciliation');
+  } finally { globalThis.fetch = priorFetch; }
+});
