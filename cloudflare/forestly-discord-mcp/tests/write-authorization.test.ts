@@ -14,3 +14,11 @@ test("write calls challenge for their specific scope without consuming the MCP r
   assert.equal(denied.result.isError, true);
   assert.equal(denied.result._meta, undefined);
 });
+
+test("Discord messages require their own owner scope", async () => {
+  const request = new Request("https://example.test/mcp", { method: "POST", body: JSON.stringify({id:1,method:"tools/call",params:{name:"discord_post_message"}}) });
+  const response = await writeScopeChallenge(request,{userId:"forestly-owner",scopes:["mcp:read","mcp:write","mcp:finance:write","mcp:roblox:write"]});
+  assert.match(JSON.stringify(await response!.json()),/mcp:discord:write/);
+  assert.equal(await writeScopeChallenge(request,{userId:"forestly-owner",scopes:["mcp:discord:write"]}),null);
+  assert.notEqual(await writeScopeChallenge(request,{userId:"another-user",scopes:["mcp:discord:write"]}),null);
+});

@@ -1,6 +1,6 @@
 import type { OpsAuth } from "./ops-tools";
 
-export const writeScopes = ["mcp:write", "mcp:finance:write", "mcp:roblox:write"] as const;
+export const writeScopes = ["mcp:write", "mcp:finance:write", "mcp:roblox:write", "mcp:discord:write"] as const;
 export const toolAuth = (scopes: readonly string[] = ["mcp:read"]) => ({ _meta: { securitySchemes: [{ type: "oauth2", scopes: [...scopes] }] } });
 
 export function permissionResult(auth: OpsAuth, requested: readonly string[]) {
@@ -12,6 +12,7 @@ export function permissionResult(auth: OpsAuth, requested: readonly string[]) {
 }
 
 const scopes: Record<string, string> = {
+  discord_post_message: "mcp:discord:write",
   forestly_delete_payment:"mcp:finance:write",
   forestly_create_commitment:"mcp:finance:write",forestly_update_commitment:"mcp:finance:write",forestly_delete_commitment:"mcp:finance:write",forestly_write_resources:"mcp:finance:write",forestly_write_accounts:"mcp:finance:write",forestly_write_funding_sources:"mcp:finance:write",
   forestly_update_project_state: "mcp:write",

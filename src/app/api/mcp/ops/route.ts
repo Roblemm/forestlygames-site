@@ -1,3 +1,4 @@
+import { postOpsDiscordMessage } from "@/server/discord/mcp-messages";
 import { writeOpsCommitment } from "@/server/commitment-ops";
 import { listOpsRecords, writeOpsRecord, recordTables } from "@/server/ops-records";
 import { timingSafeEqual } from "node:crypto";
@@ -26,10 +27,11 @@ export async function POST(request: Request) {
   try { const text = await request.text(); if (text.length > 32768) return json({ error: "Request too large" }, 413); body = JSON.parse(text); }
   catch { return json({ error: "Invalid JSON" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
-  if (["project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
+  if (["discord_post_message", "project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
   try {
     let data: unknown;
     switch (body.operation) {
+      case "discord_post_message": data = await postOpsDiscordMessage(body.input); break;
       case "universe": data=await getOpsUniverseResource(body.input);break;
       case "place": data=await getOpsUniverseResource(body.input,true);break;
       case "analytics_dimensions": data=await getOpsAnalytics(body.input,true); break;
