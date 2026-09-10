@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {test,after} from 'node:test';
+import {randomUUID} from 'node:crypto';
+import {PGlite} from '@electric-sql/pglite';
+import {drizzle} from 'drizzle-orm/pglite';
+import {postOpsDiscordMessage} from './mcp-messages';
+import {discordMcpDestination as dest} from '../../lib/discord-mcp-contract';
+const pg=new PGlite();after(()=>pg.close());
+test('Discord write allowlist, previews, audit/replay, rejection and uncertain outcomes',async()=>{
+ await pg.exec('CREATE TABLE admin_activity_log(id uuid primary key,actor_label text,actor_user_id text,event_type text,summary text,target_type text,target_id text,metadata jsonb,after jsonb)');
+ let sends=0,mode='ok';
+ const fetcher:typeof fetch=async(_url,init)=>{assert.equal(init?.redirect,'manual');if(init?.method!=='POST')return Response.json({id:dest.channelId,guild_id:dest.guildId,type:0,name:'logs'});sends++;const body=JSON.parse(init.body as string);assert.deepEqual(body.allowed_mentions,{parse:[],replied_user:false});if(mode==='timeout')throw Error('secret-token');if(mode==='rate')return Response.json({retry_after:2},{status:429});return Response.json({id:'1550000000000000000',channel_id:dest.channelId});};
+ const deps={db:drizzle(pg) as unknown as NonNullable<Parameters<typeof postOpsDiscordMessage>[1]>["db"],fetcher,token:'secret-token'};
+ const a={channelId:dest.channelId,content:'Test @everyone',reason:'Test',requestId:randomUUID(),dryRun:false};
+ await assert.rejects(postOpsDiscordMessage({...a,channelId:'111111111111111111'},deps));assert.equal(sends,0);
+ await postOpsDiscordMessage({...a,dryRun:true},deps);assert.equal(sends,0);assert.equal((await pg.query('select * from admin_activity_log')).rows.length,0);
+ assert.equal((await postOpsDiscordMessage(a,deps)).state,'complete');assert.equal(sends,1);
+ assert.equal((await postOpsDiscordMessage(a,deps)).replayed,true);assert.equal(sends,1);
+ await assert.rejects(postOpsDiscordMessage({...a,content:'Different'},deps),/different operation/);
+ mode='timeout';const uncertain={...a,requestId:randomUUID()};await assert.rejects(postOpsDiscordMessage(uncertain,deps),/uncertain/);assert.equal((await postOpsDiscordMessage(uncertain,deps)).state,'uncertain');assert.equal(sends,2);
+ mode='rate';const rate=await postOpsDiscordMessage({...a,requestId:randomUUID()},deps);assert.equal(rate.state,'rejected');assert.equal(rate.retryAfterSeconds,2);assert.equal(sends,3);
+});

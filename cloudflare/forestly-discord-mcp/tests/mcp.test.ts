@@ -169,14 +169,14 @@ test("OAuth descriptors and permission request expose a non-mutating upgrade pat
   let calls = 0;
   globalThis.fetch = async () => { calls++; throw Error('Permission request must not reach backend'); };
   try {
-    for (const scopes of [['mcp:read'], ['mcp:read', 'mcp:write', 'mcp:finance:write', 'mcp:roblox:write']]) {
+    for (const scopes of [['mcp:read'], ['mcp:read', 'mcp:write', 'mcp:finance:write', 'mcp:roblox:write', 'mcp:discord:write']]) {
       const h = createMcpHandler(() => createForestlyServer(env as any, {userId:'forestly-owner',scopes}), {legacy:'stateless',responseMode:'auto'});
       const r = await h.fetch(new Request('https://example.test/mcp', {method:'POST', headers:{'content-type':'application/json',accept:'application/json, text/event-stream','mcp-protocol-version':'2025-03-26'},body:JSON.stringify({jsonrpc:'2.0',id:12,method:'tools/call',params:{name:'forestly_request_write_access',arguments:{}}})}));
       const text = await r.text(); const result = JSON.parse(text.startsWith('event:') ? text.split('data: ')[1].trim() : text).result;
       if (scopes.length === 1) {
         assert.equal(result.isError,true);
         const challenge = result._meta['mcp/www_authenticate'][0];
-        for (const scope of ['mcp:write','mcp:finance:write','mcp:roblox:write']) assert.ok(challenge.includes(scope));
+        for (const scope of ['mcp:write','mcp:finance:write','mcp:roblox:write','mcp:discord:write']) assert.ok(challenge.includes(scope));
         assert.ok(challenge.includes('error_description='));
       } else assert.equal(result.structuredContent.data.authorized,true);
     }
@@ -196,4 +196,14 @@ test('expanded tools advertise finance scopes and reject unauthorized commitment
  const catalog=await rpc('tools/call',{name:'roblox_list_analytics_metrics',arguments:{metric:'UniqueUsersWithImpressions'}});
  assert.ok(catalog.result.structuredContent.data.metrics[0].dimensions.includes('AcquisitionSource'));
  }finally{globalThis.fetch=original;}
+});
+
+test("Discord post tool advertises logs-only input and separate OAuth scope", async () => {
+  const list = await rpc("tools/list");
+  const tool = list.result.tools.find((t: {name:string}) => t.name === "discord_post_message");
+  assert.ok(tool);
+  assert.equal(tool.inputSchema.properties.channelId.const, "1306597648144531506");
+  assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);
+  const denied = await rpc("tools/call",{name:"discord_post_message",arguments:{content:"No send",requestId:"00000000-0000-4000-8000-000000000001",reason:"Test"}});
+  assert.equal(denied.result.isError,true);
 });
