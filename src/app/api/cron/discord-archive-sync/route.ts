@@ -1,35 +1,25 @@
-import { archiveStatus, syncDiscordArchiveFromRest } from "@/server/discord/message-archive";
+import { nextArchiveGuild, syncDiscordArchiveFromRest } from "@/server/discord/hosted-archive";
+import { boundedInteger } from "@/lib/discord-archive-config";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
+export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  const authHeader = request.headers.get("authorization");
-  if (!secret || authHeader !== `Bearer ${secret}`) {
+  // Separate archive credentials leave the existing budget cron credential untouched.
+  const secret = process.env.ARCHIVE_CRON_SECRET ?? process.env.CRON_SECRET;
+  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
     return new Response("Unauthorized", { status: 401 });
   }
-
-  const guildId = process.env.DISCORD_GUILD_ID;
-  if (!guildId) {
-    return Response.json({ error: "DISCORD_GUILD_ID not set" }, { status: 500 });
+  try {
+    const result = await syncDiscordArchiveFromRest(await nextArchiveGuild(), {
+      deadline: Date.now() + 40_000,
+      maxChannels: boundedInteger(process.env.DISCORD_ARCHIVE_CRON_MAX_CHANNELS, 40, 100),
+      maxPagesPerChannel: boundedInteger(process.env.DISCORD_ARCHIVE_CRON_MAX_PAGES_PER_CHANNEL, 2, 5),
+    });
+    return Response.json({ ok: result.failures.length === 0, ...result }, { status: result.failures.length ? 503 : 200 });
+  } catch {
+    console.error("[discord archive] Hosted coordinator failed before completion; check configuration and database availability.");
+    return Response.json({ ok: false, error: "Archive coordinator failed; check server configuration and sync state." }, { status: 503 });
   }
-
-  const before = await archiveStatus(guildId);
-  const result = await syncDiscordArchiveFromRest(guildId, {
-    lookbackHours: Number.parseInt(process.env.DISCORD_ARCHIVE_CRON_LOOKBACK_HOURS ?? "6", 10),
-    maxChannels: Number.parseInt(process.env.DISCORD_ARCHIVE_CRON_MAX_CHANNELS ?? "250", 10),
-    maxPagesPerChannel: Number.parseInt(process.env.DISCORD_ARCHIVE_CRON_MAX_PAGES_PER_CHANNEL ?? "2", 10),
-    concurrency: Number.parseInt(process.env.DISCORD_ARCHIVE_CRON_CONCURRENCY ?? "3", 10),
-  });
-  const after = await archiveStatus(guildId);
-
-  return Response.json({
-    ok: result.failures.length === 0,
-    imported: result.imported,
-    channelsScanned: result.channelsScanned,
-    failures: result.failures.slice(0, 25),
-    beforeNewestMessageAt: before.newestMessageAt,
-    afterNewestMessageAt: after.newestMessageAt,
-  });
 }

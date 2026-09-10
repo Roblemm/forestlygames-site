@@ -8,18 +8,28 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { neon } from "@neondatabase/serverless";
 import * as z from "zod/v4";
 
+import { DEFAULT_ROBLOX_ACQUISITION_WATCHLIST } from "../../../src/lib/roblox/acquisition-watchlist";
+import { getExperienceState } from "../../../src/lib/roblox/experience-state";
+import { archiveGuildIds, requireArchiveGuild } from "../../../src/lib/discord-archive-config";
+
+import { readCursor, messagePage } from "./pagination";
+import { registerOpsTools, type OpsEnv } from "./ops-tools";
+import { writeScopeChallenge } from "./write-authorization";
+
 const MCP_ORIGIN = "https://forestly-discord-mcp.littleahonsi.workers.dev";
 const MCP_RESOURCE = `${MCP_ORIGIN}/mcp`;
-const ALLOWED_SCOPES = new Set(["mcp:read", "offline_access"]);
+const ALLOWED_SCOPES = new Set(["mcp:read", "mcp:write", "mcp:finance:write", "mcp:roblox:write", "offline_access"]);
 
 type AuthProps = {
   userId: string;
   displayName: string;
+  scopes?: string[];
 };
 
-type Env = {
+type Env = OpsEnv & {
   DATABASE_URL?: string;
   DISCORD_GUILD_ID?: string;
+  DISCORD_ARCHIVE_GUILD_IDS?: string;
   MCP_SHARED_SECRET?: string;
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
@@ -27,7 +37,7 @@ type Env = {
 
 function requireEnv(env: Env) {
   const databaseUrl = env.DATABASE_URL?.trim();
-  const guildId = env.DISCORD_GUILD_ID?.trim();
+  const guildId = requireArchiveGuild(env);
   if (!databaseUrl) throw new Error("DATABASE_URL is not configured.");
   if (!guildId) throw new Error("DISCORD_GUILD_ID is not configured.");
   return { databaseUrl, guildId };
@@ -40,16 +50,35 @@ function textResult(value: unknown) {
   };
 }
 
-function createForestlyServer(env: Env) {
-  const { databaseUrl, guildId } = requireEnv(env);
+export function createForestlyServer(env: Env, auth: Partial<AuthProps> = {}) {
+  const { databaseUrl } = requireEnv(env);
   const sql = neon(databaseUrl);
   const server = new McpServer(
     { name: "forestly-discord-archive", version: "0.2.1-cloud" },
     {
       instructions:
-        "Read-only ForestlyGames Discord archive tools. Use list_channels to resolve channel IDs before narrowing searches when the user has not supplied an exact channel.",
+        "Forestly operational tools. Read evidence before drawing conclusions; use capabilities to inspect access. Project writes require explicit user intent and mcp:write. Use list_channels to resolve channel IDs. Search/timeline results are pages: continue with nextCursor and identical filters while hasMore is true. Finance amounts retain native currencies and payment status.",
     },
   );
+
+  registerOpsTools(server, env, auth);
+
+  server.registerTool("discord_archive_list_guilds", {
+    title: "List approved Discord archive guilds",
+    description: "Only explicitly approved guilds, including empty archives. Owner-only read access.",
+    inputSchema: z.object({}),
+  }, async () => {
+    const ids = archiveGuildIds(env);
+    const rows = await sql`
+      SELECT g.id AS "guildId", d.metadata->>'name' AS name,
+        count(m.id)::int AS "messageCount", max(m.created_at) AS "newestMessageAt"
+      FROM unnest(${ids}::text[]) g(id)
+      LEFT JOIN discord_sync_state d ON d.key='hosted:' || g.id || ':discovery'
+      LEFT JOIN discord_archived_messages m ON m.guild_id=g.id
+      GROUP BY g.id,d.metadata->>'name' ORDER BY g.id
+    `;
+    return textResult({ guilds: rows, defaultGuildId: requireArchiveGuild(env) });
+  });
 
   server.registerTool(
     "discord_archive_list_channels",
@@ -57,14 +86,17 @@ function createForestlyServer(env: Env) {
       title: "List Discord archive channels",
       description: "List archived Discord channel/thread metadata and message counts from Neon/Postgres. Read-only.",
       inputSchema: z.object({
+        guildId: z.string().regex(/^\d{17,20}$/).optional(),
         includeArchived: z.boolean().default(false),
         limit: z.number().int().min(1).max(500).default(200),
       }),
     },
-    async ({ includeArchived, limit }) => {
+    async ({ includeArchived, limit, guildId: requestedGuild }) => {
+      const guildId = requireArchiveGuild(env, requestedGuild);
       const rows = await sql`
         SELECT
           c.id,
+          c.guild_id AS "guildId",
           c.name,
           c.parent_id AS "parentId",
           c.parent_name AS "parentName",
@@ -77,7 +109,7 @@ function createForestlyServer(env: Env) {
           ON m.guild_id = c.guild_id AND m.channel_id = c.id
         WHERE c.guild_id = ${guildId}
           AND (${includeArchived} OR c.is_archived = false)
-        GROUP BY c.id, c.name, c.parent_id, c.parent_name, c.channel_type, c.is_archived
+        GROUP BY c.id, c.guild_id, c.name, c.parent_id, c.parent_name, c.channel_type, c.is_archived
         ORDER BY MAX(m.created_at) DESC NULLS LAST, c.parent_name NULLS FIRST, c.name
         LIMIT ${limit}
       `;
@@ -91,16 +123,26 @@ function createForestlyServer(env: Env) {
       title: "Search Discord archive",
       description: "Full-text search raw archived Discord messages stored in Neon/Postgres. Read-only.",
       inputSchema: z.object({
+        guildId: z.string().regex(/^\d{17,20}$/).optional(),
         query: z.string().min(1),
+        start: z.string().datetime().optional(),
+        end: z.string().datetime().optional(),
+        cursor: z.string().max(8192).optional(),
         channelId: z.string().optional(),
         authorDiscordUserId: z.string().optional(),
         limit: z.number().int().min(1).max(200).default(100),
       }),
     },
-    async ({ query, channelId, authorDiscordUserId, limit }) => {
+    async ({ query, channelId, authorDiscordUserId, limit, guildId: requestedGuild, start, end, cursor }) => {
+      const guildId = requireArchiveGuild(env, requestedGuild);
+      const scope = JSON.stringify({ tool: "search", guildId, query, channelId, authorDiscordUserId, start, end });
+      const position = readCursor(cursor, scope);
+      const snapshot = position?.snapshot ?? new Date().toISOString();
       const rows = await sql`
         SELECT
           m.id,
+          m.created_at::text AS "paginationTimestamp",
+          m.guild_id AS "guildId",
           m.channel_id AS "channelId",
           c.name AS "channelName",
           c.parent_name AS "parentName",
@@ -117,13 +159,17 @@ function createForestlyServer(env: Env) {
         FROM discord_archived_messages AS m
         LEFT JOIN discord_channels AS c ON c.id = m.channel_id
         WHERE m.guild_id = ${guildId}
-          AND to_tsvector('simple', COALESCE(m.content, '')) @@ websearch_to_tsquery('simple', ${query})
+          AND (${start ?? null}::timestamptz IS NULL OR m.created_at >= ${start ?? null}::timestamptz)
+          AND (${end ?? null}::timestamptz IS NULL OR m.created_at < ${end ?? null}::timestamptz)
+          AND to_tsvector('simple', m.content) @@ websearch_to_tsquery('simple', ${query})
           AND (${channelId ?? null}::text IS NULL OR m.channel_id = ${channelId ?? null})
           AND (${authorDiscordUserId ?? null}::text IS NULL OR m.author_discord_user_id = ${authorDiscordUserId ?? null})
-        ORDER BY m.created_at DESC
-        LIMIT ${limit}
+          AND m.first_archived_at <= ${snapshot}::timestamptz
+          AND (${position?.timestamp ?? null}::timestamptz IS NULL OR (m.created_at,m.id) < (${position?.timestamp ?? null}::timestamptz,${position?.id ?? null}::text))
+        ORDER BY m.created_at DESC, m.id DESC
+        LIMIT ${limit + 1}
       `;
-      return textResult({ query, count: rows.length, messages: rows });
+      return textResult({ query, ...messagePage(rows, limit, scope, snapshot) });
     },
   );
 
@@ -133,18 +179,27 @@ function createForestlyServer(env: Env) {
       title: "Read Discord timeline",
       description: "Read raw archived Discord messages chronologically for a time range. Read-only.",
       inputSchema: z.object({
+        guildId: z.string().regex(/^\d{17,20}$/).optional(),
         start: z.string().datetime(),
         end: z.string().datetime().optional(),
+        cursor: z.string().max(8192).optional(),
         channelId: z.string().optional(),
         limit: z.number().int().min(1).max(500).default(200),
       }),
     },
-    async ({ start, end, channelId, limit }) => {
+    async ({ start, end, channelId, limit, guildId: requestedGuild, cursor }) => {
+      const guildId = requireArchiveGuild(env, requestedGuild);
       const startAt = new Date(start);
-      const endAt = end ? new Date(end) : new Date();
+      const scope = JSON.stringify({ tool: "timeline", guildId, channelId, start, end });
+      const position = readCursor(cursor, scope);
+      const snapshot = position?.snapshot ?? new Date().toISOString();
+      const endAt = new Date(end ?? snapshot);
+      if (startAt >= endAt) throw new Error("start must precede end.");
       const rows = await sql`
         SELECT
           m.id,
+          m.created_at::text AS "paginationTimestamp",
+          m.guild_id AS "guildId",
           m.channel_id AS "channelId",
           c.name AS "channelName",
           c.parent_name AS "parentName",
@@ -163,10 +218,12 @@ function createForestlyServer(env: Env) {
           AND m.created_at >= ${startAt}
           AND m.created_at < ${endAt}
           AND (${channelId ?? null}::text IS NULL OR m.channel_id = ${channelId ?? null})
-        ORDER BY m.created_at ASC
-        LIMIT ${limit}
+          AND m.first_archived_at <= ${snapshot}::timestamptz
+          AND (${position?.timestamp ?? null}::timestamptz IS NULL OR (m.created_at,m.id) > (${position?.timestamp ?? null}::timestamptz,${position?.id ?? null}::text))
+        ORDER BY m.created_at ASC, m.id ASC
+        LIMIT ${limit + 1}
       `;
-      return textResult({ start: startAt.toISOString(), end: endAt.toISOString(), count: rows.length, messages: rows });
+      return textResult({ start: startAt.toISOString(), end: endAt.toISOString(), ...messagePage(rows, limit, scope, snapshot) });
     },
   );
 
@@ -176,13 +233,16 @@ function createForestlyServer(env: Env) {
       title: "Discord archive sync status",
       description: "Read archive freshness/checkpoint information from Neon/Postgres. Read-only.",
       inputSchema: z.object({
+        guildId: z.string().regex(/^\d{17,20}$/).optional(),
         limit: z.number().int().min(1).max(500).default(200),
       }),
     },
-    async ({ limit }) => {
+    async ({ limit, guildId: requestedGuild }) => {
+      const guildId = requireArchiveGuild(env, requestedGuild);
       const rows = await sql`
         SELECT
           key,
+          guild_id AS "guildId",
           scope,
           channel_id AS "channelId",
           last_discord_snowflake AS "lastDiscordSnowflake",
@@ -192,13 +252,38 @@ function createForestlyServer(env: Env) {
           updated_at AS "updatedAt"
         FROM discord_sync_state
         WHERE guild_id = ${guildId}
-          AND (scope = 'archive_channel' OR key LIKE 'archive:%')
+          AND (scope = 'archive_channel' OR scope LIKE 'hosted_archive_%' OR key LIKE 'archive:%')
         ORDER BY updated_at DESC
         LIMIT ${limit}
       `;
-      return textResult({ count: rows.length, checkpoints: rows });
+      const [coverage] = await sql`
+        SELECT count(*)::int AS "channelCount",
+          count(s.last_successful_sync_at)::int AS "checkedChannels",
+          min(s.last_successful_sync_at) AS "oldestChannelCheckAt",
+          count(*) FILTER (WHERE s.last_error IS NOT NULL)::int AS "failedChannels",
+          count(*) FILTER (WHERE s.metadata->>'catchupBefore' IS NOT NULL)::int AS "catchupPendingChannels",
+          count(*) FILTER (WHERE coalesce((s.metadata->>'historyComplete')::boolean,false) = false)::int AS "historyPendingChannels"
+        FROM discord_channels c LEFT JOIN discord_sync_state s
+          ON s.key = 'hosted:' || c.guild_id || ':channel:' || c.id
+        WHERE c.guild_id=${guildId} AND c.channel_type IN ('GuildText','GuildAnnouncement','GuildNewsThread','GuildPublicThread','GuildPrivateThread')
+      `;
+      return textResult({ guildId, coverage, count: rows.length, checkpoints: rows,
+        deletionPolicy: "Archived messages are retained; presence is not proof the message still exists in Discord.",
+        accessModel: "Owner-only approved guilds; channel-level user permissions are not yet implemented." });
     },
   );
+
+  server.registerTool("roblox_list_experiences", {
+    title: "List configured Roblox experiences",
+    description: "Existing Forestly analytics watchlist, not an automatic ownership inventory.",
+    inputSchema: z.object({}),
+  }, async () => textResult({ experiences: DEFAULT_ROBLOX_ACQUISITION_WATCHLIST, source: "Existing Forestly acquisition watchlist" }));
+
+  server.registerTool("roblox_get_experience", {
+    title: "Read live Roblox experience state",
+    description: "Official public Roblox metadata, visits, current players and update timestamp. Does not establish release readiness.",
+    inputSchema: z.object({ universeId: z.string().regex(/^\d+$/) }),
+  }, async ({ universeId }) => textResult(await getExperienceState(universeId)));
 
   return server;
 }
@@ -247,7 +332,7 @@ function authPage(clientName: string, scopes: string[], oauthRequest: AuthReques
   <main>
     <h1>Authorize Forestly Discord Archive</h1>
     <p><span class="client">${escapeHtml(clientName)}</span> is requesting ${escapeHtml(scopeText)}.</p>
-    <p>This grants read-only access to the ForestlyGames archive stored in Neon. Enter the private MCP shared secret to approve this connection.</p>
+    <p>This grants access to private Forestly Discord, project, expense and Roblox data. ${scopes.includes("mcp:write") ? "The requested mcp:write scope also allows audited changes to project owners, deadlines, updates and priority." : "This connection cannot change records without separately authorizing mcp:write."} ${scopes.includes("mcp:finance:write") ? "The requested finance permission allows audited payment-record creation and corrections (not money transfers)." : ""} ${scopes.includes("mcp:roblox:write") ? "The requested Roblox permission allows assigning and removing group roles." : ""} Enter the private MCP shared secret to approve this connection.</p>
     ${errorBlock}
     <form method="post" action="/approve">
       <input type="hidden" name="oauth_request" value="${oauthRequestJson}" />
@@ -287,7 +372,9 @@ export class McpApiHandler extends WorkerEntrypoint<Env, AuthProps> {
   override async fetch(request: Request): Promise<Response> {
     try {
       requireEnv(this.env);
-      const handler = createMcpHandler(() => createForestlyServer(this.env), {
+      const challenge = await writeScopeChallenge(request, this.ctx.props ?? {});
+      if (challenge) return challenge;
+      const handler = createMcpHandler(() => createForestlyServer(this.env, this.ctx.props), {
         legacy: "stateless",
         responseMode: "auto",
       });
@@ -324,7 +411,7 @@ const defaultHandler: ExportedHandler<Env> = {
 
       let oauthRequest: AuthRequest;
       try {
-        oauthRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request.clone());
+        oauthRequest = await env.OAUTH_PROVIDER.parseAuthRequest(new Request(request.url, { headers: request.headers }));
       } catch (error) {
         if (error instanceof AuthorizationError) return authorizationErrorResponse(error);
         throw error;
@@ -370,6 +457,7 @@ const defaultHandler: ExportedHandler<Env> = {
           props: {
             userId: "forestly-owner",
             displayName: "Forestly owner",
+            scopes: grantedScopes,
           },
         });
 
@@ -392,11 +480,11 @@ export default new OAuthProvider<Env>({
   tokenEndpoint: "/oauth/token",
   clientRegistrationEndpoint: "/oauth/register",
   clientIdMetadataDocumentEnabled: true,
-  scopesSupported: ["mcp:read", "offline_access"],
+  scopesSupported: ["mcp:read", "mcp:write", "mcp:finance:write", "mcp:roblox:write", "offline_access"],
   resourceMetadata: {
     resource: MCP_RESOURCE,
     authorization_servers: [MCP_ORIGIN],
-    scopes_supported: ["mcp:read", "offline_access"],
+    scopes_supported: ["mcp:read", "mcp:write", "mcp:finance:write", "mcp:roblox:write", "offline_access"],
     bearer_methods_supported: ["header"],
     resource_name: "Forestly Discord Archive",
   },

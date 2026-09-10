@@ -1,6 +1,10 @@
 # Forestly Discord MCP (Cloudflare)
 
-This directory contains the hosted, read-only Forestly Discord Archive MCP Worker.
+This directory contains the OAuth-protected Forestly MCP Worker for Discord, Roblox and operational records.
+
+The archive expansion preserves the four existing tools, adds optional approved `guildId` filters and `discord_archive_list_guilds`, and exposes hosted sync coverage/errors. `roblox_list_experiences` and `roblox_get_experience` reuse the existing Forestly watchlist and official public Roblox metadata. Omitted guild filters retain `DISCORD_GUILD_ID`; set `DISCORD_ARCHIVE_GUILD_IDS` only for explicitly approved guilds. This remains an owner-only integration, not per-user/channel authorization.
+
+See [the architecture report](../../docs/forestly-ops-brain-architecture.md) and [rollout runbook](../../docs/forestly-archive-rollout.md). Ingestion runs on Vercel, triggered by the separate archive scheduler; it is not part of MCP request handling.
 
 ## Purpose
 
@@ -25,18 +29,22 @@ Configure these in the Cloudflare Worker settings. Do not commit their values.
 - `DISCORD_GUILD_ID`
 - `MCP_SHARED_SECRET`
 
-`MCP_SHARED_SECRET` is used as a bearer token for the MCP endpoint during the first deployment/testing phase.
+`MCP_SHARED_SECRET` is checked only on the OAuth approval page. `/mcp` requires an OAuth access token; the shared secret is not an MCP bearer token.
+
+Set `MCP_OPS_READ_SECRET` and `MCP_OPS_WRITE_SECRET` in both this Worker and Vercel for the fixed operations bridge. The Roblox key stays on Vercel. Existing OAuth grants are not upgraded automatically: project writes require `mcp:write`, payment records `mcp:finance:write`, and Roblox roles `mcp:roblox:write`. All require the owner identity. Missing scope returns the standard OAuth permission-upgrade challenge.
+
+See [the deployed operations tool reference](../../docs/forestly-ops-tools.md) for finance, analytics, role changes, evidence limits and validation.
 
 ## Current tools
 
-The initial cloud version exposes a deliberately small read-only subset:
+The original archive tools remain compatible:
 
 - `discord_archive_list_channels`
 - `discord_archive_search`
 - `discord_archive_timeline`
 - `discord_archive_sync_status`
 
-Once the remote path is verified, the remaining local MCP tools can be ported one by one.
+Additional tools cover guilds, experiences, resumable analytics, projects, expenses, commitments, payments and audited writes; see the operations reference above.
 
 ## Cloudflare Git integration
 
@@ -56,3 +64,5 @@ npm run dev
 ```
 
 Before deploying, set secrets with Wrangler or the Cloudflare dashboard rather than storing them in this repository.
+
+Runtime regression test: `node --test tests/workerd.test.mjs`. It runs real Workers fetch behavior with a mocked backend and no production credentials.
