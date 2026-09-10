@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
-import { projectsInput, expensesInput, paymentsInput, projectUpdateInput } from "../lib/forestly-ops-contract";
-import { paymentWriteInput } from "../lib/forestly-ops-contract";
+import { projectsInput, expensesInput, paymentsInput, projectUpdateInput, commitmentListInput } from "../lib/forestly-ops-contract";
+import { paymentWriteInput, paymentDeleteInput } from "../lib/forestly-ops-contract";
 import { mutatePayment, paymentVersion } from "../lib/budget/payment-mutations";
 
 export async function listOpsProjects(input: unknown) {
   const a = projectsInput.parse(input);
-  const rows = await getDb().execute(sql`select p.id,p.name,p.status,s.name as studio,p.project_lead,p.target_deadline,p.actual_release_date,p.priority,p.last_update,p.notes,p.internal_notes,p.updated_at::text as "updatedAt",p.archived_at,p.is_overhead
+  const rows = await getDb().execute(sql`select p.*,s.name as studio,p.project_lead,p.target_deadline,p.actual_release_date,p.priority,p.last_update,p.notes,p.internal_notes,p.updated_at::text as "updatedAt",p.archived_at,p.is_overhead
     from projects p join studios s on s.id=p.owning_studio_id
     where (${a.projectId ?? null}::uuid is null or p.id=${a.projectId ?? null}::uuid)
     and (${a.afterId ?? null}::uuid is null or p.id>${a.afterId ?? null}::uuid)
@@ -49,15 +49,18 @@ export async function writeOpsPayment(input: unknown) {
 }
 
 export async function listOpsCommitments(input: unknown) {
-  const a = projectsInput.parse(input);
-  const rows = await getDb().execute(sql`select c.id,c.project_id as "projectId",p.name as project,c.person_label,c.amount::text,c.currency,c.status,c.due_date,c.public_code,c.notes,
+  const a = commitmentListInput.parse(input);
+  const rows = await getDb().execute(sql`select c.id,c.project_id as "projectId",p.name as project,c.person_label,c.amount::text,c.currency,c.status,c.due_date,c.public_code,c.notes,c.updated_at::text as "updatedAt",c.is_locked,c.agreement_needs_review,
     coalesce(sum(pay.amount) filter(where pay.status='Recorded'),0)::text as "recordedPaid",
     coalesce(sum(pay.amount) filter(where pay.status='Pending'),0)::text as pending,
     (c.amount-coalesce(sum(pay.amount) filter(where pay.status='Recorded'),0))::text as "amountLessRecordedPaid"
     from commitments c join projects p on p.id=c.project_id left join payments pay on pay.commitment_id=c.id
     where (${a.projectId ?? null}::uuid is null or c.project_id=${a.projectId ?? null}::uuid)
     and (${a.afterId ?? null}::uuid is null or c.id>${a.afterId ?? null}::uuid)
-    and (${a.search ?? null}::text is null or c.person_label ilike ${`%${a.search ?? ""}%`})
+    and (${a.commitmentId ?? null}::uuid is null or c.id=${a.commitmentId ?? null}::uuid)
+    and (${a.publicCode ?? null}::text is null or c.public_code=${a.publicCode ?? null})
+    and (${a.status ?? null}::text is null or c.status=${a.status ?? null})
+    and (${a.search ?? null}::text is null or c.person_label ilike ${`%${a.search ?? ""}%`} or c.public_code ilike ${`%${a.search ?? ""}%`})
     group by c.id,p.name order by c.id limit ${a.limit + 1}`);
   const items = rows.rows.slice(0, a.limit);
   return { commitments: items, hasMore: rows.rows.length > a.limit, nextAfterId: rows.rows.length > a.limit ? items.at(-1)?.id : null, interpretation: "Native currency. amountLessRecordedPaid is arithmetic, not a promise that cancelled/planned commitments are payable. Negative values expose overpayment; Pending is not recorded paid." };
@@ -77,6 +80,13 @@ export async function updateOpsProject(input: unknown) {
       select * from projects where id=${a.projectId}::uuid and updated_at=${a.expectedUpdatedAt}::timestamptz for update
     ), changed as (
       update projects p set
+        name=case when ${patch}::jsonb ? 'name' then ${patch}::jsonb->>'name' else p.name end,
+        status=case when ${patch}::jsonb ? 'status' then ${patch}::jsonb->>'status' else p.status end,
+        notes=case when ${patch}::jsonb ? 'notes' then ${patch}::jsonb->>'notes' else p.notes end,
+        internal_notes=case when ${patch}::jsonb ? 'internalNotes' then ${patch}::jsonb->>'internalNotes' else p.internal_notes end,
+        start_date=case when ${patch}::jsonb ? 'startDate' then (${patch}::jsonb->>'startDate')::date else p.start_date end,
+        actual_release_date=case when ${patch}::jsonb ? 'actualReleaseDate' then (${patch}::jsonb->>'actualReleaseDate')::date else p.actual_release_date end,
+        archived_at=case when ${patch}::jsonb ? 'archivedAt' then (${patch}::jsonb->>'archivedAt')::timestamptz else p.archived_at end,
         project_lead=case when ${patch}::jsonb ? 'projectLead' then ${patch}::jsonb->>'projectLead' else p.project_lead end,
         target_deadline=case when ${patch}::jsonb ? 'targetDeadline' then (${patch}::jsonb->>'targetDeadline')::date else p.target_deadline end,
         last_update=case when ${patch}::jsonb ? 'lastUpdate' then ${patch}::jsonb->>'lastUpdate' else p.last_update end,
@@ -92,4 +102,9 @@ export async function updateOpsProject(input: unknown) {
     ) select c.id,c.name,c.project_lead,c.target_deadline,c.last_update,c.priority,c.updated_at::text as "updatedAt" from changed c cross join audit cross join project_audit`);
   if (!rows.rows.length) throw new Error("Project changed or does not exist. Read it again before updating.");
   return { replayed: false, project: rows.rows[0] };
+}
+
+export async function deleteOpsPayment(input:unknown){
+ const a=paymentDeleteInput.parse(input);
+ return mutatePayment({kind:'delete',paymentId:a.paymentId,commitmentId:a.commitmentId,projectId:a.projectId,actorLabel:'Forestly MCP owner',actorUserId:'forestly-owner',requestKey:a.requestId,auditRequest:a,reason:a.reason,expectedCurrency:a.currency,expected:a.expectedVersion});
 }

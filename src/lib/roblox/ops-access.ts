@@ -1,4 +1,5 @@
-import { analyticsInput, analyticsPollInput, groupInput, groupMemberInput } from "../forestly-ops-contract";
+import { robloxAnalyticsCatalog } from "./analytics-catalog";
+import { universeReadInput, placeReadInput, analyticsInput, analyticsDimensionsInput, analyticsPollInput, groupInput, groupMemberInput } from "../forestly-ops-contract";
 import { DEFAULT_ROBLOX_ACQUISITION_WATCHLIST } from "./acquisition-watchlist";
 
 type Envelope = { done?: boolean; path?: string; error?: { code?: number }; response?: unknown };
@@ -22,14 +23,18 @@ export async function requestRoblox<T = Envelope>(path: string, init: RequestIni
       await new Promise(resolve => setTimeout(resolve, ms));
       continue;
     }
-    if (!r.ok) throw new Error(`Roblox returned HTTP ${r.status}; ${r.status === 401 || r.status === 403 ? "check API key resource permissions" : "upstream request failed"}.`);
+    if (!r.ok) {
+      const detail = await r.json().catch(()=>null) as {message?:string;error?:{message?:string}} | null;
+      const message = (detail?.error?.message ?? detail?.message ?? "").replaceAll(key,"[redacted]").slice(0,600);
+      throw new Error(`Roblox returned HTTP ${r.status}; ${r.status === 401 || r.status === 403 ? "check API key resource permissions" : "upstream request failed"}.${message ? ` ${message}` : ""}`);
+    }
     return await r.json() as T;
   }
   throw new Error("Roblox request did not complete.");
 }
 const request = requestRoblox;
 function validateOperation(universeId: string, path: string | undefined) {
-  if (!path?.startsWith(`v1/universes/${universeId}/operations/metrics/`) || !/^[A-Za-z0-9/_-]+$/.test(path)) throw new Error("Roblox returned an unexpected operation path.");
+  if (!(path?.startsWith(`v1/universes/${universeId}/operations/metrics/`) || path?.startsWith(`v1/universes/${universeId}/operations/dimension-values/`)) || !/^[A-Za-z0-9/_-]+$/.test(path)) throw new Error("Roblox returned an unexpected operation path.");
   return path;
 }
 function analyticsResult(result: Envelope, universeId: string) {
@@ -45,18 +50,25 @@ export async function pollOpsAnalytics(input: unknown) {
   return { ...analyticsResult(await request(`/analytics-query-api/${path}`, {}, Date.now() + 15000), a.universeId), observedAt: new Date().toISOString() };
 }
 
-export async function getOpsAnalytics(input: unknown) {
-  const a = analyticsInput.parse(input);
+export async function getOpsAnalytics(input: unknown, dimensionsOnly = false) {
+  const a = dimensionsOnly ? analyticsDimensionsInput.parse(input) : analyticsInput.parse(input);
+  const metric = robloxAnalyticsCatalog.find(m => m.metric === a.metric)!;
+  const dimensions = dimensionsOnly ? (a as ReturnType<typeof analyticsDimensionsInput.parse>).dimensions : a.breakdown;
+  if (!dimensionsOnly && !metric.granularities.some(g => g === a.granularity)) throw new Error("Granularity not supported; inspect roblox_list_analytics_metrics.");
+  if ([...dimensions,...a.filter.map(f=>f.dimension)].some(d=>!metric.dimensions.some(s=>s===d))) throw new Error("Dimension not supported for this metric; inspect roblox_list_analytics_metrics.");
+  if (Date.parse(a.start) < Date.now() - metric.retentionDays * 86400_000) throw new Error(`Metric retains ${metric.retentionDays} days.`);
+  if (Date.parse(a.end)-Date.parse(a.start)>730*86400_000 && !["None","OneWeek","OneMonth"].includes(a.granularity)) throw new Error("Ranges over two years need weekly, monthly or aggregate granularity.");
+  if (a.limit && (a.granularity !== "None" || (!dimensionsOnly && !a.breakdown.length))) throw new Error("Series limit requires aggregate granularity and a breakdown.");
   if (!DEFAULT_ROBLOX_ACQUISITION_WATCHLIST.some(g => g.universeId === a.universeId)) throw new Error("Experience is not in the approved watchlist.");
   if (a.metric === "PeakConcurrentPlayers" && Date.parse(a.start) < Date.now() - 28 * 86400_000) throw new Error("Peak CCU only retains 28 days.");
   const deadline = Date.now() + 25_000;
-  let result = await request(`/analytics-query-api/v1/universes/${a.universeId}/metrics`, { method: "POST", body: JSON.stringify({ metric: a.metric, granularity: "OneDay", startTime: `${a.start}T00:00:00Z`, endTime: `${a.end}T00:00:00Z` }) }, deadline);
+  let result = await request(`/analytics-query-api/v1/universes/${a.universeId}/${dimensionsOnly ? "dimension-values" : "metrics"}`, { method: "POST", body: JSON.stringify({ metric: a.metric, granularity: a.granularity, ...(dimensionsOnly ? {dimensions} : {breakdown:a.breakdown}), filter:a.filter, ...(a.limit ? {limit:a.limit} : {}), startTime: `${a.start}T00:00:00Z`, endTime: `${a.end}T00:00:00Z` }) }, deadline);
   for (let poll = 0; result.done === false && poll < 2; poll++) {
     validateOperation(a.universeId, result.path);
     await new Promise(resolve => setTimeout(resolve, 400));
     result = await request(`/analytics-query-api/${result.path}`, {}, deadline);
   }
-  return { ...a, ...analyticsResult(result, a.universeId), granularity: "OneDay", observedAt: new Date().toISOString(), source: "Roblox Open Cloud Analytics", interpretation: "Aggregated experience data, not identifiable player-level analytics. Preserve upstream point status and units; missing data is not zero. Resume pending queries using roblox_get_analytics_operation." };
+  return { ...a, ...analyticsResult(result, a.universeId), granularity: a.granularity, observedAt: new Date().toISOString(), source: "Roblox Open Cloud Analytics", interpretation: "Aggregated experience data, not identifiable player-level analytics. Preserve upstream point status and units; missing data is not zero. Resume pending queries using roblox_get_analytics_operation." };
 }
 
 export async function getOpsGroupMember(input: unknown) {
@@ -74,4 +86,11 @@ export async function getOpsGroup(input: unknown, resource: "roles" | "membershi
   const query = new URLSearchParams({ maxPageSize: String(a.limit) });
   if (a.pageToken) query.set("pageToken", a.pageToken);
   return { groupId: a.groupId, resource, result: await request(`/cloud/v2/groups/${a.groupId}/${resource}?${query}`, {}, Date.now() + 15_000), observedAt: new Date().toISOString() };
+}
+
+export async function getOpsUniverseResource(input:unknown,place=false){
+ const a=place?placeReadInput.parse(input):universeReadInput.parse(input);
+ if(!DEFAULT_ROBLOX_ACQUISITION_WATCHLIST.some(g=>g.universeId===a.universeId))throw Error("Experience is not in the approved watchlist.");
+ const path=`/cloud/v2/universes/${a.universeId}${place?`/places/${placeReadInput.parse(input).placeId}`:''}`;
+ return {universeId:a.universeId,resource:place?'place':'universe',result:await request(path,{},Date.now()+15000),observedAt:new Date().toISOString()};
 }

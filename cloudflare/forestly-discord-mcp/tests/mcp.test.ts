@@ -183,3 +183,17 @@ test("OAuth descriptors and permission request expose a non-mutating upgrade pat
     assert.equal(calls,0);
   } finally { globalThis.fetch = original; }
 });
+
+test('expanded tools advertise finance scopes and reject unauthorized commitment edits before backend access',async()=>{
+ const list=(await rpc('tools/list')).result.tools;
+ for(const name of ['forestly_create_commitment','forestly_update_commitment','forestly_delete_commitment','forestly_delete_payment','forestly_write_accounts','forestly_write_resources','forestly_write_funding_sources']) {
+  assert.deepEqual(list.find((t:any)=>t.name===name)._meta.securitySchemes,[{type:'oauth2',scopes:['mcp:finance:write']}]);
+ }
+ const original=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;throw Error('Unexpected backend call');};
+ try{
+ const result=await rpc('tools/call',{name:'forestly_update_commitment',arguments:{commitmentId:'00000000-0000-4000-8000-000000000001',projectId:'00000000-0000-4000-8000-000000000002',requestId:'00000000-0000-4000-8000-000000000003',expectedUpdatedAt:'2026-09-10T00:00:00Z',reason:'Approved increase',patch:{amount:'90'}}});
+ assert.equal(result.result.isError,true);assert.equal(calls,0);
+ const catalog=await rpc('tools/call',{name:'roblox_list_analytics_metrics',arguments:{metric:'UniqueUsersWithImpressions'}});
+ assert.ok(catalog.result.structuredContent.data.metrics[0].dimensions.includes('AcquisitionSource'));
+ }finally{globalThis.fetch=original;}
+});

@@ -223,7 +223,6 @@ describe("payment initiation payload", () => {
       { assetBase: null, userId: "owner-user", channelId: "channel-1" },
       {
         id: "commitment-1",
-        studioName:"Test Studio", filledOpenRoleName:null,currency:"USD",notes:null,createdAt:new Date("2026-01-01"),
         publicCode: "FG123",
         studioName: "Forestly",
         filledOpenRoleName: null,
