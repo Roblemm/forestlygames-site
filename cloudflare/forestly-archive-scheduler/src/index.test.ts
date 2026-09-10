@@ -7,8 +7,8 @@ test('scheduler refuses unauthenticated calls, disabled operation and redirects 
  globalThis.fetch=async(_url,init)=>{calls++;assert.equal(init?.redirect,'manual');return new Response(null,{status:302,headers:{location:'https://unexpected.test'}})};
  assert.equal((await worker.fetch(req(false),env)).status,401);assert.equal(calls,0);
  assert.equal((await worker.fetch(req(),{...env,ARCHIVE_SCHEDULER_ENABLED:'false'})).status,200);assert.equal(calls,0);
- assert.equal((await worker.fetch(req(),env)).status,502);assert.equal(calls,1);
- globalThis.fetch=async()=>new Response('{}',{status:200});
- assert.deepEqual(await(await worker.fetch(req(),env)).json(),{state:'complete',upstreamStatus:200});
+ assert.equal((await worker.fetch(req(),env)).status,502);assert.equal(calls,2);
+ globalThis.fetch=async()=>new Response('{"state":"disabled"}',{status:200});
+ assert.deepEqual(await(await worker.fetch(req(),env)).json(),{state:'complete',upstreamStatus:200,videoSummaries:'disabled'});
  }finally{globalThis.fetch=saved;}
 });

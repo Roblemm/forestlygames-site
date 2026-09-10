@@ -70,3 +70,5 @@ Runtime regression test: `node --test tests/workerd.test.mjs`. It runs real Work
 ## Field contracts
 
 See [MCP field contracts and website terminology](../../docs/forestly-mcp-field-contracts.md) for supported statuses/priorities, write prerequisites, null versus omission, dry-run defaults, pagination keys and deployment requirements. Use `forestly_capabilities` and the published tool schemas for discovery rather than inferring valid values from existing rows.
+
+Video attachments can receive automatic cached context summaries via the existing scheduler. See [automatic video summary setup](../../docs/forestly-video-summaries.md). Search and timeline include available summaries; `discord_archive_video_summary_status` exposes processing state.

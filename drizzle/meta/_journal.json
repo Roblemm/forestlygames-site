@@ -169,6 +169,13 @@
       "when": 1789055659576,
       "tag": "0023_project_original_deadline",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1789057389155,
+      "tag": "0024_discord_video_summaries",
+      "breakpoints": true
     }
   ]
 }
