@@ -5,7 +5,7 @@
   "compatibility_date": "2026-09-09",
   "workers_dev": true,
   "keep_vars": true,
-  // Conservative pilot cadence: minute-level polling prevents Neon from sleeping.
+  // Conservative continuous cadence: minute-level polling prevents Neon from sleeping.
   "triggers": { "crons": ["*/30 * * * *"] },
   "observability": { "enabled": true }
 }

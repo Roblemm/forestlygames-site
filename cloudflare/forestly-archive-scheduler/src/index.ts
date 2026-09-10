@@ -1,9 +1,7 @@
-interface Env { ARCHIVE_SYNC_URL: string; CRON_SECRET: string; ARCHIVE_SCHEDULER_ENABLED?: string; ARCHIVE_SCHEDULER_STOP_AT?: string }
+interface Env { ARCHIVE_SYNC_URL: string; CRON_SECRET: string; ARCHIVE_SCHEDULER_ENABLED?: string }
 async function run(env: Env) {
   if (env.ARCHIVE_SCHEDULER_ENABLED !== "true") return { state: "disabled" };
-  const stopAt = Date.parse(env.ARCHIVE_SCHEDULER_STOP_AT ?? "");
-  if (!Number.isFinite(stopAt)) throw new Error("A valid pilot stop timestamp is required.");
-  if (Date.now() >= stopAt) return { state: "expired" };
+  // Continuous operation; the explicit enable flag remains the operational kill switch.
   const url = new URL(env.ARCHIVE_SYNC_URL);
   if (url.protocol !== "https:" || url.hostname !== "www.forestlygames.com" || url.pathname !== "/api/cron/discord-archive-sync" || url.search || url.username || url.password || !env.CRON_SECRET) throw new Error("Invalid archive scheduler configuration.");
   // Workers supports only manual/follow. Refuse redirects without forwarding the credential.
