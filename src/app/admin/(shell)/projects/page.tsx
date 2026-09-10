@@ -379,7 +379,7 @@ export default async function AdminProjectsPage({ searchParams }: PageProps) {
   const sortMode = normalizeProjectSortMode(typeof sp.sort === "string" ? sp.sort : undefined);
 
   return (
-    <div className="space-y-10">
+    <div className="mx-auto w-full max-w-6xl space-y-6">
       <Suspense fallback={<AdminSectionSkeleton rows={10} />}>
         <ProjectsPageContent studioFilter={studioFilter} includeArchived={includeArchived} sortMode={sortMode} />
       </Suspense>
