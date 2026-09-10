@@ -1,5 +1,7 @@
 "use server";
 
+import { PROJECT_STATUSES } from "@/lib/ops/project-status";
+
 import { activityActor, isOverheadProjectName, parseMoney, parseProjectOpsFromForm, requireAuth, revalidateProjectPaths } from "@/lib/admin/action-utils";
 import { assertProjectAccess } from "@/lib/admin/permissions";
 import { getDb } from "@/db";
@@ -15,6 +17,7 @@ export async function createProjectAction(formData: FormData) {
   const owningStudioId = String(formData.get("owningStudioId") ?? "");
   const fundingSourceIdRaw = String(formData.get("fundingSourceId") ?? "").trim();
   const status = String(formData.get("status") ?? "Active").trim() || "Active";
+  if (!(PROJECT_STATUSES as readonly string[]).includes(status)) throw new Error("Unsupported project status");
   const budgetRaw = String(formData.get("projectBudgetAmount") ?? "").trim();
   const robuxRaw = String(formData.get("robuxBudgetAlloc") ?? "").trim();
   const ops = parseProjectOpsFromForm(formData);
@@ -32,6 +35,7 @@ export async function createProjectAction(formData: FormData) {
       robuxBudgetAlloc: robuxRaw.length > 0 ? parseMoney(robuxRaw) : null,
       ...(isOverhead ? { isOverhead: true, countsAgainstStudioCap: false } : {}),
       ...ops,
+      originalDeadline: String(formData.get("originalDeadline") ?? "").trim() || ops.targetDeadline,
     })
     .returning();
 
@@ -60,6 +64,7 @@ export async function updateProjectAction(projectId: string, formData: FormData)
   if (!owningStudioId) throw new Error("Studio required");
   const fundingSourceIdRaw = String(formData.get("fundingSourceId") ?? "").trim();
   const status = String(formData.get("status") ?? "Active").trim() || "Active";
+  if (!(PROJECT_STATUSES as readonly string[]).includes(status)) throw new Error("Unsupported project status");
   const budgetRaw = String(formData.get("projectBudgetAmount") ?? "").trim();
   const robuxRaw = String(formData.get("robuxBudgetAlloc") ?? "").trim();
   const ops = parseProjectOpsFromForm(formData);

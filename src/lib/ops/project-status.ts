@@ -1,9 +1,8 @@
 export const PROJECT_STATUSES = [
   "Planning",
   "Active",
-  "Testing",
-  "Released",
   "Paused",
+  "Released",
   "Cancelled",
 ] as const;
 
@@ -28,12 +27,6 @@ export function parseProjectPriority(raw: string): ProjectPriority {
 }
 
 export function projectStatusSortKey(status: string): number {
-  const u = status.trim().toLowerCase();
-  if (u === "planning") return 0;
-  if (u === "active") return 1;
-  if (u === "testing") return 2;
-  if (u === "released") return 3;
-  if (u === "paused") return 4;
-  if (u === "cancelled") return 5;
-  return 6;
+  const index = PROJECT_STATUSES.findIndex(value => value.toLowerCase() === status.trim().toLowerCase());
+  return index < 0 ? PROJECT_STATUSES.length : index;
 }

@@ -63,6 +63,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
     countsAgainstStudioCap: project.countsAgainstStudioCap,
     budgetRule: project.budgetRule,
     startDate: project.startDate,
+    originalDeadline: project.originalDeadline,
     targetDeadline: project.targetDeadline,
     actualReleaseDate: project.actualReleaseDate,
     projectLead: project.projectLead,

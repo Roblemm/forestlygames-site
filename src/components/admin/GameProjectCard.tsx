@@ -13,6 +13,8 @@ export type GameProjectCardData = {
   studioSlug: string;
   studioName: string;
   isOverhead?: boolean;
+  originalDeadline?: string | null;
+  actualReleaseDate?: string | null;
   targetDeadline: string | null;
   projectLead: string | null;
   projectBudgetAmount: string | null;
@@ -69,11 +71,13 @@ export function GameProjectCard({
             </Link>
           </div>
           <div className="mt-1 flex flex-wrap gap-x-3 text-xs leading-5 text-zinc-400">
+            <p>Original · {p.originalDeadline ? formatAdminDate(p.originalDeadline) : "Not recorded"}</p>
+            <p>Released · {p.actualReleaseDate ? formatAdminDate(p.actualReleaseDate) : "Not recorded"}</p>
             <p>{p.projectLead || "Lead unassigned"}</p>
             <p className={overdue ? "text-amber-300" : ""}>
               {p.targetDeadline
-                ? `${overdue ? "Release overdue · " : ""}${formatAdminDate(p.targetDeadline)}`
-                : "No release date"}
+                ? `${overdue ? "Target overdue · " : "Target · "}${formatAdminDate(p.targetDeadline)}`
+                : "Target not set"}
             </p>
           </div>
         </div>

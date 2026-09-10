@@ -72,6 +72,7 @@ export const projects = pgTable("projects", {
   /** Internal / studio overhead — excluded from game budget grids; commitments still attach here. */
   isOverhead: boolean("is_overhead").notNull().default(false),
   startDate: date("start_date"),
+  originalDeadline: date("original_deadline"),
   targetDeadline: date("target_deadline"),
   actualReleaseDate: date("actual_release_date"),
   projectLead: text("project_lead"),

@@ -6,7 +6,7 @@ The MCP schemas in `src/lib/forestly-ops-contract.ts` are shared by the Cloudfla
 
 | Field | Accepted values / meaning |
 | --- | --- |
-| status | Planning, Active, Testing, Released, Paused, Cancelled (exact case) |
+| status | Planning, Active, Paused, Released, Cancelled (exact case) |
 | priority | low, normal, high; urgent is not a website option |
 | projectLead | Display name or handle, not a membership/permission change |
 | owningStudioId | Studio UUID; available through forestly_write_project, not forestly_update_project_state |
@@ -44,3 +44,16 @@ Resource type and account type remain intentional free-text classifications. Rea
 Deploy both the website backend and Cloudflare MCP worker when changing shared contracts. A Git push alone does not establish that the worker was deployed. Refresh the connected client's tool list after worker deployment; cached schemas may still show old fields. Check forestly_capabilities for projectStatuses and projectPriorities.
 
 Contract tests verify accepted and rejected inputs and JSON-schema enum exposure. MCP protocol tests check the actual tools/list response, capabilities and global-versus-project filters. Backend tests cover concurrency, audit rollback, payment-derived status and partial record updates.
+
+
+## Original Deadline and generic budget items
+
+Original Deadline is separate from Target Deadline and Actual Release Date in project overview, settings and project cards. On creation, originalDeadline may be supplied; otherwise the first target deadline becomes the baseline. Both MCP update paths reject editing this baseline; a database trigger protects it across all writers. A project that has never had a deadline remains null until first scheduled.
+
+Migration 0023 reads project_activity_log and project audit events in admin_activity_log. It supports camelCase dashboard snapshots and snake_case MCP snapshots, considers before before after, and chooses the first chronological non-null valid target deadline. It does not choose MIN(deadline), which could select a later revision that moved the date earlier. When no historical deadline exists, it uses the current target as the earliest available evidence; if neither exists it leaves null. It cannot reconstruct a deadline never recorded in history.
+
+For MCP commitment creation, provide exactly one of values.personLabel or values.budgetItemName. Examples: budgetItemName="Bonus pool", "QA budget", or "Marketing reserve". The item does not need a person or an Ads keyword. Updates may use patch.budgetItemName; unrelated updates preserve identity. List results include an identity object with type, budgetItemName, person and position. All existing balance, status and audit rules remain in effect.
+
+The dashboard's budget-item checkbox now preserves an explicit selection while editing any field, and existing budget items stay selected when reopened. Names containing separators are stored with an explicit BUDGET prefix so they cannot be reinterpreted as a person/role pair. Display helpers remove the prefix.
+
+Rollout order: apply migration 0023 before deploying the website; then deploy the MCP worker and refresh client schemas. Existing Testing records are not silently reclassified; production was checked and none existed at rollout preparation.

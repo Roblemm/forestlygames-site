@@ -46,3 +46,10 @@ test("new commitments cannot advertise or accept PAID", () => {
   assert.equal(schema.safeParse("PAID").success, false);
   assert.deepEqual(z.toJSONSchema(schema).enum, ["APPROVED", "PLANNED", "CANCELLED"]);
 });
+
+
+test("official project statuses use the requested five-state lifecycle", () => {
+  assert.deepEqual(PROJECT_STATUSES, ["Planning", "Active", "Paused", "Released", "Cancelled"]);
+  assert.equal(projectUpdateInput.shape.patch.safeParse({status:"Testing"}).success, false);
+  assert.equal(projectUpdateInput.shape.patch.safeParse({originalDeadline:"2026-09-01"}).success, false);
+});

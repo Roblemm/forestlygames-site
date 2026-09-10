@@ -20,7 +20,7 @@ export function useCommitmentBudgetLineAuto(initial: {
   const initialChecked = initial.isBudgetLine || suggestsBudgetLineExpense(initial.person, initial.role);
   const [budgetLineOnly, setBudgetLineOnly] = useState(initialChecked);
   const budgetLineRef = useRef(initialChecked);
-  const manualRef = useRef(false);
+  const manualRef = useRef(initial.isBudgetLine);
 
   const setChecked = useCallback((checked: boolean) => {
     budgetLineRef.current = checked;
@@ -35,9 +35,6 @@ export function useCommitmentBudgetLineAuto(initial: {
     let next = budgetLineRef.current;
     if (!manualRef.current) {
       next = suggested;
-    } else if (!suggested) {
-      manualRef.current = false;
-      next = false;
     }
     setChecked(next);
     return next;
@@ -53,7 +50,7 @@ export function useCommitmentBudgetLineAuto(initial: {
 
   const resetForRow = useCallback(
     (person: string, role: string, isBudgetLine: boolean) => {
-      manualRef.current = false;
+      manualRef.current = isBudgetLine;
       setChecked(isBudgetLine || suggestsBudgetLineExpense(person, role));
     },
     [setChecked],

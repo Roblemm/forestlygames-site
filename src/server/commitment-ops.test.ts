@@ -74,3 +74,16 @@ test('full project configuration updates budgets atomically and rejects contradi
  const preview=await runOpsRecordMutation({...a,requestId:randomUUID(),expectedUpdatedAt:changed.record.updatedAt,values:{isOverhead:true,countsAgainstStudioCap:false},dryRun:true},'projects',client);
  assert.equal(preview.dryRun,true);
 });
+
+
+test('MCP creates generic budget items without a person and preserves their identity on update', async () => {
+ for (const name of ['Bonus pool', 'QA - Launch', 'Marketing reserve']) {
+  const id=randomUUID();
+  await runCommitmentMutation({commitmentId:id,projectId,requestId:randomUUID(),reason:'Create requested budget item',values:{budgetItemName:name,amount:'100',currency:'USD',dueDate:null,status:'PLANNED',agreementNeedsReview:false,isLocked:false,notes:null}},'create',client);
+  const row=(await pg.query<{person_label:string,updated_at:string}>('select person_label,updated_at::text from commitments where id=$1',[id])).rows[0];
+  const { describeDiscordCommitmentIdentity } = await import('../lib/commitment-person-slot');
+  assert.equal(describeDiscordCommitmentIdentity(row.person_label).budgetItemName,name);
+  await runCommitmentMutation({commitmentId:id,projectId,requestId:randomUUID(),reason:'Adjust requested budget item',expectedUpdatedAt:row.updated_at,patch:{amount:'125'}},'update',client);
+  assert.equal((await pg.query<{person_label:string}>('select person_label from commitments where id=$1',[id])).rows[0].person_label,row.person_label);
+ }
+});
