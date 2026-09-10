@@ -64,3 +64,9 @@ This conversation and targeted Discord searches informed the slice: July 11–13
 ## Archive pilot remains a separate open check
 
 Cloudflare invocation analytics revealed a 23:30 UTC `scriptThrewException`. An authenticated diagnostic trigger reproduced the unsupported redirect option and isolated the cause. After the fix, the same cloud job completed at 23:43:30 UTC, importing 1,065 additional unique messages (85,200 -> 86,265), with channel coverage 35 -> 68 of 609 and no recorded batch failures. This was a manually triggered **cloud** run, not yet proof of the next automatic cron. The 30-minute schedule and September 10 22:29:15 UTC pilot expiry remain. The local Gateway logon task stays disabled for the pilot. Restore instructions remain in `forestly-cloud-pilot-results.md`.
+
+### Automatic run confirmed
+
+The 00:00 UTC scheduled event actually fired at 2026-09-10 00:00:43 UTC (September 9, 8:00:43 PM Eastern). Wrangler tail reported the cron event as **Ok** and `{ state: 'complete', upstreamStatus: 200 }`. Neon completed the batch at 00:01:21 UTC with zero recorded failures, 37 channels scanned and 3,448 upsert attempts. Unique message count increased from 86,265 to 87,891 (+1,626); attempted channel coverage increased from 68 to 105 of 609. The Windows Gateway task remained disabled. The newest archived timestamp advanced to September 8 18:19 UTC, so full freshness coverage is still incomplete. One scheduled cloud run is proven; full rotation and the 24-hour free-tier assessment remain pilot checks.
+
+Final implementation commits: `83c671a` (operations) and `37c486c` (scheduler); runtime regression and documentation commit `184aa1b`. Scheduler version `74191b7c-348e-446e-9914-65d2bf775185`. The Cloudflare GraphQL analytics view lagged behind live tail at the final check; the cron event in live tail and advancing Neon checkpoints provide the execution evidence.
