@@ -127,7 +127,7 @@ export async function getMonthlySpendByProject(year: number): Promise<MonthlySpe
     .innerJoin(projects, eq(commitments.projectId, projects.id))
     .where(
       and(
-        gameAnalyticsFilter(),
+        eq(projects.isOverhead, false),
         eq(payments.status, "Recorded"),
         gte(payments.paidAt, yearStart(year)),
         lt(payments.paidAt, yearEndExclusive(year)),

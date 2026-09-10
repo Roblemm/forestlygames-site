@@ -20,7 +20,7 @@ export const getCachedGmgKpis = unstable_cache(
 );
 
 export const getCachedDueSoon = unstable_cache(
-  async (days: number) => getDueSoon(days),
+  async (days: number, includeOverdue = false) => getDueSoon(days, includeOverdue),
   ["admin-due-soon"],
   { tags: [adminCacheTags.overview, adminCacheTags.commitments], revalidate },
 );

@@ -16,7 +16,7 @@ export const FIELD_HELP = {
   usdBudgetSheet: "Extra USD from the game plan (advanced).",
   budgetsTotalUsdSheet: "Total planned spend (advanced).",
   budgetSourceSheet: "Internal import label (advanced).",
-  studioCapReserve: "Amount reserved against the studio cap (advanced).",
+  studioCapReserve: "Legacy imported reserve field; current allocations use the game budget.",
   budgetRule: "How this game counts in roll-ups (advanced).",
   fundingSource: "Where funding comes from (e.g. investor pool).",
 
@@ -45,15 +45,15 @@ export const FIELD_HELP = {
   resourceType: "Category (software, hardware, grant, etc.).",
   resourceUsd: "Approximate USD value.",
 
-  gmgCap: "Hard spending limit for Get Mad Games in USD.",
+  gmgCap: "Approved budget for GMG games. Actual costs can exceed it and must still be recorded.",
   dashboardSpent: "Total paid so far on this game.",
   dashboardLiab30: "Money still owed with due dates in the next 30 days.",
   adminTableActions: "Open the game, edit settings, add a cost, or archive.",
   commitmentEditColumn: "Edit this line.",
 
   budgetPressurePaid: "Total paid on this game.",
-  budgetPressureOpenLines: "Money still owed (approved or planned lines).",
-  budgetPressureRemaining: "Budget left after paid and still owed. Negative means over budget.",
+  budgetPressureOpenLines: "Remaining approved agreements plus planned costs; excludes amounts already paid.",
+  budgetPressureRemaining: "Allocation after recorded payments and remaining approved/planned costs. An overage is not a negative original budget.",
 } as const;
 
 export type FieldHelpKey = keyof typeof FIELD_HELP;

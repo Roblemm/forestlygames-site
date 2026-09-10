@@ -1,3 +1,8 @@
+import { cents } from "@/lib/budget/money";
+import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
+import { remainingReservations } from "@/lib/budget/reservations";
+import { remainingCommitmentSql } from "@/lib/budget/remaining-sql";
+import { getFinancialLines, summarizeLines } from "@/lib/budget/financial-lines";
 import { and, eq, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
@@ -10,6 +15,12 @@ import { gmgPaymentProjectFilter, notArchivedFilter } from "@/lib/budget/query-h
 import { getBudgetSettingsMap } from "@/lib/budget/queries/reference";
 
 export type GmgKpis = {
+  remainingGameReservations: number;
+  approvedUnpaid: number;
+  plannedUnpaid: number;
+  overpaid: number;
+  excessPayments: Array<{id:string;projectId:string;projectName:string;person:string;agreed:number;paid:number;excess:number}>;
+  categories: Array<{label:string;paid:number;approved:number;planned:number;total:number}>;
   cap: number;
   paidAllSourcesSoFar: number;
   coffeePaidSoFar: number;
@@ -38,16 +49,6 @@ export async function getGmgKpis(): Promise<GmgKpis | null> {
   const settings = await getBudgetSettingsMap();
   const coffeeAccount = (settings[GMG_CAP_PAID_SOURCE_ACCOUNT_KEY] ?? "").trim();
   const coffeePaidSourceConfigured = coffeeAccount.length > 0;
-
-  const [{ paidTotal }] = await db
-    .select({
-      paidTotal: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
-    })
-    .from(payments)
-    .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
-    .innerJoin(projects, eq(commitments.projectId, projects.id))
-    .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(and(gmgPaymentProjectFilter(), eq(payments.status, "Recorded")));
 
   let coffeePaidTotal = "0";
   if (coffeePaidSourceConfigured) {
@@ -78,36 +79,40 @@ export async function getGmgKpis(): Promise<GmgKpis | null> {
         eq(projects.isOverhead, false),
         ne(projects.budgetRule, "paid_only"),
         ne(projects.status, "Cancelled"),
-        notArchivedFilter(),
       ),
     );
 
-  const [{ detailedTotal }] = await db
-    .select({
-      detailedTotal: sql<string>`coalesce(sum(${commitments.amount})::numeric, 0)`,
-    })
-    .from(commitments)
-    .innerJoin(projects, eq(commitments.projectId, projects.id))
-    .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(
-      and(
-        eq(studios.slug, "gmg"),
-        eq(projects.countsAgainstStudioCap, true),
-        eq(projects.isOverhead, false),
-        ne(projects.budgetRule, "paid_only"),
-        ne(commitments.status, "CANCELLED"),
-        notArchivedFilter(),
-      ),
-    );
-
-  const paid = toNumber(paidTotal);
+  const lines = (await getFinancialLines()).filter(line => line.studio_slug === 'gmg');
+  const gameLines = lines.filter(line => !line.is_overhead && line.counts_against_studio_cap);
+  const totals = summarizeLines(gameLines);
+  const categories = [
+    {label:'Game work', ...summarizeLines(lines.filter(line => !line.is_overhead && !/\bads\b/i.test(line.label)))},
+    {label:'Marketing', ...summarizeLines(lines.filter(line => !line.is_overhead && /\bads\b/i.test(line.label)))},
+    {label:'Overhead', ...summarizeLines(lines.filter(line => line.is_overhead))},
+  ];
+  const allocationProjects = await db.select({id: projects.id, budget: projects.projectBudgetAmount})
+    .from(projects).where(and(eq(projects.owningStudioId, gmg.id),
+      eq(projects.countsAgainstStudioCap, true), eq(projects.isOverhead, false),
+      ne(projects.budgetRule, "paid_only"), ne(projects.status, "Cancelled")));
+  const remainingGameReservations = remainingReservations(allocationProjects.map(project => ({
+    budget: toNumber(project.budget),
+    ...summarizeLines(gameLines.filter(line => line.project_id === project.id)),
+  })));
+  const excessPayments = lines.filter(line => cents(line.paid) > cents(line.amount)).map(line => ({
+    id:line.id,projectId:line.project_id,projectName:line.project_name,
+    person:parseCommitmentPersonSlot(line.label).displayPrimary,
+    agreed:cents(line.amount)/100,paid:cents(line.paid)/100,excess:(cents(line.paid)-cents(line.amount))/100,
+  }));
+  const paid = totals.paid;
   const coffeePaid = toNumber(coffeePaidTotal);
   const alloc = toNumber(allocTotal);
-  const detailed = toNumber(detailedTotal);
+  const detailed = totals.total;
   const unallocated = cap - alloc;
 
   return {
     cap,
+    remainingGameReservations,
+    approvedUnpaid: totals.approved, plannedUnpaid: totals.planned, overpaid: excessPayments.reduce((sum,row)=>sum+cents(row.excess),0)/100, excessPayments, categories,
     paidAllSourcesSoFar: paid,
     coffeePaidSoFar: coffeePaid,
     coffeePaidSourceConfigured,
@@ -131,7 +136,7 @@ export type DueObligation = {
   agreementNeedsReview: boolean;
 };
 
-export async function getDueSoon(days: number): Promise<DueObligation[]> {
+export async function getDueSoon(days: number, includeOverdue = false): Promise<DueObligation[]> {
   const db = getDb();
   const start = new Date();
   const end = new Date();
@@ -154,11 +159,9 @@ export async function getDueSoon(days: number): Promise<DueObligation[]> {
     .innerJoin(projects, eq(commitments.projectId, projects.id))
     .where(
       and(
-        inArray(commitments.status, ["APPROVED", "PLANNED"]),
-        eq(projects.isOverhead, false),
-        notArchivedFilter(),
+        eq(commitments.status, "APPROVED"),
         sql`${commitments.dueDate} is not null`,
-        gte(commitments.dueDate, startStr),
+        includeOverdue ? undefined : gte(commitments.dueDate, startStr),
         lte(commitments.dueDate, endStr),
       ),
     )
@@ -244,7 +247,7 @@ async function computeProjectPressure(whereCond: SQL): Promise<ProjectPressure[]
     })
     .from(projects)
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(and(whereCond, notArchivedFilter()))
+    .where(whereCond)
     .orderBy(studios.slug, projects.name);
 
   const projectIds = prows.map((p) => p.id);
@@ -258,14 +261,14 @@ async function computeProjectPressure(whereCond: SQL): Promise<ProjectPressure[]
     .from(payments)
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
     .where(
-      and(inArray(commitments.projectId, projectIds), ne(commitments.status, "CANCELLED"), eq(payments.status, "Recorded")),
+      and(inArray(commitments.projectId, projectIds), eq(payments.status, "Recorded")),
     )
     .groupBy(commitments.projectId);
 
   const detailedRows = await db
     .select({
       projectId: commitments.projectId,
-      detailed: sql<string>`coalesce(sum(${commitments.amount})::numeric, 0)`,
+      detailed: sql<string>`coalesce(sum(${remainingCommitmentSql})::numeric, 0)`,
     })
     .from(commitments)
     .where(and(inArray(commitments.projectId, projectIds), notInArray(commitments.status, ["PAID", "CANCELLED"])))
@@ -328,7 +331,7 @@ export async function getStudioProjectGrid(): Promise<StudioProjectRow[]> {
     })
     .from(projects)
     .innerJoin(studios, eq(projects.owningStudioId, studios.id))
-    .where(and(eq(studios.slug, "gmg"), eq(projects.isOverhead, false), notArchivedFilter()))
+    .where(and(eq(studios.slug, "gmg"), eq(projects.isOverhead, false)))
     .orderBy(projects.name);
 
   const projectIds = prows.map((p) => p.id);
@@ -347,10 +350,10 @@ export async function getStudioProjectGrid(): Promise<StudioProjectRow[]> {
   const detailedRows = await db
     .select({
       projectId: commitments.projectId,
-      detailed: sql<string>`coalesce(sum(${commitments.amount})::numeric, 0)`,
+      detailed: sql<string>`coalesce(sum(${remainingCommitmentSql})::numeric, 0)`,
     })
     .from(commitments)
-    .where(inArray(commitments.projectId, projectIds))
+    .where(and(inArray(commitments.projectId, projectIds), inArray(commitments.status, ["APPROVED", "PLANNED"])))
     .groupBy(commitments.projectId);
 
   const paidMap = Object.fromEntries(paidRows.map((r) => [r.projectId, toNumber(r.paid)]));

@@ -69,6 +69,7 @@ function ProjectsList({
             projectBudgetAmount: p.projectBudgetAmount,
             livePaidUsd: p.livePaidUsd,
             liveOpenObligationsUsd: p.liveOpenObligationsUsd,
+            livePlannedUsd: p.livePlannedUsd,
             archivedAt: p.archivedAt,
           }}
           canEditSettings={canManageProjects}
@@ -153,7 +154,7 @@ function ProjectsTable({
             <th className="px-3 py-3">{COLUMN_LABELS.deadline}</th>
             <th className="px-3 py-3">{COLUMN_LABELS.lead}</th>
             <th className="px-3 py-3 text-right">{COLUMN_LABELS.paid}</th>
-            <th className="px-3 py-3 text-right">{COLUMN_LABELS.stillOwe}</th>
+            <th className="px-3 py-3 text-right">Agreed + planned</th>
             <th className="px-3 py-3 text-right">{COLUMN_LABELS.budgetLeft}</th>
           </tr>
         </thead>
@@ -180,7 +181,7 @@ function ProjectsTable({
                   <td className="px-3 py-3 text-right tabular-nums">{formatUsd(p.livePaidUsd)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{formatUsd(p.liveOpenObligationsUsd)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">
-                    {budgetLeft != null ? formatUsd(budgetLeft) : "—"}
+                    {budgetLeft != null ? (budgetLeft < 0 ? `${formatUsd(-budgetLeft)} over` : formatUsd(budgetLeft)) : "—"}
                   </td>
                 </tr>
               );

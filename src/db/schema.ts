@@ -1,5 +1,6 @@
 import {
   boolean,
+  check,
   date,
   index,
   integer,
@@ -28,7 +29,7 @@ export const studios = pgTable("studios", {
   currency: text("currency").notNull().default("USD"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => ({ capNonnegative: check("studios_cap_nonnegative", sql`${table.overallCapAmount} IS NULL OR ${table.overallCapAmount} >= 0`) }));
 
 export const fundingSources = pgTable("funding_sources", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -82,6 +83,8 @@ export const projects = pgTable("projects", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
+  budgetNonnegative: check("projects_budget_nonnegative", sql`${table.projectBudgetAmount} IS NULL OR ${table.projectBudgetAmount} >= 0`),
+  robuxBudgetNonnegative: check("projects_robux_budget_nonnegative", sql`${table.robuxBudgetAlloc} IS NULL OR ${table.robuxBudgetAlloc} >= 0`),
   studioStatusIdx: index("projects_studio_status_idx").on(
     table.owningStudioId,
     table.isOverhead,
@@ -146,6 +149,8 @@ export const commitments = pgTable("commitments", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
+  amountNonnegative: check("commitments_amount_nonnegative", sql`${table.amount} >= 0`),
+  validStatus: check("commitments_status_valid", sql`${table.status} IN ('APPROVED','PLANNED','PAID','CANCELLED')`),
   projectStatusDueDateIdx: index("commitments_project_status_due_date_idx").on(
     table.projectId,
     table.status,
@@ -171,6 +176,7 @@ export const payments = pgTable("payments", {
   status: text("status").notNull().default("Recorded"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({
+  amountPositive: check("payments_amount_positive", sql`${table.amount} > 0`),
   commitmentStatusPaidAtIdx: index("payments_commitment_status_paid_at_idx").on(
     table.commitmentId,
     table.status,
@@ -818,3 +824,9 @@ export const paymentInitiationsRelations = relations(paymentInitiations, ({ one 
     references: [discordUsers.id],
   }),
 }));
+export const paymentRequests = pgTable("payment_requests", {
+  id: uuid("id").primaryKey(),
+  commitmentId: uuid("commitment_id").notNull(),
+  payload: jsonb("payload").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
