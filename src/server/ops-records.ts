@@ -25,6 +25,7 @@ export async function writeOpsRecord(input:unknown,resource:keyof typeof writers
 }
 export async function runOpsRecordMutation(input:unknown,resource:keyof typeof writers,client:Pick<PoolClient,"query">){
  const config=writers[resource],a=config.schema.parse(input);const values=a.kind==='create'?config.full.parse(a.values):a.values;
+ if(a.kind==='update' && 'originalDeadline' in values)throw Error('Original Deadline is immutable; update Target Deadline instead.');
  if(!Object.keys(values).length)throw Error('Provide at least one field.');
  if(a.kind==='update'&&!a.expectedUpdatedAt)throw Error('Read the current updatedAt before updating.');
  const payload=JSON.stringify({resource,...a});

@@ -1,3 +1,4 @@
+import { encodeBudgetItemName } from "../lib/commitment-person-slot";
 import { Pool, neonConfig, type PoolClient } from "@neondatabase/serverless";
 import WebSocket from "ws";
 import { commitmentCreateInput, commitmentUpdateInput, commitmentDeleteInput } from "../lib/forestly-ops-contract";
@@ -27,7 +28,10 @@ export async function runCommitmentMutation(input: unknown, kind: Kind, client: 
     const mapping={personLabel:'person_label',amount:'amount',currency:'currency',dueDate:'due_date',status:'status',agreementNeedsReview:'agreement_needs_review',isLocked:'is_locked',notes:'notes'};
     const next: Record<string,unknown>={...old};
     const values = ('values' in a?a.values:'patch' in a?a.patch:{}) as Record<string,unknown>;
-    for(const [key,value] of Object.entries(values))next[mapping[key as keyof typeof mapping]]=value;
+    for(const [key,value] of Object.entries(values)) {
+      if (key === 'budgetItemName') next.person_label = encodeBudgetItemName(String(value));
+      else next[mapping[key as keyof typeof mapping]]=value;
+    }
     if(kind==='delete' && ledger.count>0)throw Error('Cannot delete a commitment with payment history. Cancel it instead.');
     if(kind!=='delete') {
       next.amount=parseAmount(String(next.amount));

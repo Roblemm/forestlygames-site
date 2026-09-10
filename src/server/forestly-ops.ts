@@ -1,3 +1,4 @@
+import { describeDiscordCommitmentIdentity } from "../lib/commitment-person-slot";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db";
 import { projectsInput, expensesInput, paymentsInput, projectUpdateInput, commitmentListInput } from "../lib/forestly-ops-contract";
@@ -63,7 +64,7 @@ export async function listOpsCommitments(input: unknown) {
     and (${a.search ?? null}::text is null or c.person_label ilike ${`%${a.search ?? ""}%`} or c.public_code ilike ${`%${a.search ?? ""}%`})
     group by c.id,p.name order by c.id limit ${a.limit + 1}`);
   const items = rows.rows.slice(0, a.limit);
-  return { commitments: items, hasMore: rows.rows.length > a.limit, nextAfterId: rows.rows.length > a.limit ? items.at(-1)?.id : null, interpretation: "Native currency. amountLessRecordedPaid is arithmetic, not a promise that cancelled/planned commitments are payable. Negative values expose overpayment; Pending is not recorded paid." };
+  return { commitments: items.map(row => ({ ...row, identity: describeDiscordCommitmentIdentity(String(row.person_label)) })), hasMore: rows.rows.length > a.limit, nextAfterId: rows.rows.length > a.limit ? items.at(-1)?.id : null, interpretation: "Native currency. amountLessRecordedPaid is arithmetic, not a promise that cancelled/planned commitments are payable. Negative values expose overpayment; Pending is not recorded paid." };
 }
 
 /** One SQL statement makes the project mutation and both existing audit logs atomic. */

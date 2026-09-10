@@ -68,6 +68,7 @@ export type ProjectWorkspaceProject = {
   countsAgainstStudioCap: boolean;
   budgetRule: "normal" | "paid_only";
   startDate: string | null;
+  originalDeadline: string | null;
   targetDeadline: string | null;
   actualReleaseDate: string | null;
   projectLead: string | null;
@@ -270,6 +271,7 @@ function OpsSummaryPanel({ project, overview }: { project: ProjectWorkspaceProje
         {field("Status", projectStatusLabel(project.status))}
         {field("Project lead", project.projectLead?.trim() || "—")}
         {field("Start date", project.startDate ? formatAdminDate(project.startDate) : "—")}
+        {field("Original Deadline", project.originalDeadline ? formatAdminDate(project.originalDeadline) : "Not recorded")}
         {field("Target deadline", project.targetDeadline ? formatAdminDate(project.targetDeadline) : "—")}
         {field("Release date", project.actualReleaseDate ? formatAdminDate(project.actualReleaseDate) : "—")}
         {field("Funding source", project.fundingSourceName?.trim() || "—")}

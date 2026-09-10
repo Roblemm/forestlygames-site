@@ -61,6 +61,10 @@ export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSl
     };
   }
 
+  if (trimmed.startsWith("BUDGET - ")) {
+    const name = trimmed.slice(9);
+    return { kind: "budget_line", person: null, slot: name, displayPrimary: name, suppressRawSubtext: true };
+  }
   const parts = splitCommitmentLabel(trimmed);
   if (parts.length <= 1) {
     return {
@@ -95,6 +99,7 @@ export function parseCommitmentPersonSlot(raw: string): ParsedCommitmentPersonSl
 
 export function isAgreementReviewablePersonLabel(raw: string): boolean {
   const parsed = parseCommitmentPersonSlot(raw);
+  if (raw.trim().startsWith("BUDGET - ")) return false;
   if (parsed.person) return true;
 
   const hyphenParts = raw.split(/\s+-\s+/).map((s) => s.trim()).filter(Boolean);
@@ -131,7 +136,7 @@ export function composeCommitmentPersonLabel(input: ComposeCommitmentLabelInput)
     throw new Error("Role / slot / budget line is required");
   }
   if (input.budgetLineOnly) {
-    return role;
+    return encodeBudgetItemName(role);
   }
   const person = input.person.trim();
   if (!person) {
@@ -185,7 +190,7 @@ export function composeDiscordCommitmentLabel(input:
   if (input.type === "budget_item") {
     const budgetItemName = input.budgetItemName.trim();
     if (!budgetItemName) throw new Error("Budget item name is required");
-    return budgetItemName;
+    return encodeBudgetItemName(budgetItemName);
   }
 
   const person = input.person.trim();
@@ -193,4 +198,11 @@ export function composeDiscordCommitmentLabel(input:
   if (!person) throw new Error("Person is required");
   if (!position) throw new Error("Position is required");
   return `${person} - ${position}`;
+}
+
+/** Preserve generic budget names containing separators without interpreting them as hires. */
+export function encodeBudgetItemName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error("Budget item name is required");
+  return /\s+-\s+|\u00B7/.test(trimmed) ? `BUDGET - ${trimmed}` : trimmed;
 }
