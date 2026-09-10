@@ -12,6 +12,8 @@ export function permissionResult(auth: OpsAuth, requested: readonly string[]) {
 }
 
 const scopes: Record<string, string> = {
+  forestly_delete_payment:"mcp:finance:write",
+  forestly_create_commitment:"mcp:finance:write",forestly_update_commitment:"mcp:finance:write",forestly_delete_commitment:"mcp:finance:write",forestly_write_resources:"mcp:finance:write",forestly_write_accounts:"mcp:finance:write",forestly_write_funding_sources:"mcp:finance:write",
   forestly_update_project_state: "mcp:write",
   forestly_write_payment: "mcp:finance:write",
   roblox_change_group_role: "mcp:roblox:write",

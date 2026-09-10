@@ -30,3 +30,15 @@ test("Roblox reads reject unapproved resources, preserve points, and reject unsa
     await assert.rejects(getOpsAnalytics(args), /not a zero/);
   } finally { globalThis.fetch = fetcher; if (key === undefined) delete process.env.ROBLOX_ANALYTICS_API_KEY; else process.env.ROBLOX_ANALYTICS_API_KEY = key; }
 });
+
+ test('analytics forwards source breakdowns, filters, granularity and dimension-value queries intact',async()=>{
+ const old=globalThis.fetch,key=process.env.ROBLOX_ANALYTICS_API_KEY;process.env.ROBLOX_ANALYTICS_API_KEY='fixture';let calls=0;
+ const base={universeId:'9848348280',metric:'UniqueUsersWithImpressions',start:'2026-09-01',end:'2026-09-02',granularity:'None',breakdown:['AcquisitionSource'],filter:[],limit:100};
+ try{
+ globalThis.fetch=async(url,init)=>{calls++;const body=JSON.parse(String(init?.body));assert.deepEqual(body.breakdown,['AcquisitionSource']);assert.equal(body.granularity,'None');assert.equal(body.limit,100);return Response.json({done:true,response:{values:[{breakdowns:[{dimension:'AcquisitionSource',value:'HomeRecommendation'}],dataPoints:[{value:42}]}]}});};
+ const r=await getOpsAnalytics(base);assert.deepEqual((r.result as any).values[0].breakdowns,[{dimension:'AcquisitionSource',value:'HomeRecommendation'}]);
+ await assert.rejects(getOpsAnalytics({...base,breakdown:['InventedDimension']}),/Dimension/);assert.equal(calls,1);
+ globalThis.fetch=async(url,init)=>{assert.ok(String(url).endsWith('/dimension-values'));const b=JSON.parse(String(init?.body));assert.deepEqual(b.dimensions,['AcquisitionSource']);assert.deepEqual(b.filter,[{dimension:'AcquisitionSource',values:['HomeRecommendation'],operation:'In'}]);return Response.json({done:true,response:{dimensionValues:[{value:'HomeRecommendation'}]}});};
+ await getOpsAnalytics({...base,breakdown:[],dimensions:['AcquisitionSource'],filter:[{dimension:'AcquisitionSource',values:['HomeRecommendation'],operation:'In'}]},true);
+ }finally{globalThis.fetch=old;if(key===undefined)delete process.env.ROBLOX_ANALYTICS_API_KEY;else process.env.ROBLOX_ANALYTICS_API_KEY=key;}
+ });

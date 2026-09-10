@@ -12,7 +12,7 @@ before(async () => {
   process.env.DATABASE_URL = "postgresql://test:test@localhost/test";
   await pg.exec(`
     create table studios(id uuid primary key,name text);
-    create table projects(id uuid primary key,owning_studio_id uuid,name text,status text,project_lead text,target_deadline date,actual_release_date date,priority text,last_update text,notes text,internal_notes text,updated_at timestamptz,archived_at timestamptz,is_overhead boolean);
+    create table projects(id uuid primary key,owning_studio_id uuid,name text,status text,project_lead text,target_deadline date,actual_release_date date,priority text,last_update text,notes text,internal_notes text,updated_at timestamptz,archived_at timestamptz,is_overhead boolean,start_date date,funding_source_id uuid,project_budget_amount numeric,robux_budget_alloc numeric);
     create table commitments(id uuid primary key,project_id uuid,person_label text,currency text,status text);
     create table payments(id uuid primary key,commitment_id uuid,amount numeric,status text,paid_at timestamptz,method text,reference text,notes text);
     create table admin_activity_log(id uuid primary key,project_id uuid,project_name text,actor_label text,actor_user_id text,event_type text,summary text check(summary<>'force rollback'),target_type text,target_id text,before jsonb,after jsonb,metadata jsonb);

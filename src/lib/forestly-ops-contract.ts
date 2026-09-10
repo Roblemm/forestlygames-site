@@ -1,10 +1,11 @@
+import { robloxAnalyticsCatalog } from "./roblox/analytics-catalog";
 import * as z from "zod/v4";
 
 export const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }, "Use a valid calendar date.");
-export const analyticsMetrics = ["DailyActiveUsers", "MonthlyActiveUsers", "Visits", "AverageSessionLengthMinutes", "AveragePlayTimeMinutesPerDAU", "TotalPlayTimeHours", "ForwardD1Retention", "ForwardD7Retention", "ForwardD30Retention", "DailyRevenue", "PayingUsers", "PayingUsersCVR", "AverageRevenuePerUser", "AverageRevenuePerPayingUser", "UniqueUsersWithImpressions", "UniqueUsersWithPlaySessions", "PeakConcurrentPlayers"] as const;
+export const analyticsMetrics = robloxAnalyticsCatalog.map(m => m.metric);
 export const forestlyGroups = [
   { id: "7027091", name: "ForestlyGames" }, { id: "581282578", name: "Get Mad Games" },
   { id: "859637776", name: "Get Mad Brainrots" }, { id: "196291309", name: "FG Strikeout" },
@@ -12,12 +13,21 @@ export const forestlyGroups = [
 export const projectsInput = z.object({ projectId: z.uuid().optional(), search: z.string().max(100).optional(), afterId: z.uuid().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict();
 export const expensesInput = z.object({ projectId: z.uuid().optional(), start: isoDay, end: isoDay }).strict().refine(v => v.start < v.end, "End must follow start (exclusive).");
 export const paymentsInput = z.object({ projectId: z.uuid().optional(), start: isoDay, end: isoDay, afterId: z.uuid().optional(), limit: z.number().int().min(1).max(100).default(50) }).strict().refine(v => v.start < v.end, "End must follow start (exclusive).");
-export const analyticsInput = z.object({ universeId: z.string().regex(/^\d{4,20}$/), metric: z.enum(analyticsMetrics), start: isoDay, end: isoDay }).strict().refine(v => v.start < v.end && Date.parse(v.end) - Date.parse(v.start) <= 90 * 86400_000, "Use an exclusive end and at most 90 days.");
+export const analyticsInput = z.object({
+  universeId: z.string().regex(/^\d{4,20}$/), metric: z.string().refine(m => analyticsMetrics.includes(m as typeof analyticsMetrics[number]), "Use roblox_list_analytics_metrics to choose an official metric."), start: isoDay, end: isoDay,
+  granularity: z.enum(["None","OneMinute","HalfHour","OneHour","OneDay","OneWeek","OneMonth"]).default("OneDay"),
+  breakdown: z.array(z.string().min(1).max(100)).max(5).default([]),
+  filter: z.array(z.object({dimension:z.string().min(1).max(100),values:z.array(z.string().max(200)).min(1).max(100),operation:z.enum(["In","NotIn","GreaterThan","GreaterThanOrEqual","LessThan","LessThanOrEqual","Match"])}).strict()).max(10).default([]),
+  limit: z.number().int().min(1).max(1000).optional(),
+}).strict().refine(v => v.start < v.end && Date.parse(v.end)-Date.parse(v.start)<=1468*86400_000,"Use an exclusive end and at most 1468 days.");
+export const analyticsDimensionsInput = analyticsInput.safeExtend({ dimensions:z.array(z.string().min(1).max(100)).min(1).max(5), granularity:z.literal("None").default("None") });
+export const analyticsCatalogInput = z.object({ search:z.string().max(100).optional(), metric:z.string().max(100).optional() }).strict();
+
 export const groupInput = z.object({ groupId: z.string().refine(id => forestlyGroups.some(g => g.id === id), "Group is not approved for reads."), pageToken: z.string().max(4096).optional(), limit: z.number().int().min(1).max(100).default(50) }).strict();
 export const projectUpdateInput = z.object({
   projectId: z.uuid(), requestId: z.uuid(), expectedUpdatedAt: z.string().min(10).max(50).refine(v => Number.isFinite(Date.parse(v))),
   reason: z.string().min(5).max(1000),
-  patch: z.object({ projectLead: z.string().max(200).nullable().optional(), targetDeadline: isoDay.nullable().optional(), lastUpdate: z.string().max(4000).nullable().optional(), priority: z.enum(["low", "normal", "high", "urgent"]).optional() }).strict().refine(v => Object.keys(v).length > 0, "Provide at least one field."),
+  patch: z.object({ name:z.string().trim().min(1).max(300).optional(), status:z.string().trim().min(1).max(100).optional(), notes:z.string().max(16000).nullable().optional(), internalNotes:z.string().max(16000).nullable().optional(), startDate:isoDay.nullable().optional(), actualReleaseDate:isoDay.nullable().optional(), archivedAt:z.iso.datetime({offset:true}).nullable().optional(), projectLead: z.string().max(200).nullable().optional(), targetDeadline: isoDay.nullable().optional(), lastUpdate: z.string().max(4000).nullable().optional(), priority: z.enum(["low", "normal", "high", "urgent"]).optional() }).strict().refine(v => Object.keys(v).length > 0, "Provide at least one field."),
 }).strict();
 
 export const analyticsPollInput = z.object({ universeId: z.string().regex(/^\d{4,20}$/), operationPath: z.string().max(300) }).strict();
@@ -37,3 +47,25 @@ export const paymentWriteInput = z.object({
     method: z.string().max(200).nullable(), reference: z.string().max(1000).nullable(), notes: z.string().max(4000).nullable(),
   }).strict(),
 }).strict().refine(a => a.kind === "create" ? a.expectedRemaining !== undefined : a.expectedVersion !== undefined, "Read the current balance or payment version first.");
+
+export const commitmentListInput = projectsInput.extend({commitmentId:z.uuid().optional(),publicCode:z.string().max(30).optional(),status:z.enum(["APPROVED","PLANNED","PAID","CANCELLED"]).optional()}).strict();
+export const commitmentValues = z.object({ personLabel:z.string().trim().min(1).max(300), amount:decimalAmount, currency:z.string().trim().min(1).max(20), dueDate:isoDay.nullable(), status:z.enum(["APPROVED","PLANNED","PAID","CANCELLED"]), agreementNeedsReview:z.boolean(),isLocked:z.boolean(),notes:z.string().max(8000).nullable() }).strict();
+export const commitmentUpdateInput = z.object({commitmentId:z.uuid(),projectId:z.uuid(),requestId:z.uuid(),reason:z.string().min(5).max(1000),expectedUpdatedAt:z.string().min(10).max(50),patch:commitmentValues.partial().refine(v=>Object.keys(v).length>0,"Provide a field to update."),dryRun:z.boolean().default(false)}).strict();
+export const commitmentCreateInput = z.object({commitmentId:z.uuid(),projectId:z.uuid(),requestId:z.uuid(),reason:z.string().min(5).max(1000),publicCode:z.string().regex(/^C[0-9]+$/).optional(),values:commitmentValues,dryRun:z.boolean().default(false)}).strict();
+export const commitmentDeleteInput = z.object({commitmentId:z.uuid(),projectId:z.uuid(),requestId:z.uuid(),reason:z.string().min(5).max(1000),expectedUpdatedAt:z.string().min(10).max(50),dryRun:z.boolean().default(true)}).strict();
+export const recordsInput = z.object({id:z.string().min(1).max(100).optional(),projectId:z.uuid().optional(),afterId:z.string().min(1).max(100).optional(),limit:z.number().int().min(1).max(200).default(50)}).strict();
+
+export const resourceValues = z.object({ownerLabel:z.string().max(200).nullable(),resourceType:z.string().min(1).max(100),amountNative:decimalAmount.nullable(),usdEquivalent:decimalAmount,sortOrder:z.number().int().min(0).max(10000)}).strict();
+export const fundingValues = z.object({name:z.string().trim().min(1).max(200),notes:z.string().max(4000).nullable()}).strict();
+export const accountValues = z.object({accountName:z.string().min(1).max(200),accountType:z.string().min(1).max(100),balanceNative:z.string().regex(/^-?\d{1,14}(\.\d{1,2})?$/).nullable(),creditLimit:decimalAmount.nullable(),availableCredit:decimalAmount.nullable(),usdEquivalent:z.string().regex(/^-?\d{1,12}(\.\d{1,2})?$/),ownerLabel:z.string().max(200).nullable(),notes:z.string().max(4000).nullable(),sortOrder:z.number().int().min(0).max(10000)}).strict();
+export const recordWriteBase = z.object({id:z.uuid(),requestId:z.uuid(),reason:z.string().min(5).max(1000),expectedUpdatedAt:z.string().min(10).max(50).optional(),dryRun:z.boolean().default(false)});
+export const resourceWriteInput = recordWriteBase.extend({kind:z.enum(["create","update"]),values:resourceValues.partial()}).strict();
+export const fundingWriteInput = recordWriteBase.extend({kind:z.enum(["create","update"]),values:fundingValues.partial()}).strict();
+export const accountWriteInput = recordWriteBase.extend({kind:z.enum(["create","update"]),values:accountValues.partial()}).strict();
+
+export const universeReadInput = z.object({universeId:z.string().regex(/^\d{4,20}$/)}).strict();
+export const placeReadInput = universeReadInput.extend({placeId:z.string().regex(/^\d{4,20}$/)}).strict();
+export const paymentDeleteInput = z.object({paymentId:z.uuid(),commitmentId:z.uuid(),projectId:z.uuid(),requestId:z.uuid(),reason:z.string().min(5).max(1000),currency:z.string().min(1).max(20),expectedVersion:z.string().min(1).max(10000)}).strict();
+
+export const fullProjectValues = z.object({name:z.string().trim().min(1).max(300),owningStudioId:z.uuid(),fundingSourceId:z.uuid().nullable(),status:z.string().trim().min(1).max(100),projectBudgetAmount:decimalAmount.nullable(),robuxBudgetAlloc:decimalAmount.nullable(),countsAgainstStudioCap:z.boolean(),budgetRule:z.enum(["normal","paid_only"]),studioCapReserve:decimalAmount.nullable(),isOverhead:z.boolean(),startDate:isoDay.nullable(),targetDeadline:isoDay.nullable(),actualReleaseDate:isoDay.nullable(),projectLead:z.string().max(200).nullable(),priority:z.enum(["low","normal","high","urgent"]),notes:z.string().max(16000).nullable(),internalNotes:z.string().max(16000).nullable(),lastUpdate:z.string().max(4000).nullable(),archivedAt:z.iso.datetime({offset:true}).nullable()}).strict();
+export const fullProjectWriteInput = recordWriteBase.extend({kind:z.enum(["create","update"]),values:fullProjectValues.partial()}).strict();

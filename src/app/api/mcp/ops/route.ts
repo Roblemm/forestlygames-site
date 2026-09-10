@@ -1,7 +1,9 @@
+import { writeOpsCommitment } from "@/server/commitment-ops";
+import { listOpsRecords, writeOpsRecord, recordTables } from "@/server/ops-records";
 import { timingSafeEqual } from "node:crypto";
 import { revalidateTag, unstable_cache } from "next/cache";
-import { getOpsExpenses, listOpsPayments, listOpsProjects, listOpsCommitments, updateOpsProject, writeOpsPayment } from "@/server/forestly-ops";
-import { getOpsAnalytics, getOpsGroup, getOpsGroupMember, pollOpsAnalytics } from "@/lib/roblox/ops-access";
+import { getOpsExpenses, listOpsPayments, listOpsProjects, listOpsCommitments, updateOpsProject, writeOpsPayment, deleteOpsPayment } from "@/server/forestly-ops";
+import { getOpsAnalytics, getOpsUniverseResource, getOpsGroup, getOpsGroupMember, pollOpsAnalytics } from "@/lib/roblox/ops-access";
 import { changeOpsGroupRole, getOpsAction } from "@/server/roblox-role-actions";
 import { adminCacheTags } from "@/lib/admin/cache";
 
@@ -24,10 +26,21 @@ export async function POST(request: Request) {
   try { const text = await request.text(); if (text.length > 32768) return json({ error: "Request too large" }, 413); body = JSON.parse(text); }
   catch { return json({ error: "Invalid JSON" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
-  if (["project_update", "payment_write", "group_role_change"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
+  if (["project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
   try {
     let data: unknown;
     switch (body.operation) {
+      case "universe": data=await getOpsUniverseResource(body.input);break;
+      case "place": data=await getOpsUniverseResource(body.input,true);break;
+      case "analytics_dimensions": data=await getOpsAnalytics(body.input,true); break;
+      case "commitment_create": case "commitment_update": case "commitment_delete":
+        data=await writeOpsCommitment(body.input,body.operation.slice(11) as "create"|"update"|"delete");
+        for(const tag of Object.values(adminCacheTags)) if(typeof tag==='string') revalidateTag(tag,{expire:0});
+        revalidateTag(adminCacheTags.project((body.input as {projectId:string}).projectId),{expire:0});break;
+      case "projects_write": case "resources_write": case "funding_sources_write": case "accounts_write":
+        data=await writeOpsRecord(body.input,body.operation.slice(0,-6) as "projects"|"resources"|"funding_sources"|"accounts");
+        for(const tag of Object.values(adminCacheTags)) if(typeof tag==='string') revalidateTag(tag,{expire:0});
+        if(body.operation==='projects_write')revalidateTag(adminCacheTags.project((body.input as {id:string}).id),{expire:0});break;
       case "projects": data = await listOpsProjects(body.input); break;
       case "expenses": data = await getOpsExpenses(body.input); break;
       case "payments": data = await listOpsPayments(body.input); break;
@@ -41,11 +54,14 @@ export async function POST(request: Request) {
       case "group_memberships": data = await getOpsGroup(body.input, "memberships"); break;
       case "project_update":
       case "payment_write":
-        data = body.operation === "project_update" ? await updateOpsProject(body.input) : await writeOpsPayment(body.input);
+      case "payment_delete":
+        data = body.operation === "project_update" ? await updateOpsProject(body.input) : body.operation === "payment_delete" ? await deleteOpsPayment(body.input) : await writeOpsPayment(body.input);
         for (const tag of Object.values(adminCacheTags)) if (typeof tag === "string") revalidateTag(tag, { expire: 0 });
         revalidateTag(adminCacheTags.project((body.input as { projectId: string }).projectId), { expire: 0 });
         break;
-      default: return json({ error: "Unknown operation" }, 400);
+      default:
+        if(body.operation && Object.hasOwn(recordTables,body.operation)) {data=await listOpsRecords(body.input,body.operation as keyof typeof recordTables);break;}
+        return json({ error: "Unknown operation" }, 400);
     }
     return json({ data });
   } catch (error) {
