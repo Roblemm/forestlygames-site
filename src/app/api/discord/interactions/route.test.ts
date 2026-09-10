@@ -8,7 +8,7 @@ import { getDb } from "@/db";
 import { commitments, payments } from "@/db/schema";
 import { getDiscordBudgetProjects, getOpenCommitmentsForProject } from "@/lib/budget/queries";
 import { getDiscordCommitments } from "@/lib/budget/queries/discord-studio";
-import { __discordRouteTestHooks } from "./route";
+import { __discordRouteTestHooks } from "./handler";
 
 dotenv.config({ path: ".env.local" });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { __applicationRouteTestHooks } from "./route";
+import { __applicationRouteTestHooks } from "./handler";
 
 describe("application rename role prompts", () => {
   it("builds a required role modal for panel rename", () => {
