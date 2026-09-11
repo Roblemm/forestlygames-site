@@ -203,11 +203,14 @@ test('expanded tools advertise finance scopes and reject unauthorized commitment
  }finally{globalThis.fetch=original;}
 });
 
-test("Discord post tool advertises logs-only input and separate OAuth scope", async () => {
+test("Discord post tool advertises flexible channels, attachments and separate OAuth scope", async () => {
   const list = await rpc("tools/list");
   const tool = list.result.tools.find((t: {name:string}) => t.name === "discord_post_message");
   assert.ok(tool);
-  assert.equal(tool.inputSchema.properties.channelId.const, "1306597648144531506");
+  assert.equal(tool.inputSchema.properties.channelId.const, undefined);
+  assert.equal(tool.inputSchema.properties.channelId.default, "1306597648144531506");
+  assert.equal(tool.inputSchema.properties.attachments.maxItems, 10);
+  assert.ok(tool.inputSchema.properties.attachments.items.properties.dataBase64);
   assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);
   const denied = await rpc("tools/call",{name:"discord_post_message",arguments:{content:"No send",requestId:"00000000-0000-4000-8000-000000000001",reason:"Test"}});
   assert.equal(denied.result.isError,true);

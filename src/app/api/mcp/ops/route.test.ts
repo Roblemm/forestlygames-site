@@ -15,6 +15,11 @@ test("operations endpoint rejects missing credentials and read credentials on wr
     }
     assert.equal((await POST(request("write-test"))).status, 400);
     assert.equal((await POST(request("read-test", "null"))).status, 400);
+    const largeInput = { content: "a".repeat(40000) };
+    assert.equal((await POST(request("write-test", JSON.stringify({operation:"discord_post_message",input:largeInput})))).status, 400, "file-sized requests reach Discord payload validation");
+    assert.equal((await POST(request("write-test", JSON.stringify({operation:"project_update",input:largeInput})))).status, 413);
+    assert.equal((await POST(request("read-test", JSON.stringify({operation:"discord_post_message",input:largeInput})))).status, 413);
+    assert.equal((await POST(request("write-test", JSON.stringify({operation:"discord_post_message",input:{content:"a".repeat(4_300_001)}})))).status, 413);
   } finally {
     if (oldRead === undefined) delete process.env.MCP_OPS_READ_SECRET; else process.env.MCP_OPS_READ_SECRET = oldRead;
     if (oldWrite === undefined) delete process.env.MCP_OPS_WRITE_SECRET; else process.env.MCP_OPS_WRITE_SECRET = oldWrite;
