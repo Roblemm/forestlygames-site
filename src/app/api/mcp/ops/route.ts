@@ -24,7 +24,13 @@ export async function POST(request: Request) {
   const canWrite = matches(header, process.env.MCP_OPS_WRITE_SECRET);
   if (!canRead && !canWrite) return json({ error: "Unauthorized" }, 401);
   let body: { operation?: string; input?: unknown };
-  try { const text = await request.text(); if (text.length > 32768) return json({ error: "Request too large" }, 413); body = JSON.parse(text); }
+  try {
+    const text = await request.text();
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > (canWrite ? 4_300_000 : 32768)) return json({ error: "Request too large" }, 413);
+    body = JSON.parse(text);
+    if (bytes > 32768 && body?.operation !== "discord_post_message") return json({ error: "Request too large" }, 413);
+  }
   catch { return json({ error: "Invalid JSON" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
   if (["discord_post_message", "project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);

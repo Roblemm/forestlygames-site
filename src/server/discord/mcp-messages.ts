@@ -1,14 +1,22 @@
+import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "../../db";
-import { discordPostMessageInput, discordMcpDestination } from "../../lib/discord-mcp-contract";
+import { discordPostMessageInput } from "../../lib/discord-mcp-contract";
 
 type Dependencies = { db: Pick<ReturnType<typeof getDb>, "execute">; fetcher: typeof fetch; token: string | undefined };
 /** Same bot credential and REST API as public-bot-log, with durable MCP intent/outcome auditing. */
 export async function postOpsDiscordMessage(input: unknown, dependencies?: Dependencies) {
   const a = discordPostMessageInput.parse(input);
-  const { db, fetcher, token } = dependencies ?? { db: getDb(), fetcher: fetch, token: process.env.DISCORD_BOT_TOKEN?.trim() };
+  const { db, fetcher, token } = dependencies ?? { db: getDb(), fetcher: fetch, token: (a.guildId && a.guildId === process.env.APPLICATION_GUILD_ID?.trim() ? process.env.APPLICATION_BOT_TOKEN : process.env.DISCORD_BOT_TOKEN)?.trim() };
   if (!token) throw new Error("Discord bot is not configured.");
-  const payload = JSON.stringify(a);
+  const files = (a.attachments ?? []).map(file => {
+    const bytes = Buffer.from(file.dataBase64, "base64");
+    if (bytes.toString("base64") !== file.dataBase64) throw new Error("Attachment base64 is not canonical; no message sent.");
+    return { ...file, bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+  });
+  // Hash file contents for retry identity; never store/echo megabytes of base64 in the audit.
+  const fileMetadata = files.map(f => ({ filename: f.filename, contentType: f.contentType, description: f.description, size: f.bytes.length, sha256: f.sha256 }));
+  const payload = JSON.stringify({ ...a, ...(a.attachments ? { attachments: fileMetadata } : {}) });
   if (!a.dryRun) {
     const prior = await db.execute<{ matches: boolean; metadata: { state?: string }; after: unknown }>(sql`select event_type='mcp.discord.message' and metadata->'request'=${payload}::jsonb as matches,metadata,after from admin_activity_log where id=${a.requestId}::uuid`);
     if (prior.rows.length) {
@@ -25,15 +33,26 @@ export async function postOpsDiscordMessage(input: unknown, dependencies?: Depen
   catch { throw new Error("Discord channel preflight failed; no message was sent."); }
   if (!channelResponse.ok) throw new Error(`Discord channel preflight returned HTTP ${channelResponse.status}; no message was sent.`);
   const channel = await channelResponse.json() as { id?: string; guild_id?: string; type?: number; name?: string };
-  if (channel.id !== a.channelId || channel.guild_id !== discordMcpDestination.guildId || channel.type !== 0) throw new Error("Discord destination identity/type did not match the approved logs channel.");
-  const preview = { ...discordMcpDestination, channelName: channel.name, content: a.content, mentionsDisabled: true };
-  if (a.dryRun) return { dryRun: true, ...preview, instruction: "No message sent. Preview validates channel visibility, not Send Messages permission. Set dryRun=false only for the requested message." };
+  if (channel.id !== a.channelId || !channel.guild_id || (a.guildId && channel.guild_id !== a.guildId)) throw new Error("Discord destination did not match the requested server/channel; no message sent.");
+  if (![0, 2, 5, 10, 11, 12, 13].includes(channel.type ?? -1)) throw new Error("This channel cannot receive messages directly. For a forum/media channel, choose an existing post/thread ID; categories and DMs are not supported.");
+  const preview = { guildId: channel.guild_id, channelId: a.channelId, channelName: channel.name, content: a.content, attachments: fileMetadata, mentionsDisabled: true };
+  if (a.dryRun) return { dryRun: true, ...preview, instruction: "No message sent. Preview validates channel visibility, not Send Messages, Send Messages in Threads or Attach Files permission; Discord enforces those at send time. Set dryRun=false only for the requested message." };
   const inserted = await db.execute(sql`insert into admin_activity_log(id,actor_label,actor_user_id,event_type,summary,target_type,target_id,metadata)
-    values(${a.requestId}::uuid,'Forestly MCP owner','forestly-owner','mcp.discord.message',${a.reason},'discord_channel',${a.channelId},jsonb_build_object('request',${payload}::jsonb,'state','attempting','guildId',${discordMcpDestination.guildId}::text)) on conflict(id) do nothing returning id`);
+    values(${a.requestId}::uuid,'Forestly MCP owner','forestly-owner','mcp.discord.message',${a.reason},'discord_channel',${a.channelId},jsonb_build_object('request',${payload}::jsonb,'state','attempting','guildId',${channel.guild_id}::text)) on conflict(id) do nothing returning id`);
   if (!inserted.rows.length) throw new Error("Request is already being processed. Read forestly_get_action_status.");
   try {
     // Never retry an ambiguous external POST. The persisted request ID prevents duplicate sends.
-    const response = await fetcher(`${endpoint}/messages`, { method: "POST", headers, redirect: "manual", signal: AbortSignal.timeout(10000), body: JSON.stringify({ content: a.content, allowed_mentions: { parse: [], replied_user: false } }) });
+    const messagePayload = { content: a.content, allowed_mentions: { parse: [], replied_user: false }, ...(files.length ? { attachments: files.map((f, i) => ({ id: i, filename: f.filename, description: f.description })) } : {}) };
+    let body: string | FormData = JSON.stringify(messagePayload);
+    let postHeaders: Record<string, string> = headers;
+    if (files.length) {
+      const form = new FormData();
+      form.append("payload_json", JSON.stringify(messagePayload));
+      files.forEach((f, i) => form.append(`files[${i}]`, new Blob([new Uint8Array(f.bytes)], { type: f.contentType }), f.filename));
+      body = form;
+      postHeaders = { authorization: `Bot ${token}` }; // fetch supplies the multipart boundary.
+    }
+    const response = await fetcher(`${endpoint}/messages`, { method: "POST", headers: postHeaders, redirect: "manual", signal: AbortSignal.timeout(25000), body });
     if (!response.ok) {
       // 4xx is a confirmed rejection; 5xx/redirects remain ambiguous. Return retry_after on 429, never spin.
       const state = response.status >= 400 && response.status < 500 ? "rejected" : "uncertain";
@@ -45,9 +64,9 @@ export async function postOpsDiscordMessage(input: unknown, dependencies?: Depen
       await db.execute(sql`update admin_activity_log set metadata=metadata||${JSON.stringify({ state, upstreamStatus: response.status, retryAfterSeconds })}::jsonb where id=${a.requestId}::uuid`);
       return { requestId: a.requestId, state, upstreamStatus: response.status, retryAfterSeconds, instruction: state === "rejected" ? "Discord rejected this send. Resolve permissions or wait retryAfterSeconds before submitting a new request ID. This ID will not send again." : "Outcome uncertain. Inspect channel history and action status; do not blindly resend." };
     }
-    const message = await response.json() as { id?: string; channel_id?: string };
+    const message = await response.json() as { id?: string; channel_id?: string; attachments?: Array<{ id: string; filename: string; size: number; url: string; content_type?: string }> };
     if (!message.id || !/^\d{15,22}$/.test(message.id) || message.channel_id !== a.channelId) throw new Error("Unverifiable Discord response.");
-    const result = { id: message.id, ...preview, url: `https://discord.com/channels/${discordMcpDestination.guildId}/${a.channelId}/${message.id}` };
+    const result = { id: message.id, ...preview, uploadedAttachments: (message.attachments ?? []).map(f => ({ id: f.id, filename: f.filename, size: f.size, url: f.url, contentType: f.content_type })), url: `https://discord.com/channels/${channel.guild_id}/${a.channelId}/${message.id}` };
     await db.execute(sql`update admin_activity_log set after=${JSON.stringify(result)}::jsonb,metadata=metadata||jsonb_build_object('state','complete') where id=${a.requestId}::uuid`);
     return { requestId: a.requestId, state: "complete", message: result };
   } catch {
