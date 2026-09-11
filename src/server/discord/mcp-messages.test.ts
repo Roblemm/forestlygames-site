@@ -61,3 +61,42 @@ test('maximum-size base64 payload validates and aggregate overflow is rejected',
  assert.equal(discordPostMessageInput.safeParse({...base,attachments:[file]}).success,true);
  assert.equal(discordPostMessageInput.safeParse({...base,attachments:[file,{filename:'extra.txt',dataBase64:'aGk='}]}).success,false);
 });
+
+
+test('opt-in user pings use an explicit allowlist for JSON and multipart, with access checks and replay protection',async()=>{
+ const db=drizzle(pg) as unknown as NonNullable<Parameters<typeof postOpsDiscordMessage>[1]>["db"];
+ const user='1550000000000000020',otherUser='1550000000000000021',parent='1550000000000000022';
+ let type=0,joined=true,visible=true,lookupFails=false,sends=0;
+ const allowedPayloads:unknown[]=[];
+ const fetcher:typeof fetch=async(raw,init)=>{
+  const path=new URL(String(raw)).pathname;
+  if(init?.method==='POST'){
+   sends++;const body=init.body instanceof FormData?JSON.parse(String(init.body.get('payload_json'))):JSON.parse(String(init?.body));allowedPayloads.push(body.allowed_mentions);
+   return Response.json({id:'1550000000000000023',channel_id:dest.channelId});
+  }
+  if(path.endsWith(`/channels/${dest.channelId}`))return Response.json({id:dest.channelId,guild_id:dest.guildId,type,name:'target',parent_id:parent,permission_overwrites:visible?[]:[{id:dest.guildId,type:0,allow:'0',deny:'1024'}]});
+  if(path.endsWith(`/channels/${parent}`))return Response.json({id:parent,guild_id:dest.guildId,type:0,name:'parent',permission_overwrites:visible?[]:[{id:dest.guildId,type:0,allow:'0',deny:'1024'}]});
+  if(path.endsWith(`/guilds/${dest.guildId}`))return Response.json({id:dest.guildId,owner_id:'1550000000000000099'});
+  if(path.endsWith('/roles'))return Response.json([{id:dest.guildId,permissions:'1024'}]);
+  if(path.includes('/thread-members'))return Response.json(joined?[{user_id:user}]:[]);
+  if(path.includes('/members/'))return lookupFails?Response.json({code:50013},{status:403}):Response.json({user:{id:user,username:'user'},roles:[]});
+  throw Error('unexpected read');
+ };
+ const deps={db,fetcher,token:'test'};
+ const a={channelId:dest.channelId,content:`<@${user}> <@${otherUser}> @everyone`,allowedUserMentions:[user],requestId:randomUUID(),reason:'Requested user ping',dryRun:false};
+ const preview=await postOpsDiscordMessage({...a,dryRun:true},deps);assert.ok('mentionsDisabled' in preview);assert.equal(preview.mentionsDisabled,false);assert.equal(sends,0);
+ const sent=await postOpsDiscordMessage(a,deps);assert.equal(sent.state,'complete');assert.deepEqual(allowedPayloads[0],{parse:[],replied_user:false,users:[user]});
+ await postOpsDiscordMessage(a,deps);assert.equal(sends,1);
+ await assert.rejects(postOpsDiscordMessage({...a,allowedUserMentions:[]},deps),/different operation/);
+ await postOpsDiscordMessage({...a,requestId:randomUUID(),attachments:[{filename:'update.txt',dataBase64:'aGk='}]},deps);assert.deepEqual(allowedPayloads[1],allowedPayloads[0]);
+ visible=false;await assert.rejects(postOpsDiscordMessage({...a,requestId:randomUUID()},deps),/User ping blocked/);assert.equal(sends,2);
+ visible=true;lookupFails=true;await assert.rejects(postOpsDiscordMessage({...a,requestId:randomUUID()},deps),/User ping blocked/);lookupFails=false;
+ type=12;joined=false;const threadPost={...a,content:`<@${user}>`,requestId:randomUUID()};await assert.rejects(postOpsDiscordMessage(threadPost,deps),/Thread mention blocked/);assert.equal(sends,2);
+ joined=true;assert.equal((await postOpsDiscordMessage(threadPost,deps)).state,'complete');assert.equal(sends,3);
+});
+test('ping allowlists reject users absent from content, duplicates, and role mention syntax',()=>{
+ const user='1550000000000000020',a={requestId:randomUUID(),reason:'validation',allowedUserMentions:[user]};
+ for(const content of ['hello',`<@&${user}>`])assert.equal(discordPostMessageInput.safeParse({...a,content}).success,false);
+ assert.equal(discordPostMessageInput.safeParse({...a,content:`<@${user}>`,allowedUserMentions:[user,user]}).success,false);
+ assert.equal(discordPostMessageInput.safeParse({...a,content:`<@!${user}>`}).success,true);
+});

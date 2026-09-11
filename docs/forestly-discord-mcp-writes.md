@@ -29,7 +29,7 @@ Example (small text file; image/GIF uploads use the same structure with their ac
 }
 ```
 
-All mention pings remain disabled, including @everyone and role/user mentions. Replies and custom embeds are not part of this tool. Routine channel messages and attachments do not need a separate new permission scope beyond Discord write.
+User pings are opt-in through `allowedUserMentions`; omitted or empty keeps them disabled. Role, @everyone and @here pings remain suppressed. Replies and custom embeds are not part of this tool. Routine channel messages and attachments do not need a separate new permission scope beyond Discord write.
 
 ## Retry and audit behavior
 
@@ -46,7 +46,7 @@ References: [Discord multipart uploads](https://docs.discord.com/developers/refe
 
 Call `discord_check_channel_access` with `channelId`, optional expected `guildId`, and `userIds` (1–20 exact Discord user IDs). It reads live guild roles, channel overwrites, parent permissions and thread membership without joining, inviting, posting or notifying anyone. It uses the same configured bot selection as posting.
 
-Each user has `canView`, `canReadHistory`, `threadMember`, and `safeToMentionWithoutAdding`. `null` means unknown. Private-thread membership alone does not override a denied parent VIEW_CHANNEL permission. Conversely owners, administrators and users with MANAGE_THREADS can view private threads without being joined. Public threads may be visible to many people who have not joined. Therefore **only use a thread mention when `safeToMentionWithoutAdding` is true**; otherwise use a plain display name. Avoid role mentions in threads, which may add multiple people. The posting backend also rechecks user mentions in threads and rejects nonmembers, denied/unknown access and all role mentions before sending. This tool does not enable mention pings; posting continues to disable them.
+Each user has `canView`, `canReadHistory`, `threadMember`, and `safeToMentionWithoutAdding`. `null` means unknown. Private-thread membership alone does not override a denied parent VIEW_CHANNEL permission. Conversely owners, administrators and users with MANAGE_THREADS can view private threads without being joined. Public threads may be visible to many people who have not joined. Therefore **only use a thread mention when `safeToMentionWithoutAdding` is true**; otherwise use a plain display name. Avoid role mentions in threads, which may add multiple people. The posting backend also rechecks user mentions in threads and rejects nonmembers, denied/unknown access and all role mentions before sending. The read-only check does not send notifications. Posting can request real user pings with `allowedUserMentions` after the access check succeeds.
 
 Without `userIds`, the tool pages through server members using `limit` (default 50, max 100) and `after`. Continue with `nextAfter` while `hasMore` is true. These are server-member pages with per-user access results, not a complete list of thread participants or guaranteed viewers. Listing may require the GUILD_MEMBERS privileged intent; a listing failure is returned explicitly and targeted user checks can still work. Thread membership lists are bounded to the first 100 entries; missing entries on an incomplete list remain unknown, with individual lookups for targeted checks.
 
@@ -77,3 +77,14 @@ For text/announcement threads, send initial text/files afterward with `discord_p
 Creation intent/outcome is persisted in the existing activity log under `mcp.discord.thread`. Reusing an identical request ID returns the saved outcome without creating again; changed inputs under the same ID are rejected. There are no automatic POST retries. On attempting/uncertain outcomes, inspect `forestly_get_action_status` and list child threads before considering another creation. A 429 returns retryAfterSeconds. Preview validates parent/message/tag compatibility, not all Discord creation permissions. No database migration or new credential is required.
 
 Reference: [Discord channel/thread API](https://docs.discord.com/developers/resources/channel).
+
+
+## Real user pings
+
+When asked to ping or notify someone, use `discord_post_message` with both `content: "<@USER_ID> ..."` and `allowedUserMentions: ["USER_ID"]`. Resolve the real user ID first; include at most 20 unique IDs, all present as user mentions in the message text. Listing an ID without the mention text is rejected. Omitted/empty lists preserve silent behavior and existing retry identities when omitted.
+
+The backend checks every requested user's current channel access before sending. In threads, every user reference must also be confirmed joined, even if the user has moderator visibility. Denied/unknown access and nonmembership block the send; the tool does not invite people to make pings work. Role mentions in threads remain blocked. Ordinary channel role/everyone/here pings remain suppressed. Forum starter mentions remain disallowed; after thread creation, use this posting tool once access and membership are confirmed.
+
+Discord receives `allowed_mentions: { parse: [], users: ["USER_ID"], replied_user: false }` for an opted-in send. The same payload is used inside multipart uploads. Preview/results include `allowedUserMentions` and set `mentionsDisabled` to false only when that list is nonempty. Allowed recipients are part of the audit/idempotency identity; changing them requires a fresh request ID. Do not resend a completed request just to add pings unless the user requested a new notification.
+
+This enables Discord's real user-mention behavior; it cannot guarantee a push notification because recipient notification settings still apply. A successful API send is not confirmation that someone was notified or read it. [Discord allowed mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object).

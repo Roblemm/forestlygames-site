@@ -37,16 +37,19 @@ export async function postOpsDiscordMessage(input: unknown, dependencies?: Depen
   const channel = await channelResponse.json() as { id?: string; guild_id?: string; type?: number; name?: string };
   if (channel.id !== a.channelId || !channel.guild_id || (a.guildId && channel.guild_id !== a.guildId)) throw new Error("Discord destination did not match the requested server/channel; no message sent.");
   if (![0, 2, 5, 10, 11, 12, 13].includes(channel.type ?? -1)) throw new Error("This channel cannot receive messages directly. For a forum/media channel, choose an existing post/thread ID; categories and DMs are not supported.");
-  // Do not rely only on notification suppression to prevent accidental thread invitations.
-  if ([10, 11, 12].includes(channel.type ?? -1)) {
-    if (/<@&\d+>/.test(a.content)) throw new Error("Role mentions in threads are blocked to avoid adding members. Use a plain role name.");
-    const mentioned = [...new Set([...a.content.matchAll(/<@!?(\d{17,20})>/g)].map(match => match[1]))];
-    if (mentioned.length) {
-      const access = await getDiscordChannelAccess({channelId:a.channelId,guildId:channel.guild_id,userIds:mentioned}, {fetcher,token,deadline:startedAt+23000});
-      if (access.users.length !== mentioned.length || access.users.some(user => user.safeToMentionWithoutAdding !== true)) throw new Error("Thread mention blocked: every mentioned user must have confirmed access and existing thread membership. Use discord_check_channel_access or plain display names; no message sent.");
-    }
+  const isThread = [10, 11, 12].includes(channel.type ?? -1);
+  const allowedUserMentions = a.allowedUserMentions ?? [];
+  const mentioned = [...new Set([...a.content.matchAll(/<@!?(\d{17,20})>/g)].map(match => match[1]))];
+  if (isThread && /<@&\d+>/.test(a.content)) throw new Error("Role mentions in threads are blocked to avoid adding members. Use a plain role name.");
+  const usersToCheck = isThread ? mentioned : allowedUserMentions;
+  if (usersToCheck.length) {
+    const access = await getDiscordChannelAccess({channelId:a.channelId,guildId:channel.guild_id,userIds:usersToCheck}, {fetcher,token,deadline:startedAt+23000});
+    if (access.users.length !== usersToCheck.length || access.users.some(user => user.safeToMentionWithoutAdding !== true)) throw new Error(isThread
+      ? "Thread mention blocked: every mentioned user must have confirmed access and existing thread membership. Use discord_check_channel_access or plain display names; no message sent."
+      : "User ping blocked: every ping recipient must have confirmed channel access. Use discord_check_channel_access; no message sent.");
   }
-  const preview = { guildId: channel.guild_id, channelId: a.channelId, channelName: channel.name, content: a.content, attachments: fileMetadata, mentionsDisabled: true };
+  const allowedMentions = { parse: [], replied_user: false, ...(allowedUserMentions.length ? {users:allowedUserMentions} : {}) };
+  const preview = { guildId: channel.guild_id, channelId: a.channelId, channelName: channel.name, content: a.content, attachments: fileMetadata, mentionsDisabled: allowedUserMentions.length === 0, allowedUserMentions, notificationDelivery: "Allowed user pings are requested, not confirmed delivered; Discord user notification settings apply." };
   if (a.dryRun) return { dryRun: true, ...preview, instruction: "No message sent. Preview validates channel visibility, not Send Messages, Send Messages in Threads or Attach Files permission; Discord enforces those at send time. Set dryRun=false only for the requested message." };
   if (Date.now() - startedAt > 25000) throw new Error("Discord preflight time budget exhausted; no message sent.");
   const inserted = await db.execute(sql`insert into admin_activity_log(id,actor_label,actor_user_id,event_type,summary,target_type,target_id,metadata)
@@ -54,7 +57,7 @@ export async function postOpsDiscordMessage(input: unknown, dependencies?: Depen
   if (!inserted.rows.length) throw new Error("Request is already being processed. Read forestly_get_action_status.");
   try {
     // Never retry an ambiguous external POST. The persisted request ID prevents duplicate sends.
-    const messagePayload = { content: a.content, allowed_mentions: { parse: [], replied_user: false }, ...(files.length ? { attachments: files.map((f, i) => ({ id: i, filename: f.filename, description: f.description })) } : {}) };
+    const messagePayload = { content: a.content, allowed_mentions: allowedMentions, ...(files.length ? { attachments: files.map((f, i) => ({ id: i, filename: f.filename, description: f.description })) } : {}) };
     let body: string | FormData = JSON.stringify(messagePayload);
     let postHeaders: Record<string, string> = headers;
     if (files.length) {
