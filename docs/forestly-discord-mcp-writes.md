@@ -105,3 +105,12 @@ Deletion removes only the selected Discord message, not archive or audit history
 Both tools save a before snapshot and durable intent/outcome. Identical repeated request IDs return the saved result, even after a completed deletion makes the live message unavailable. Changed inputs under the same ID are rejected. Uncertain/attempting operations are never automatically repeated; inspect `forestly_get_action_status` and live Discord state. Successful edit results return the new version and message link. Archive reads may retain an older edit until ingestion revisits it; archived deleted messages are intentionally retained.
 
 No migration or new credentials are required. Tests use mocked Discord mutations, not real message edits/deletions. [Discord message API](https://docs.discord.com/developers/resources/message).
+
+
+## Native Discord replies
+
+Use `discord_post_message` with `channelId` set to the original message's channel/thread and `replyToMessageId` set to its message ID. This creates Discord's native reply reference, including for image/GIF/file replies. It does not create a thread or support cross-channel replies. The backend verifies the live target before sending; `fail_if_not_exists:true` prevents silently posting a standalone message if the target disappears. Discord enforces reply eligibility and Read Message History/Send Messages permissions.
+
+The reply author is not notified by default. Set `pingReplyAuthor:true` only when a notification is requested; unlike `allowedUserMentions`, this does not require mention text in content. The backend checks the author's current access and, in threads, existing membership before enabling `allowed_mentions.replied_user`. Unknown/denied access blocks the send. Explicit mentions in the body still use `allowedUserMentions` and its existing safeguards. A silent reply can reference an older message without inviting its author.
+
+Preview/results include the target ID, author ID, and reply notification choice. Both new inputs participate in durable retry identity; omitting them preserves older request identities. Existing `dryRun`, UUID, write scope, audit, and uncertain-outcome rules apply.

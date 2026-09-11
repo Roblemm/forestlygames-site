@@ -274,6 +274,10 @@ test("Discord posting advertises opt-in user pings without a blanket mention swi
  assert.equal(tool.inputSchema.properties.allowedUserMentions.maxItems,20);
  assert.ok(!tool.inputSchema.required.includes("allowedUserMentions"));
  assert.match(tool.description,/allowedUserMentions/);
+ assert.equal(tool.inputSchema.properties.replyToMessageId.type,"string");
+ assert.equal(tool.inputSchema.properties.pingReplyAuthor.type,"boolean");
+ assert.ok(!tool.inputSchema.required.includes("replyToMessageId"));
+ assert.match(tool.description,/native Discord reply/);
 });
 
 

@@ -100,3 +100,45 @@ test('ping allowlists reject users absent from content, duplicates, and role men
  assert.equal(discordPostMessageInput.safeParse({...a,content:`<@${user}>`,allowedUserMentions:[user,user]}).success,false);
  assert.equal(discordPostMessageInput.safeParse({...a,content:`<@!${user}>`}).success,true);
 });
+
+
+test('native replies preserve references in JSON/files, guard author pings and reject missing targets',async()=>{
+ const db=drizzle(pg) as unknown as NonNullable<Parameters<typeof postOpsDiscordMessage>[1]>["db"];
+ const target='1550000000000000040',user='1550000000000000041',parent='1550000000000000042';
+ let mode='ok',type=0,joined=true,sends=0;
+ const bodies:Array<Record<string,unknown>>=[];
+ const fetcher:typeof fetch=async(raw,init)=>{
+  const path=new URL(String(raw)).pathname;
+  if(init?.method==='POST'){
+   sends++;const body=init.body instanceof FormData?JSON.parse(String(init.body.get('payload_json'))):JSON.parse(String(init.body));bodies.push(body);
+   if(mode==='vanished')return Response.json({code:10008},{status:404});
+   return Response.json({id:'1550000000000000043',channel_id:dest.channelId});
+  }
+  if(path.endsWith(`/messages/${target}`))return mode==='missing'?Response.json({}, {status:404}):Response.json({id:target,channel_id:mode==='wrong'?parent:dest.channelId,author:{id:user}});
+  if(path.endsWith(`/channels/${dest.channelId}`))return Response.json({id:dest.channelId,guild_id:dest.guildId,type,parent_id:parent,permission_overwrites:[]});
+  if(path.endsWith(`/channels/${parent}`))return Response.json({id:parent,guild_id:dest.guildId,type:0,permission_overwrites:[]});
+  if(path.endsWith(`/guilds/${dest.guildId}`))return Response.json({id:dest.guildId,owner_id:parent});
+  if(path.endsWith('/roles'))return Response.json([{id:dest.guildId,permissions:'1024'}]);
+  if(path.includes('/thread-members'))return Response.json(joined?[{user_id:user}]:[]);
+  if(path.includes('/members/'))return mode==='unknown'?Response.json({}, {status:403}):Response.json({user:{id:user},roles:[]});
+  throw Error('unexpected read');
+ };
+ const deps={db,fetcher,token:'test'};
+ const a={channelId:dest.channelId,content:'Reply text',replyToMessageId:target,requestId:randomUUID(),reason:'Requested reply',dryRun:false};
+ const preview=await postOpsDiscordMessage({...a,dryRun:true},deps);assert.ok('replyToMessageId' in preview);assert.equal(preview.replyToMessageId,target);assert.equal(preview.mentionsDisabled,true);assert.equal(sends,0);
+ await postOpsDiscordMessage(a,deps);
+ assert.deepEqual(bodies[0].message_reference,{type:0,message_id:target,channel_id:dest.channelId,guild_id:dest.guildId,fail_if_not_exists:true});
+ assert.deepEqual(bodies[0].allowed_mentions,{parse:[],replied_user:false});
+ await postOpsDiscordMessage(a,deps);assert.equal(sends,1);
+ await assert.rejects(postOpsDiscordMessage({...a,pingReplyAuthor:true},deps),/different operation/);
+ await assert.rejects(postOpsDiscordMessage({...a,replyToMessageId:parent},deps),/different operation/);
+ await postOpsDiscordMessage({...a,requestId:randomUUID(),pingReplyAuthor:true,attachments:[{filename:'reply.gif',dataBase64:'aGk='}]},deps);
+ assert.deepEqual(bodies[1].message_reference,bodies[0].message_reference);assert.deepEqual(bodies[1].allowed_mentions,{parse:[],replied_user:true});
+ for(mode of ['missing','wrong','unknown'])await assert.rejects(postOpsDiscordMessage({...a,requestId:randomUUID(),pingReplyAuthor:true},deps));
+ assert.equal(sends,2);mode='ok';type=12;joined=false;
+ await assert.rejects(postOpsDiscordMessage({...a,requestId:randomUUID(),pingReplyAuthor:true},deps),/Reply author ping blocked/);assert.equal(sends,2);
+ await postOpsDiscordMessage({...a,requestId:randomUUID()},deps);assert.equal(sends,3);
+ joined=true;await postOpsDiscordMessage({...a,requestId:randomUUID(),pingReplyAuthor:true},deps);assert.equal(sends,4);
+ mode='vanished';const missingDuringSend={...a,requestId:randomUUID()};assert.equal((await postOpsDiscordMessage(missingDuringSend,deps)).state,'rejected');await postOpsDiscordMessage(missingDuringSend,deps);assert.equal(sends,5);
+ assert.equal(discordPostMessageInput.safeParse({content:'Hi',requestId:randomUUID(),reason:'validation',pingReplyAuthor:true}).success,false);
+});
