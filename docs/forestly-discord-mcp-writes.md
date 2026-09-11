@@ -1,6 +1,6 @@
 # Discord messages and file attachments through MCP
 
-`discord_post_message` can post to any server message channel or existing thread accessible to the configured bot. Logs (`1306597648144531506`) remains the default only. The backend resolves the live channel identity before sending. Text, announcement, voice/stage text chat and existing public/private/announcement threads are supported. For forum/media channels, supply an existing post/thread ID, not the parent channel ID. Categories and DMs are not supported. This tool does not create threads, invite bots, join private threads or change permissions.
+`discord_post_message` can post to any server message channel or existing thread accessible to the configured bot. Logs (`1306597648144531506`) remains the default only. The backend resolves the live channel identity before sending. Text, announcement, voice/stage text chat and existing public/private/announcement threads are supported. For forum/media channels, supply an existing post/thread ID, not the parent channel ID. Categories and DMs are not supported. Use `discord_create_thread` to create supported threads. Posting does not invite bots, join private threads or change permissions.
 
 Owner OAuth scope `mcp:discord:write` remains required, separately from project/finance/Roblox scopes. Existing Discord write grants now cover the expanded destinations. A connection without that grant must authorize it. Refresh the connector's tool list if it still advertises logs-only posting. The configured bot must have the relevant Discord visibility, Send Messages/Send Messages in Threads and Attach Files permissions. Archive visibility does not grant those permissions.
 
@@ -53,3 +53,27 @@ Without `userIds`, the tool pages through server members using `limit` (default 
 Access is a timestamped snapshot, not an atomic send-time guarantee. It describes visibility/history, not permission to post, online status, or whether the user has read a message. Archived/locked thread state is included separately. No DM inspection is supported.
 
 Sources: [Discord permissions](https://docs.discord.com/developers/topics/permissions), [Threads](https://docs.discord.com/developers/topics/threads), [Thread membership API](https://docs.discord.com/developers/resources/channel), [Discord Threads FAQ](https://support.discord.com/hc/en-us/articles/4403205878423-Threads-FAQ).
+
+
+## Create threads and list children
+
+`discord_list_child_threads({parentChannelId})` returns live active child threads with IDs, names, Discord links, privacy and archived/locked state. Parent metadata includes forum `availableTags` and `requiresTag`. Optional `guildId` checks identity/selects the application bot. The tool is read-only and never joins a thread.
+
+Use `mode` to select `active` (default), `archived_public`, `archived_private`, or `archived_joined_private`. The last mode includes only private threads joined by the selected bot. Private archive listing may require Manage Threads; errors are not empty lists. Follow `nextCursor` while `hasMore` with the same parent/guild/mode and `limit` (1–100, default 50). Active results are parent-filtered from the live guild endpoint, sorted by ID; archived public/private cursors are archive timestamps and joined-private cursors are thread IDs. Copy cursors exactly. Active pages are refreshed on each call and can change; one mode/page is not an exhaustive cross-mode list.
+
+`discord_create_thread` requires owner `mcp:discord:write`, `parentChannelId`, `name` (1–100 characters), fresh `requestId` UUID and `reason`. `dryRun` defaults true. List existing children first to avoid creating another thread for the same work; different request IDs can deliberately create same-name threads.
+
+Supported creation:
+
+- Text parent: public (default) or private standalone thread via `visibility`. Optionally use `sourceMessageId` for a public thread attached to an existing parent message.
+- Announcement parent: public thread with required `sourceMessageId`.
+- Forum parent: public post with required `starterContent` (1–2,000 characters) and `appliedTagIds` (up to five); tag IDs must belong to the parent, and a tag is mandatory when the forum requires one. Starter mentions are rejected and allowed_mentions disables pings.
+- Media parents: child listing supported; creation with starter media files is not implemented. Categories, DMs and nested threads are not valid parents.
+
+`autoArchiveDuration` accepts 60, 1440 (default), 4320 or 10080 minutes; Discord enforces server support and permissions. Private `invitable` defaults false, preventing non-moderators from inviting others. This tool does not explicitly invite users; Discord's normal creation/visibility behavior applies. Public threads inherit parent visibility. Use the access tool before mentioning people.
+
+For text/announcement threads, send initial text/files afterward with `discord_post_message` using the returned thread ID and a separate request ID. Forum starter content is included in the single creation request. A successful result includes thread ID/link immediately, without waiting for archive ingestion.
+
+Creation intent/outcome is persisted in the existing activity log under `mcp.discord.thread`. Reusing an identical request ID returns the saved outcome without creating again; changed inputs under the same ID are rejected. There are no automatic POST retries. On attempting/uncertain outcomes, inspect `forestly_get_action_status` and list child threads before considering another creation. A 429 returns retryAfterSeconds. Preview validates parent/message/tag compatibility, not all Discord creation permissions. No database migration or new credential is required.
+
+Reference: [Discord channel/thread API](https://docs.discord.com/developers/resources/channel).

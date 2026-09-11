@@ -30,3 +30,24 @@ export const discordChannelAccessInput = z.object({
   after: z.string().regex(/^\d{17,20}$/).optional().describe("Server member pagination cursor; use only without userIds."),
   limit: z.number().int().min(1).max(100).default(50),
 }).strict().refine(a => !(a.userIds && a.after), "after cannot be used with userIds");
+
+export const discordListThreadsInput = z.object({
+  parentChannelId: z.string().regex(/^\d{17,20}$/),
+  guildId: z.string().regex(/^\d{17,20}$/).optional(),
+  mode: z.enum(["active", "archived_public", "archived_private", "archived_joined_private"]).default("active"),
+  cursor: z.string().max(100).optional().describe("Exact nextCursor from the previous page; keep parent, guild and mode unchanged."),
+  limit: z.number().int().min(1).max(100).default(50),
+}).strict().refine(a => !a.cursor || (["active","archived_joined_private"].includes(a.mode) ? /^\d{17,20}$/.test(a.cursor) : /^\d{4}-\d{2}-\d{2}T/.test(a.cursor) && Number.isFinite(Date.parse(a.cursor))), "Cursor must be a snowflake for active/joined-private mode or an ISO timestamp for public/private archives.");
+export const discordCreateThreadInput = z.object({
+  parentChannelId: z.string().regex(/^\d{17,20}$/),
+  guildId: z.string().regex(/^\d{17,20}$/).optional(),
+  name: z.string().trim().min(1).max(100),
+  visibility: z.enum(["public","private"]).default("public"),
+  sourceMessageId: z.string().regex(/^\d{17,20}$/).optional().describe("Start a public/announcement thread from an existing message in the parent. Required for announcement channels."),
+  starterContent: z.string().trim().min(1).max(2000).optional().describe("Required initial post for a forum parent. For text/announcement threads, send separately with discord_post_message after creation."),
+  appliedTagIds: z.array(z.string().regex(/^\d{17,20}$/)).max(5).default([]).describe("Forum tag IDs from discord_list_child_threads parent metadata."),
+  autoArchiveDuration: z.union([z.literal(60),z.literal(1440),z.literal(4320),z.literal(10080)]).default(1440),
+  invitable: z.boolean().default(false).describe("Private threads only: whether non-moderators can invite others. Default false. No users are explicitly added by this tool."),
+  requestId: z.uuid(), reason: z.string().trim().min(1).max(500), dryRun: z.boolean().default(true),
+}).strict().refine(a => !(a.visibility === "private" && a.sourceMessageId), "A private thread cannot be started from a message.")
+.refine(a => !a.starterContent || !/<@!?&?\d+>|@everyone|@here/.test(a.starterContent), "Use plain names in a new forum post; mentions could invite or notify people.");
