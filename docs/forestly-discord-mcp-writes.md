@@ -88,3 +88,20 @@ The backend checks every requested user's current channel access before sending.
 Discord receives `allowed_mentions: { parse: [], users: ["USER_ID"], replied_user: false }` for an opted-in send. The same payload is used inside multipart uploads. Preview/results include `allowedUserMentions` and set `mentionsDisabled` to false only when that list is nonempty. Allowed recipients are part of the audit/idempotency identity; changing them requires a fresh request ID. Do not resend a completed request just to add pings unless the user requested a new notification.
 
 This enables Discord's real user-mention behavior; it cannot guarantee a push notification because recipient notification settings still apply. A successful API send is not confirmation that someone was notified or read it. [Discord allowed mentions](https://docs.discord.com/developers/resources/message#allowed-mentions-object).
+
+
+## Edit or delete the bot's own messages
+
+`discord_edit_message` and `discord_delete_message` use the existing owner `mcp:discord:write` scope. Supply exact `channelId`, `messageId`, optional `guildId` (same bot-selection behavior), a fresh `requestId` UUID and `reason`. The backend fetches `/users/@me` and the live message, then requires the message author to equal that bot. Manage Messages permission does not bypass this check. Other users/bots, webhook messages and system messages are excluded. Messages posted directly by the selected bot outside MCP are eligible too.
+
+First call with `dryRun:true` (the default). The preview shows current message text/attachments and returns `expectedVersion`. Then execute the authorized action using that version and `dryRun:false`. This is an API preflight, not a requirement to ask the user for a second confirmation. A mismatch blocks stale edits/deletions; the caller should inspect a fresh preview before retrying. Discord has no atomic version lock here, so concurrent changes after preflight remain possible.
+
+For edits, provide replacement `content`, `retainAttachmentIds`, or both. Omitted content preserves text. Omitted `retainAttachmentIds` preserves every existing file; a supplied array is the exact list to keep, and `[]` removes all attachments. Unknown IDs are rejected. An edit cannot leave the message empty unless attachments, embeds or components remain. Embeds/components are preserved, not edited by these inputs. New file uploads are not supported in edits; use posting for a new message with files.
+
+Edits explicitly set allowed_mentions rather than inheriting Discord defaults. `allowedUserMentions` is optional and uses the same content/access/thread-membership checks as posting; omitted means suppressed. Editing does not guarantee a new notification—use a separately authorized new message for a fresh ping.
+
+Deletion removes only the selected Discord message, not archive or audit history. Thread-starter deletion is excluded to avoid turning a message operation into thread deletion. No bulk purge or channel/thread deletion is exposed. A preflight 404 is not automatically treated as a successfully deleted bot-owned message.
+
+Both tools save a before snapshot and durable intent/outcome. Identical repeated request IDs return the saved result, even after a completed deletion makes the live message unavailable. Changed inputs under the same ID are rejected. Uncertain/attempting operations are never automatically repeated; inspect `forestly_get_action_status` and live Discord state. Successful edit results return the new version and message link. Archive reads may retain an older edit until ingestion revisits it; archived deleted messages are intentionally retained.
+
+No migration or new credentials are required. Tests use mocked Discord mutations, not real message edits/deletions. [Discord message API](https://docs.discord.com/developers/resources/message).

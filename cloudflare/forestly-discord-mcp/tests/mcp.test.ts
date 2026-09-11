@@ -275,3 +275,15 @@ test("Discord posting advertises opt-in user pings without a blanket mention swi
  assert.ok(!tool.inputSchema.required.includes("allowedUserMentions"));
  assert.match(tool.description,/allowedUserMentions/);
 });
+
+
+test("message edit/delete tools require Discord write scope and advertise previews/version checks",async()=>{
+ const list=await rpc("tools/list");
+ for(const name of ["discord_edit_message","discord_delete_message"]){
+  const tool=list.result.tools.find((t:{name:string})=>t.name===name);
+  assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);
+  assert.equal(tool.annotations.destructiveHint,true);assert.equal(tool.inputSchema.properties.dryRun.default,true);assert.ok(tool.inputSchema.properties.expectedVersion);
+  const denied=await rpc("tools/call",{name,arguments:{channelId:"100000000000000001",messageId:"100000000000000002",content:"test",requestId:"00000000-0000-4000-8000-000000000001",reason:"test"}});
+  assert.equal(denied.result.isError,true);
+ }
+});
