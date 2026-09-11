@@ -1,3 +1,4 @@
+import { getDiscordChannelAccess } from "./mcp-channel-access";
 import { resolveDiscordAllowedMentions } from "./mcp-mentions";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -39,7 +40,22 @@ export async function postOpsDiscordMessage(input: unknown, dependencies?: Depen
   if (![0, 2, 5, 10, 11, 12, 13].includes(channel.type ?? -1)) throw new Error("This channel cannot receive messages directly. For a forum/media channel, choose an existing post/thread ID; categories and DMs are not supported.");
   const allowedUserMentions = a.allowedUserMentions ?? [];
   const allowedMentions = await resolveDiscordAllowedMentions(a.content, allowedUserMentions, {id:a.channelId,guild_id:channel.guild_id,type:channel.type!}, {fetcher,token,deadline:startedAt+23000});
-  const preview = { guildId: channel.guild_id, channelId: a.channelId, channelName: channel.name, content: a.content, attachments: fileMetadata, mentionsDisabled: allowedUserMentions.length === 0, allowedUserMentions, notificationDelivery: "Allowed user pings are requested, not confirmed delivered; Discord user notification settings apply." };
+  let replyAuthorId: string | undefined;
+  if (a.replyToMessageId) {
+    let targetResponse: Response;
+    try { targetResponse = await fetcher(`${endpoint}/messages/${a.replyToMessageId}`, {headers,redirect:"manual",signal:AbortSignal.timeout(8000)}); }
+    catch { throw new Error("Discord reply target preflight failed; no message sent."); }
+    if (!targetResponse.ok) throw new Error(`Discord reply target returned HTTP ${targetResponse.status}; no message sent.`);
+    const target = await targetResponse.json() as {id?:string;channel_id?:string;author?:{id?:string}};
+    if (target.id !== a.replyToMessageId || target.channel_id !== a.channelId || !/^\d{17,20}$/.test(target.author?.id ?? "")) throw new Error("Reply target identity mismatch; no message sent.");
+    replyAuthorId = target.author!.id!;
+    if (a.pingReplyAuthor) {
+      const access = await getDiscordChannelAccess({channelId:a.channelId,guildId:channel.guild_id,userIds:[replyAuthorId]}, {fetcher,token,deadline:startedAt+23000});
+      if (access.users.length !== 1 || access.users[0].safeToMentionWithoutAdding !== true) throw new Error("Reply author ping blocked: confirmed channel access and existing thread membership are required; no message sent.");
+      allowedMentions.replied_user = true;
+    }
+  }
+  const preview = { guildId: channel.guild_id, channelId: a.channelId, channelName: channel.name, content: a.content, attachments: fileMetadata, mentionsDisabled: allowedUserMentions.length === 0 && !a.pingReplyAuthor, ...(a.replyToMessageId ? {replyToMessageId:a.replyToMessageId,replyAuthorId,pingReplyAuthor:a.pingReplyAuthor ?? false} : {}), allowedUserMentions, notificationDelivery: "Allowed user pings are requested, not confirmed delivered; Discord user notification settings apply." };
   if (a.dryRun) return { dryRun: true, ...preview, instruction: "No message sent. Preview validates channel visibility, not Send Messages, Send Messages in Threads or Attach Files permission; Discord enforces those at send time. Set dryRun=false only for the requested message." };
   if (Date.now() - startedAt > 25000) throw new Error("Discord preflight time budget exhausted; no message sent.");
   const inserted = await db.execute(sql`insert into admin_activity_log(id,actor_label,actor_user_id,event_type,summary,target_type,target_id,metadata)
@@ -47,7 +63,7 @@ export async function postOpsDiscordMessage(input: unknown, dependencies?: Depen
   if (!inserted.rows.length) throw new Error("Request is already being processed. Read forestly_get_action_status.");
   try {
     // Never retry an ambiguous external POST. The persisted request ID prevents duplicate sends.
-    const messagePayload = { content: a.content, allowed_mentions: allowedMentions, ...(files.length ? { attachments: files.map((f, i) => ({ id: i, filename: f.filename, description: f.description })) } : {}) };
+    const messagePayload = { content: a.content, allowed_mentions: allowedMentions, ...(a.replyToMessageId ? {message_reference:{type:0,message_id:a.replyToMessageId,channel_id:a.channelId,guild_id:channel.guild_id,fail_if_not_exists:true}} : {}), ...(files.length ? { attachments: files.map((f, i) => ({ id: i, filename: f.filename, description: f.description })) } : {}) };
     let body: string | FormData = JSON.stringify(messagePayload);
     let postHeaders: Record<string, string> = headers;
     if (files.length) {
