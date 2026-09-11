@@ -22,3 +22,11 @@ export const discordPostMessageInput = z.object({
   if (bytes > DISCORD_ATTACHMENT_TOTAL_BYTES) ctx.addIssue({ code: "custom", path: ["attachments"], message: "Attachments exceed the 3 MiB total upload limit." });
   if (new Set(a.attachments?.map(f => f.filename)).size !== (a.attachments?.length ?? 0)) ctx.addIssue({ code: "custom", path: ["attachments"], message: "Attachment filenames must be unique." });
 });
+
+export const discordChannelAccessInput = z.object({
+  channelId: z.string().regex(/^\d{17,20}$/),
+  guildId: z.string().regex(/^\d{17,20}$/).optional(),
+  userIds: z.array(z.string().regex(/^\d{17,20}$/)).min(1).max(20).optional().describe("Check these exact users before mentioning them. Without this, returns a paginated server-member access report."),
+  after: z.string().regex(/^\d{17,20}$/).optional().describe("Server member pagination cursor; use only without userIds."),
+  limit: z.number().int().min(1).max(100).default(50),
+}).strict().refine(a => !(a.userIds && a.after), "after cannot be used with userIds");

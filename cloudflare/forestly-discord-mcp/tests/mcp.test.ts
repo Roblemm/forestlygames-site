@@ -244,3 +244,13 @@ test("website link guide is available through MCP and matches the checked-in ref
   assert.equal(data.guide, readFileSync("docs/forestly-website-links.md", "utf8").replace(/\r\n/g, "\n"));
   assert.ok(data.guide.includes("?project={projectId}&edit={commitmentId}"));
 });
+
+
+test("channel access inspection is read-only and exposes targeted and paginated inputs", async () => {
+  const list = await rpc("tools/list");
+  const tool = list.result.tools.find((t: {name:string}) => t.name === "discord_check_channel_access");
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.equal(tool.inputSchema.properties.userIds.maxItems, 20);
+  assert.ok(tool.inputSchema.properties.after);
+  assert.deepEqual(tool._meta.securitySchemes[0].scopes, ["mcp:read"]);
+});
