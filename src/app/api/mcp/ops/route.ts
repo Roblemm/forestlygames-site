@@ -1,4 +1,4 @@
-import { mutateOwnDiscordMessage } from "@/server/discord/mcp-message-mutations";
+import { mutateOwnDiscordMessage, DiscordMessagePreflightError } from "@/server/discord/mcp-message-mutations";
 import { createDiscordThread, listDiscordChildThreads } from "@/server/discord/mcp-threads";
 import { getDiscordChannelAccess } from "@/server/discord/mcp-channel-access";
 import { postOpsDiscordMessage } from "@/server/discord/mcp-messages";
@@ -81,6 +81,7 @@ export async function POST(request: Request) {
     }
     return json({ data });
   } catch (error) {
+    if (error instanceof DiscordMessagePreflightError) return json({error:error.message},error.status);
     // Drizzle errors can contain SQL parameters/private records. Never return or log them.
     if (error && typeof error === "object" && "issues" in error) return json({ error: "Invalid operation input" }, 400);
     if (error && typeof error === "object" && ("query" in error || ("code" in error && /^[0-9A-Z]{5}$/.test(String(error.code))))) return json({ error: "Database operation failed. For external role changes, inspect action status and membership before retrying." }, 503);
