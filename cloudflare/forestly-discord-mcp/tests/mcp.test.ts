@@ -291,3 +291,15 @@ test("message edit/delete tools require Discord write scope and advertise previe
   assert.equal(denied.result.isError,true);
  }
 });
+
+
+test("failed authorized delete preview returns HTTP 200 MCP isError with backend explanation",async()=>{
+ const saved=globalThis.fetch;let calls=0;
+ globalThis.fetch=async()=>{calls++;return Response.json({error:"Discord message lookup returned HTTP 404; no mutation attempted."},{status:404});};
+ try{
+  const handler=createMcpHandler(()=>createForestlyServer({...env,MCP_OPS_WRITE_SECRET:"test"} as Parameters<typeof createForestlyServer>[0],{userId:"forestly-owner",scopes:["mcp:read","mcp:discord:write"]}),{legacy:"stateless",responseMode:"auto"});
+  const response=await handler.fetch(new Request("https://example.test/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream","mcp-protocol-version":"2025-03-26"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"discord_delete_message",arguments:{channelId:"100000000000000003",messageId:"100000000000000004",requestId:"00000000-0000-4000-8000-000000000001",reason:"preview",dryRun:true}}})}));
+  assert.equal(response.status,200);const text=await response.text();const result=JSON.parse(text.startsWith("event:")?text.split("data: ")[1].trim():text);
+  assert.equal(result.result.isError,true);assert.match(result.result.content[0].text,/message lookup returned HTTP 404/);assert.equal(calls,1);
+ }finally{globalThis.fetch=saved;}
+});

@@ -25,3 +25,23 @@ test("operations endpoint rejects missing credentials and read credentials on wr
     if (oldWrite === undefined) delete process.env.MCP_OPS_WRITE_SECRET; else process.env.MCP_OPS_WRITE_SECRET = oldWrite;
   }
 });
+
+
+test("delete preview reports missing messages and ownership failures without generic 502",async()=>{
+ const keys=["MCP_OPS_WRITE_SECRET","DISCORD_BOT_TOKEN","DATABASE_URL"] as const;
+ const saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]));const originalFetch=globalThis.fetch;
+ const channel="100000000000000003",message="100000000000000004",bot="100000000000000001";let mode="missing";
+ process.env.MCP_OPS_WRITE_SECRET="write-test";process.env.DISCORD_BOT_TOKEN="test";process.env.DATABASE_URL="postgresql://test:test@localhost/test";
+ globalThis.fetch=async(url,init)=>{
+  assert.ok(!init?.method,"previews only read Discord");
+  if(String(url).endsWith("/users/@me"))return Response.json({id:bot});
+  if(String(url).endsWith(`/channels/${channel}`))return Response.json({id:channel,guild_id:"100000000000000002",type:0});
+  if(mode==="missing")return Response.json({},{status:404});
+  return Response.json({id:message,channel_id:channel,author:{id:"100000000000000009"},type:0});
+ };
+ try{
+  const request=()=>new Request("https://example.test/api/mcp/ops",{method:"POST",headers:{authorization:"Bearer write-test"},body:JSON.stringify({operation:"discord_delete_message",input:{channelId:channel,messageId:message,requestId:"00000000-0000-4000-8000-000000000001",reason:"test preview",dryRun:true}})});
+  let result=await POST(request());assert.equal(result.status,404);assert.match((await result.json()).error,/message lookup/);
+  mode="other-author";result=await POST(request());assert.equal(result.status,403);assert.match((await result.json()).error,/selected bot/);
+ }finally{globalThis.fetch=originalFetch;for(const key of keys){if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];}}
+});

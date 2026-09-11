@@ -3,6 +3,10 @@ import { sql } from "drizzle-orm";
 import { getDb } from "../../db";
 import { discordEditMessageInput,discordDeleteMessageInput } from "../../lib/discord-mcp-contract";
 import { resolveDiscordAllowedMentions } from "./mcp-mentions";
+export class DiscordMessagePreflightError extends Error {
+ constructor(message:string,public readonly status:number){super(message);this.name="DiscordMessagePreflightError";}
+}
+
 type Message={id:string;channel_id:string;author:{id:string};webhook_id?:string;type:number;content:string;timestamp:string;edited_timestamp:string|null;attachments:{id:string;filename:string;size:number}[];embeds?:unknown[];components?:unknown[];flags?:number};
 type Dependencies={db:Pick<ReturnType<typeof getDb>,"execute">;fetcher:typeof fetch;token:string};
 export function discordMessageVersion(m:Message){return createHash("sha256").update(JSON.stringify({id:m.id,channelId:m.channel_id,authorId:m.author.id,content:m.content,editedAt:m.edited_timestamp,attachments:m.attachments.map(f=>({id:f.id,filename:f.filename,size:f.size})),embeds:m.embeds??[],components:m.components??[],flags:m.flags??0})).digest("hex");}
@@ -18,18 +22,18 @@ export async function mutateOwnDiscordMessage(input:unknown,kind:"edit"|"delete"
  }
  const endpoint=`/channels/${a.channelId}/messages/${a.messageId}`;
  const headers={authorization:`Bot ${token}`,"content-type":"application/json"};
- async function read<T>(path:string):Promise<T>{
-  let r:Response;try{r=await fetcher(`https://discord.com/api/v10${path}`,{headers,redirect:"manual",signal:AbortSignal.timeout(8000)});}catch{throw new Error("Discord ownership preflight failed; no mutation attempted.");}
-  if(!r.ok)throw new Error(`Discord ownership preflight returned HTTP ${r.status}; no mutation attempted. A missing message is not proof this bot owned it.`);
+ async function read<T>(path:string,stage:string):Promise<T>{
+  let r:Response;try{r=await fetcher(`https://discord.com/api/v10${path}`,{headers,redirect:"manual",signal:AbortSignal.timeout(8000)});}catch{throw new DiscordMessagePreflightError(`Discord ${stage} lookup timed out or failed; no mutation attempted.`,503);}
+  if(!r.ok)throw new DiscordMessagePreflightError(`Discord ${stage} lookup returned HTTP ${r.status}; no mutation attempted.${r.status===404 ? " Check the channel/message IDs and whether the message still exists." : r.status===403 ? " The selected bot cannot access this resource." : r.status===429 ? " Discord rate limited the lookup; wait before retrying." : ""}`,r.status===404?404:r.status===403||r.status===401?403:r.status===429?429:503);
   return await r.json() as T;
  }
- const [bot,channel,message]=await Promise.all([read<{id:string}>("/users/@me"),read<{id:string;guild_id:string;type:number}>(`/channels/${a.channelId}`),read<Message>(endpoint)]);
- if(channel.id!==a.channelId||!channel.guild_id||(a.guildId&&a.guildId!==channel.guild_id)||message.id!==a.messageId||message.channel_id!==a.channelId)throw new Error("Discord server/channel/message identity mismatch.");
- if(!/^\d{17,20}$/.test(bot.id)||message.author?.id!==bot.id||message.webhook_id)throw new Error("Only messages authored directly by the selected bot can be edited or deleted. Other users, other bots and webhook messages are excluded.");
- if(![0,19].includes(message.type))throw new Error("System messages cannot be edited or deleted through this tool.");
- if(kind==="delete"&&[10,11,12].includes(channel.type)&&message.id===channel.id)throw new Error("Thread starter deletion is excluded; this tool must not delete a thread.");
+ const [bot,channel,message]=await Promise.all([read<{id:string}>("/users/@me","bot identity"),read<{id:string;guild_id:string;type:number}>(`/channels/${a.channelId}`,"channel"),read<Message>(endpoint,"message")]);
+ if(channel.id!==a.channelId||!channel.guild_id||(a.guildId&&a.guildId!==channel.guild_id)||message.id!==a.messageId||message.channel_id!==a.channelId)throw new DiscordMessagePreflightError("Discord server/channel/message identity mismatch; no mutation attempted.",400);
+ if(!/^\d{17,20}$/.test(bot.id)||message.author?.id!==bot.id||message.webhook_id)throw new DiscordMessagePreflightError("Only messages authored directly by the selected bot can be edited or deleted. Check guildId selects the bot that posted this message. Other users, other bots and webhook messages are excluded.",403);
+ if(![0,19].includes(message.type))throw new DiscordMessagePreflightError("System messages cannot be edited or deleted through this tool.",400);
+ if(kind==="delete"&&[10,11,12].includes(channel.type)&&message.id===channel.id)throw new DiscordMessagePreflightError("Thread starter deletion is excluded; this tool must not delete a thread.",400);
  const version=discordMessageVersion(message);
- if(a.expectedVersion&&a.expectedVersion!==version)throw new Error("Message changed since preview. Read a new dryRun preview before proceeding.");
+ if(a.expectedVersion&&a.expectedVersion!==version)throw new DiscordMessagePreflightError("Message changed since preview. Read a new dryRun preview before proceeding.",409);
  const before={id:message.id,channelId:message.channel_id,authorId:bot.id,content:message.content,attachments:message.attachments,editedAt:message.edited_timestamp};
  let body:Record<string,unknown>|undefined;
  if(kind==="edit"){

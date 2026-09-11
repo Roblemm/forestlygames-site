@@ -114,3 +114,8 @@ Use `discord_post_message` with `channelId` set to the original message's channe
 The reply author is not notified by default. Set `pingReplyAuthor:true` only when a notification is requested; unlike `allowedUserMentions`, this does not require mention text in content. The backend checks the author's current access and, in threads, existing membership before enabling `allowed_mentions.replied_user`. Unknown/denied access blocks the send. Explicit mentions in the body still use `allowedUserMentions` and its existing safeguards. A silent reply can reference an older message without inviting its author.
 
 Preview/results include the target ID, author ID, and reply notification choice. Both new inputs participate in durable retry identity; omitting them preserves older request identities. Existing `dryRun`, UUID, write scope, audit, and uncertain-outcome rules apply.
+
+
+### Preview failures
+
+Edit/delete previews retry once on transient backend/network failures (two attempts maximum, 15 seconds per backend attempt). Actual edits, deletions, and message sends never retry automatically. Backend errors are returned as MCP `isError` results with the operation, original request ID when supplied, HTTP status when available, and recovery guidance. A failed preview performs no mutation. Missing resources (404), permission/ownership failures (403), stale versions (409), and rate limits (429) are distinguished from transient failures. Correct IDs/bot selection or inspect a new preview as directed; do not blindly repeat an uncertain executed write.
