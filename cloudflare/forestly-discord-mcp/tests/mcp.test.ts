@@ -266,3 +266,12 @@ test("thread tools expose separate read and Discord write permissions", async()=
  const denied=await rpc("tools/call",{name:"discord_create_thread",arguments:{parentChannelId:"100000000000000001",name:"test",requestId:"00000000-0000-4000-8000-000000000001",reason:"test"}});
  assert.equal(denied.result.isError,true);
 });
+
+
+test("Discord posting advertises opt-in user pings without a blanket mention switch", async()=>{
+ const list=await rpc("tools/list");
+ const tool=list.result.tools.find((t:{name:string})=>t.name==="discord_post_message");
+ assert.equal(tool.inputSchema.properties.allowedUserMentions.maxItems,20);
+ assert.ok(!tool.inputSchema.required.includes("allowedUserMentions"));
+ assert.match(tool.description,/allowedUserMentions/);
+});

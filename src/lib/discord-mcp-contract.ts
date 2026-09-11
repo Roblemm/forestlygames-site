@@ -13,11 +13,15 @@ export const discordPostMessageInput = z.object({
   channelId: z.string().regex(/^\d{17,20}$/).default(discordMcpDestination.channelId).describe("Destination Discord server channel or existing thread ID; not restricted to logs. Defaults to logs for compatibility."),
   guildId: z.string().regex(/^\d{17,20}$/).optional().describe("Optional expected server ID; verified live. Specify the application server ID to use the application bot credential."),
   content: z.string().max(2000).default(""),
+  allowedUserMentions: z.array(z.string().regex(/^\d{17,20}$/)).max(20).optional().describe("Explicit user IDs to ping (max 20). Include <@USER_ID> in content as well. Omitted/empty means no pings. Each user must have verified access; in threads they must already be joined. Roles, @everyone and @here remain suppressed. Use when the user requests a ping/notification."),
   attachments: z.array(attachment).max(10).optional().describe("Actual file uploads, including images/GIFs: filename, MIME contentType, dataBase64 bytes and optional description. Up to 10 files, 3 MiB decoded total. URLs/local paths are not file bytes; put media links in content for ordinary Discord previews."),
   requestId: z.uuid(), reason: z.string().trim().min(1).max(500),
   dryRun: z.boolean().default(true),
 }).strict().superRefine((a, ctx) => {
   if (!a.content.trim() && !a.attachments?.length) ctx.addIssue({ code: "custom", message: "Provide message text or at least one attachment." });
+  const mentioned = new Set([...a.content.matchAll(/<@!?(\d{17,20})>/g)].map(match => match[1]));
+  if (new Set(a.allowedUserMentions).size !== (a.allowedUserMentions?.length ?? 0)) ctx.addIssue({code:"custom",path:["allowedUserMentions"],message:"User mention IDs must be unique."});
+  if (a.allowedUserMentions?.some(id => !mentioned.has(id))) ctx.addIssue({code:"custom",path:["allowedUserMentions"],message:"Every allowed user mention must appear as <@USER_ID> in content."});
   const bytes = (a.attachments ?? []).reduce((n, f) => n + f.dataBase64.length / 4 * 3 - (f.dataBase64.endsWith("==") ? 2 : f.dataBase64.endsWith("=") ? 1 : 0), 0);
   if (bytes > DISCORD_ATTACHMENT_TOTAL_BYTES) ctx.addIssue({ code: "custom", path: ["attachments"], message: "Attachments exceed the 3 MiB total upload limit." });
   if (new Set(a.attachments?.map(f => f.filename)).size !== (a.attachments?.length ?? 0)) ctx.addIssue({ code: "custom", path: ["attachments"], message: "Attachment filenames must be unique." });

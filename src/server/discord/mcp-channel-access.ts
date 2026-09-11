@@ -81,5 +81,5 @@ export async function getDiscordChannelAccess(input: unknown, dependencies?: { f
     archived:channel.thread_metadata?.archived ?? false,locked:channel.thread_metadata?.locked ?? false,checkedAt:new Date().toISOString(),users:results,
     nextAfter,hasMore:nextAfter!==null,coverage:a.userIds ? "requested_users_only" : "server_member_page",listingError,
     threadMembersComplete:thread ? threadMembersComplete : null,
-    instruction:"Read-only snapshot; no members are added, joined or notified. Thread membership is distinct from permission to view. Use exact userIds before mentioning; do not mention users with safeToMentionWithoutAdding=false, and do not use role mentions in threads. null means unknown, never allowed. This is not an atomic guarantee against later permission changes. MCP posting still disables all mention pings."};
+    instruction:"Read-only snapshot; no members are added, joined or notified. Thread membership is distinct from permission to view. Use exact userIds before mentioning; do not mention users with safeToMentionWithoutAdding=false, and do not use role mentions in threads. null means unknown, never allowed. This is not an atomic guarantee against later permission changes. To request a real user ping, include its ID in discord_post_message.allowedUserMentions and <@USER_ID> in content; omission keeps pings disabled."};
 }
