@@ -55,3 +55,22 @@ export const discordCreateThreadInput = z.object({
   requestId: z.uuid(), reason: z.string().trim().min(1).max(500), dryRun: z.boolean().default(true),
 }).strict().refine(a => !(a.visibility === "private" && a.sourceMessageId), "A private thread cannot be started from a message.")
 .refine(a => !a.starterContent || !/<@!?&?\d+>|@everyone|@here/.test(a.starterContent), "Use plain names in a new forum post; mentions could invite or notify people.");
+
+const ownMessageTarget = {
+  channelId: z.string().regex(/^\d{17,20}$/),
+  messageId: z.string().regex(/^\d{17,20}$/),
+  guildId: z.string().regex(/^\d{17,20}$/).optional(),
+  expectedVersion: z.string().regex(/^[a-f0-9]{64}$/).optional().describe("Version returned by this tool's dryRun preview. Required when dryRun=false; prevents changes based on stale message contents."),
+  requestId: z.uuid(), reason: z.string().trim().min(1).max(500), dryRun: z.boolean().default(true),
+};
+export const discordEditMessageInput = z.object({
+  ...ownMessageTarget,
+  content: z.string().max(2000).optional().describe("Replacement message text; omission preserves text. Empty text is allowed only if retained attachments/embeds/components keep the message nonempty."),
+  retainAttachmentIds: z.array(z.string().regex(/^\d{17,20}$/)).max(10).optional().describe("Existing attachment IDs to KEEP. Omit to preserve all files; [] removes all. Does not upload new files."),
+  allowedUserMentions: z.array(z.string().regex(/^\d{17,20}$/)).max(20).optional().describe("Explicit users allowed in edited content; omission suppresses pings. Matching user mention text and access checks required. An edit does not guarantee a new notification; use a new authorized message for a fresh ping."),
+}).strict().superRefine((a,ctx)=>{
+ if(!a.dryRun&&!a.expectedVersion)ctx.addIssue({code:"custom",path:["expectedVersion"],message:"Read dryRun preview and supply its expectedVersion before editing."});
+ if(a.content===undefined&&a.retainAttachmentIds===undefined)ctx.addIssue({code:"custom",message:"Provide content or retainAttachmentIds to edit."});
+ for(const key of ["retainAttachmentIds","allowedUserMentions"] as const)if(new Set(a[key]).size!==(a[key]?.length??0))ctx.addIssue({code:"custom",path:[key],message:"IDs must be unique."});
+});
+export const discordDeleteMessageInput = z.object(ownMessageTarget).strict().refine(a=>a.dryRun||!!a.expectedVersion,"Read dryRun preview and supply its expectedVersion before deleting.");
