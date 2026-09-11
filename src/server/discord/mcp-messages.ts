@@ -1,3 +1,4 @@
+import { getDiscordChannelAccess } from "./mcp-channel-access";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "../../db";
@@ -6,6 +7,7 @@ import { discordPostMessageInput } from "../../lib/discord-mcp-contract";
 type Dependencies = { db: Pick<ReturnType<typeof getDb>, "execute">; fetcher: typeof fetch; token: string | undefined };
 /** Same bot credential and REST API as public-bot-log, with durable MCP intent/outcome auditing. */
 export async function postOpsDiscordMessage(input: unknown, dependencies?: Dependencies) {
+  const startedAt = Date.now();
   const a = discordPostMessageInput.parse(input);
   const { db, fetcher, token } = dependencies ?? { db: getDb(), fetcher: fetch, token: (a.guildId && a.guildId === process.env.APPLICATION_GUILD_ID?.trim() ? process.env.APPLICATION_BOT_TOKEN : process.env.DISCORD_BOT_TOKEN)?.trim() };
   if (!token) throw new Error("Discord bot is not configured.");
@@ -35,8 +37,18 @@ export async function postOpsDiscordMessage(input: unknown, dependencies?: Depen
   const channel = await channelResponse.json() as { id?: string; guild_id?: string; type?: number; name?: string };
   if (channel.id !== a.channelId || !channel.guild_id || (a.guildId && channel.guild_id !== a.guildId)) throw new Error("Discord destination did not match the requested server/channel; no message sent.");
   if (![0, 2, 5, 10, 11, 12, 13].includes(channel.type ?? -1)) throw new Error("This channel cannot receive messages directly. For a forum/media channel, choose an existing post/thread ID; categories and DMs are not supported.");
+  // Do not rely only on notification suppression to prevent accidental thread invitations.
+  if ([10, 11, 12].includes(channel.type ?? -1)) {
+    if (/<@&\d+>/.test(a.content)) throw new Error("Role mentions in threads are blocked to avoid adding members. Use a plain role name.");
+    const mentioned = [...new Set([...a.content.matchAll(/<@!?(\d{17,20})>/g)].map(match => match[1]))];
+    if (mentioned.length) {
+      const access = await getDiscordChannelAccess({channelId:a.channelId,guildId:channel.guild_id,userIds:mentioned}, {fetcher,token,deadline:startedAt+23000});
+      if (access.users.length !== mentioned.length || access.users.some(user => user.safeToMentionWithoutAdding !== true)) throw new Error("Thread mention blocked: every mentioned user must have confirmed access and existing thread membership. Use discord_check_channel_access or plain display names; no message sent.");
+    }
+  }
   const preview = { guildId: channel.guild_id, channelId: a.channelId, channelName: channel.name, content: a.content, attachments: fileMetadata, mentionsDisabled: true };
   if (a.dryRun) return { dryRun: true, ...preview, instruction: "No message sent. Preview validates channel visibility, not Send Messages, Send Messages in Threads or Attach Files permission; Discord enforces those at send time. Set dryRun=false only for the requested message." };
+  if (Date.now() - startedAt > 25000) throw new Error("Discord preflight time budget exhausted; no message sent.");
   const inserted = await db.execute(sql`insert into admin_activity_log(id,actor_label,actor_user_id,event_type,summary,target_type,target_id,metadata)
     values(${a.requestId}::uuid,'Forestly MCP owner','forestly-owner','mcp.discord.message',${a.reason},'discord_channel',${a.channelId},jsonb_build_object('request',${payload}::jsonb,'state','attempting','guildId',${channel.guild_id}::text)) on conflict(id) do nothing returning id`);
   if (!inserted.rows.length) throw new Error("Request is already being processed. Read forestly_get_action_status.");
@@ -52,7 +64,7 @@ export async function postOpsDiscordMessage(input: unknown, dependencies?: Depen
       body = form;
       postHeaders = { authorization: `Bot ${token}` }; // fetch supplies the multipart boundary.
     }
-    const response = await fetcher(`${endpoint}/messages`, { method: "POST", headers: postHeaders, redirect: "manual", signal: AbortSignal.timeout(25000), body });
+    const response = await fetcher(`${endpoint}/messages`, { method: "POST", headers: postHeaders, redirect: "manual", signal: AbortSignal.timeout(15000), body });
     if (!response.ok) {
       // 4xx is a confirmed rejection; 5xx/redirects remain ambiguous. Return retry_after on 429, never spin.
       const state = response.status >= 400 && response.status < 500 ? "rejected" : "uncertain";

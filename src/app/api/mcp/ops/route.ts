@@ -1,3 +1,4 @@
+import { getDiscordChannelAccess } from "@/server/discord/mcp-channel-access";
 import { postOpsDiscordMessage } from "@/server/discord/mcp-messages";
 import { writeOpsCommitment } from "@/server/commitment-ops";
 import { listOpsRecords, writeOpsRecord, recordTables } from "@/server/ops-records";
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
   try {
     let data: unknown;
     switch (body.operation) {
+      case "discord_channel_access": data = await getDiscordChannelAccess(body.input); break;
       case "discord_post_message": data = await postOpsDiscordMessage(body.input); break;
       case "universe": data=await getOpsUniverseResource(body.input);break;
       case "place": data=await getOpsUniverseResource(body.input,true);break;

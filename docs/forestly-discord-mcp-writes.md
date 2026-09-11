@@ -40,3 +40,16 @@ Successful results include Discord message ID/link and uploaded attachment IDs/U
 The backend permits up to 4,300,000 request bytes specifically for this write operation to accommodate base64 expansion within Vercel's 4.5 MB function payload limit. Other operations retain their 32 KiB input limit. Tool transport/client limits can be lower.
 
 References: [Discord multipart uploads](https://docs.discord.com/developers/reference#uploading-files), [Discord messages](https://docs.discord.com/developers/resources/message), [Vercel function limits](https://vercel.com/docs/functions/limitations).
+
+
+## Inspect access before referencing people
+
+Call `discord_check_channel_access` with `channelId`, optional expected `guildId`, and `userIds` (1–20 exact Discord user IDs). It reads live guild roles, channel overwrites, parent permissions and thread membership without joining, inviting, posting or notifying anyone. It uses the same configured bot selection as posting.
+
+Each user has `canView`, `canReadHistory`, `threadMember`, and `safeToMentionWithoutAdding`. `null` means unknown. Private-thread membership alone does not override a denied parent VIEW_CHANNEL permission. Conversely owners, administrators and users with MANAGE_THREADS can view private threads without being joined. Public threads may be visible to many people who have not joined. Therefore **only use a thread mention when `safeToMentionWithoutAdding` is true**; otherwise use a plain display name. Avoid role mentions in threads, which may add multiple people. The posting backend also rechecks user mentions in threads and rejects nonmembers, denied/unknown access and all role mentions before sending. This tool does not enable mention pings; posting continues to disable them.
+
+Without `userIds`, the tool pages through server members using `limit` (default 50, max 100) and `after`. Continue with `nextAfter` while `hasMore` is true. These are server-member pages with per-user access results, not a complete list of thread participants or guaranteed viewers. Listing may require the GUILD_MEMBERS privileged intent; a listing failure is returned explicitly and targeted user checks can still work. Thread membership lists are bounded to the first 100 entries; missing entries on an incomplete list remain unknown, with individual lookups for targeted checks.
+
+Access is a timestamped snapshot, not an atomic send-time guarantee. It describes visibility/history, not permission to post, online status, or whether the user has read a message. Archived/locked thread state is included separately. No DM inspection is supported.
+
+Sources: [Discord permissions](https://docs.discord.com/developers/topics/permissions), [Threads](https://docs.discord.com/developers/topics/threads), [Thread membership API](https://docs.discord.com/developers/resources/channel), [Discord Threads FAQ](https://support.discord.com/hc/en-us/articles/4403205878423-Threads-FAQ).
