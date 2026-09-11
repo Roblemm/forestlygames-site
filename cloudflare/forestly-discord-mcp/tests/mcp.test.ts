@@ -254,3 +254,15 @@ test("channel access inspection is read-only and exposes targeted and paginated 
   assert.ok(tool.inputSchema.properties.after);
   assert.deepEqual(tool._meta.securitySchemes[0].scopes, ["mcp:read"]);
 });
+
+
+test("thread tools expose separate read and Discord write permissions", async()=>{
+ const list=await rpc("tools/list");
+ const create=list.result.tools.find((t:{name:string})=>t.name==="discord_create_thread");
+ const read=list.result.tools.find((t:{name:string})=>t.name==="discord_list_child_threads");
+ assert.deepEqual(create._meta.securitySchemes[0].scopes,["mcp:discord:write"]);
+ assert.equal(create.inputSchema.properties.dryRun.default,true);
+ assert.equal(read.annotations.readOnlyHint,true);
+ const denied=await rpc("tools/call",{name:"discord_create_thread",arguments:{parentChannelId:"100000000000000001",name:"test",requestId:"00000000-0000-4000-8000-000000000001",reason:"test"}});
+ assert.equal(denied.result.isError,true);
+});
