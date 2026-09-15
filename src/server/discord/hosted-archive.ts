@@ -1,3 +1,4 @@
+import {indexHiringThreads} from "./hiring-index";
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "../../db";
 import { discordChannels, discordSyncState } from "../../db/schema";
@@ -29,7 +30,8 @@ async function save(key: string, guildId: string, scope: string, metadata: State
   } });
 }
 
-async function storeChannels(guildId: string, channels: DiscordRestChannel[], parents = new Map<string, string>()) {
+export async function storeDiscordArchiveChannels(guildId: string, channels: DiscordRestChannel[], parents = new Map<string, string>()) {
+  if(guildId === "1456519652279586992") await indexHiringThreads(guildId,channels);
   for (let i = 0; i < channels.length; i += 100) {
     const values = channels.slice(i, i + 100).map((channel) => ({
       id: channel.id, guildId, name: channel.name ?? channel.id, parentId: channel.parent_id ?? null,
@@ -54,9 +56,9 @@ async function discover(guildId: string, rest: Rest) {
     const guild = await rest<{ id: string; name: string }>(`/guilds/${guildId}`);
     const channels = await rest<DiscordRestChannel[]>(`/guilds/${guildId}/channels`);
     const parents = new Map(channels.map((c) => [c.id, c.name ?? c.id]));
-    await storeChannels(guildId, channels, parents);
+    await storeDiscordArchiveChannels(guildId, channels, parents);
     const active = await rest<{ threads: DiscordRestChannel[] }>(`/guilds/${guildId}/threads/active`);
-    await storeChannels(guildId, active.threads, parents);
+    await storeDiscordArchiveChannels(guildId, active.threads, parents);
     await save(key, guildId, "hosted_archive_discovery", { completedAt: Date.now(), name: guild.name, heads: Object.fromEntries([...channels, ...active.threads].filter(c => c.last_message_id !== undefined).map(c => [c.id, c.last_message_id])) });
   } catch (error) {
     await save(key, guildId, "hosted_archive_discovery", previous, null, errorText(error));
@@ -82,7 +84,7 @@ async function discoverArchived(guildId: string, rest: Rest) {
   const before = typeof prior.before === "string" ? `&before=${encodeURIComponent(prior.before)}` : "";
   try {
     const page = await rest<{ threads: DiscordRestChannel[]; has_more: boolean }>(`/channels/${target.id}/${path}?limit=100${before}`);
-    await storeChannels(guildId, page.threads, new Map([[target.id, target.name]]));
+    await storeDiscordArchiveChannels(guildId, page.threads, new Map([[target.id, target.name]]));
     const last = page.threads.at(-1);
     const cursor = target.kind === "joined" ? last?.id : last?.thread_metadata?.archive_timestamp;
     if (page.has_more && (!cursor || cursor === prior.before)) throw new Error("Archived thread cursor did not advance.");
