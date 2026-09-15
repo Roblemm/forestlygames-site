@@ -1,3 +1,4 @@
+import {addDiscordReaction} from "@/server/discord/mcp-reactions";
 import { mutateOwnDiscordMessage, DiscordMessagePreflightError } from "@/server/discord/mcp-message-mutations";
 import { createDiscordThread, listDiscordChildThreads } from "@/server/discord/mcp-threads";
 import { getDiscordChannelAccess } from "@/server/discord/mcp-channel-access";
@@ -36,10 +37,11 @@ export async function POST(request: Request) {
   }
   catch { return json({ error: "Invalid JSON" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
-  if (["discord_edit_message", "discord_delete_message", "discord_create_thread", "discord_post_message", "project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
+  if (["discord_add_reaction", "discord_edit_message", "discord_delete_message", "discord_create_thread", "discord_post_message", "project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
   try {
     let data: unknown;
     switch (body.operation) {
+      case "discord_add_reaction": data=await addDiscordReaction(body.input);break;
       case "discord_edit_message": data = await mutateOwnDiscordMessage(body.input,"edit"); break;
       case "discord_delete_message": data = await mutateOwnDiscordMessage(body.input,"delete"); break;
       case "discord_create_thread": data = await createDiscordThread(body.input); break;

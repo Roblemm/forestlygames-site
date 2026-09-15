@@ -303,3 +303,10 @@ test("failed authorized delete preview returns HTTP 200 MCP isError with backend
   assert.equal(result.result.isError,true);assert.match(result.result.content[0].text,/message lookup returned HTTP 404/);assert.equal(calls,1);
  }finally{globalThis.fetch=saved;}
 });
+
+
+test("reaction tool advertises Discord write scope, emoji input and dry run",async()=>{
+ const list=await rpc("tools/list");const tool=list.result.tools.find((t:{name:string})=>t.name==="discord_add_reaction");
+ assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);assert.equal(tool.inputSchema.properties.dryRun.default,true);assert.equal(tool.inputSchema.properties.emoji.type,"string");
+ const denied=await rpc("tools/call",{name:"discord_add_reaction",arguments:{channelId:"100000000000000001",messageId:"100000000000000002",emoji:"👍",requestId:"00000000-0000-4000-8000-000000000001",reason:"test"}});assert.equal(denied.result.isError,true);
+});

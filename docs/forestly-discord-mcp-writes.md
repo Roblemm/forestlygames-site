@@ -119,3 +119,14 @@ Preview/results include the target ID, author ID, and reply notification choice.
 ### Preview failures
 
 Edit/delete previews retry once on transient backend/network failures (two attempts maximum, 15 seconds per backend attempt). Actual edits, deletions, and message sends never retry automatically. Backend errors are returned as MCP `isError` results with the operation, original request ID when supplied, HTTP status when available, and recovery guidance. A failed preview performs no mutation. Missing resources (404), permission/ownership failures (403), stale versions (409), and rate limits (429) are distinguished from transient failures. Correct IDs/bot selection or inspect a new preview as directed; do not blindly repeat an uncertain executed write.
+
+
+## Message reactions
+
+`discord_add_reaction` adds one normal bot reaction to an existing message by any author. Supply `channelId`, `messageId`, `emoji`, a fresh UUID `requestId`, and `reason`. Optional `guildId` verifies the server and selects the application bot when appropriate. `dryRun:true` (default) only checks the target; `dryRun:false` applies the authorized reaction. No message version is required.
+
+Use literal Unicode emoji (`👍`, `❤️`, `👨‍👩‍👧‍👦`, flags or skin tones) or exact custom emoji `name:id`, `<:name:id>`, or `<a:name:id>`. Shortcodes such as `:thumbsup:`, URLs, multiple emoji and already URL-encoded strings are rejected. The backend normalizes custom markup and URL-encodes the emoji as one path segment. Custom emoji availability and permissions are enforced by Discord.
+
+Uses owner `mcp:discord:write` authorization. Supports accessible server channels and existing threads, with live server/channel/message identity checks. Discord requires Read Message History and additionally Add Reactions when this is the first reaction using that emoji. Preview does not guarantee all permissions or emoji availability. Reactions send no mention text and do not invite users; notification delivery is not guaranteed. Adding the same emoji as the same bot does not stack duplicate reactions. This tool does not remove reactions or affect anyone else's reactions.
+
+Intent/outcome are audited before/after the Discord PUT to the bot's `@me` reaction endpoint. Identical UUID retries return saved status; changed payloads under the same ID fail. Rate-limit errors return `retryAfterSeconds`; resolve a rejection before using a new ID. Uncertain execution is never automatically repeated; inspect `forestly_get_action_status` and the live message. Tests use mocked writes, not real Discord reactions.
