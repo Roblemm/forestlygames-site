@@ -77,3 +77,18 @@ export const discordEditMessageInput = z.object({
  for(const key of ["retainAttachmentIds","allowedUserMentions"] as const)if(new Set(a[key]).size!==(a[key]?.length??0))ctx.addIssue({code:"custom",path:[key],message:"IDs must be unique."});
 });
 export const discordDeleteMessageInput = z.object(ownMessageTarget).strict().refine(a=>a.dryRun||!!a.expectedVersion,"Read dryRun preview and supply its expectedVersion before deleting.");
+
+
+export function normalizeDiscordReactionEmoji(value:string):string {
+ const custom=/^<a?:([A-Za-z0-9_]{2,32}):(\d{17,20})>$/.exec(value);
+ return custom ? `${custom[1]}:${custom[2]}` : value;
+}
+export const discordAddReactionInput=z.object({
+ channelId:z.string().regex(/^\d{17,20}$/),messageId:z.string().regex(/^\d{17,20}$/),
+ guildId:z.string().regex(/^\d{17,20}$/).optional().describe("Expected server; selects the application bot when applicable."),
+ emoji:z.string().trim().min(1).max(100).refine(value=>{
+  const normalized=normalizeDiscordReactionEmoji(value);
+  return /^[A-Za-z0-9_]{2,32}:\d{17,20}$/.test(normalized) || ([...new Intl.Segmenter("en",{granularity:"grapheme"}).segment(value)].length===1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(value));
+ },"Use one Unicode emoji or custom name:id / <:name:id> / <a:name:id>; not :shortcodes: or URLs.").describe("One Unicode emoji (👍, ❤️, 👨‍👩‍👧‍👦) or custom name:id / <:name:id> / <a:name:id>. Do not URL-encode; the backend encodes it."),
+ requestId:z.uuid(),reason:z.string().trim().min(1).max(500),dryRun:z.boolean().default(true),
+}).strict();

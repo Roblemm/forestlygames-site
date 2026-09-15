@@ -12,6 +12,7 @@ export function permissionResult(auth: OpsAuth, requested: readonly string[]) {
 }
 
 const scopes: Record<string, string> = {
+  discord_add_reaction:"mcp:discord:write",
   discord_edit_message: "mcp:discord:write",
   discord_delete_message: "mcp:discord:write",
   discord_create_thread: "mcp:discord:write",
