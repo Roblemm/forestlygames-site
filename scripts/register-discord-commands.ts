@@ -3,7 +3,7 @@ import { loadEnvForCli } from "../src/server/env/load-env-for-cli";
 
 loadEnvForCli();
 
-registerDiscordCommands().catch((error) => {
+registerDiscordCommands(process.argv.find(arg=>arg.startsWith("--guild="))?.slice(8)).catch((error) => {
   console.error(error);
   process.exit(1);
 });

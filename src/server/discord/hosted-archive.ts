@@ -160,7 +160,7 @@ export async function syncDiscordArchiveFromRest(guildId: string, options: { max
   try {
     await save(key, guildId, "hosted_archive_sync", { running: true, startedAt: new Date().toISOString() }, null, "Run in progress; an expired lease with this state indicates interruption.");
     await assertStorageAvailable();
-    const rateKey = `hosted:rate_limit:${guildId === process.env.APPLICATION_GUILD_ID ? "application" : "primary"}`;
+    const rateKey = "hosted:rate_limit:primary";
     const rateState = await state(rateKey);
     if (Number(rateState.until ?? 0) > 0 && Number(rateState.until) <= Date.now()) {
       await save(rateKey, guildId, "hosted_archive_rate_limit", { until: 0 });

@@ -1,10 +1,11 @@
+import {trubooBotToken} from "../../lib/truboo-servers";
 import { sql } from "drizzle-orm";
 import { getDb } from "../../db";
 import { discordCreateThreadInput, discordListThreadsInput } from "../../lib/discord-mcp-contract";
 type Channel = { id: string; guild_id?: string; parent_id?: string; type: number; name: string; flags?: number; available_tags?: {id:string;name:string;moderated?:boolean}[]; owner_id?: string; message_count?: number; member_count?: number; thread_metadata?: {archived:boolean;locked:boolean;archive_timestamp:string;auto_archive_duration:number;invitable?:boolean} };
 type Dependencies = { fetcher: typeof fetch; token: string; db?: Pick<ReturnType<typeof getDb>, "execute"> };
 function client(guildId: string | undefined, deps?: Dependencies) {
-  const token=deps?.token ?? (guildId && guildId===process.env.APPLICATION_GUILD_ID?.trim() ? process.env.APPLICATION_BOT_TOKEN : process.env.DISCORD_BOT_TOKEN)?.trim();
+  const token=deps?.token ?? trubooBotToken(process.env);
   if(!token) throw new Error("Discord bot is not configured.");
   const fetcher=deps?.fetcher ?? fetch;
   const deadline=Date.now()+35000;

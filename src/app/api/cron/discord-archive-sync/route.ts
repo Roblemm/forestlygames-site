@@ -1,5 +1,5 @@
 import { nextArchiveGuild, syncDiscordArchiveFromRest } from "@/server/discord/hosted-archive";
-import { boundedInteger } from "@/lib/discord-archive-config";
+import { boundedInteger, requireArchiveGuild } from "@/lib/discord-archive-config";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -11,8 +11,12 @@ export async function GET(request: Request) {
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
     return new Response("Unauthorized", { status: 401 });
   }
+  const requestedGuild=new URL(request.url).searchParams.get("guildId");
+  let guildId:string;
+  try {guildId=requestedGuild!==null?requireArchiveGuild(process.env,requestedGuild):await nextArchiveGuild();}
+  catch {return Response.json({ok:false,error:"Server is not approved for message syncing."},{status:400});}
   try {
-    const result = await syncDiscordArchiveFromRest(await nextArchiveGuild(), {
+    const result = await syncDiscordArchiveFromRest(guildId, {
       deadline: Date.now() + 40_000,
       maxChannels: boundedInteger(process.env.DISCORD_ARCHIVE_CRON_MAX_CHANNELS, 40, 100),
       maxPagesPerChannel: boundedInteger(process.env.DISCORD_ARCHIVE_CRON_MAX_PAGES_PER_CHANNEL, 2, 5),

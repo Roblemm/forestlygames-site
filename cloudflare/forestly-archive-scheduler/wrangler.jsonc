@@ -5,6 +5,7 @@
   "compatibility_date": "2026-09-09",
   "workers_dev": true,
   "keep_vars": true,
+  "vars": {"ARCHIVE_SYNC_GUILD_IDS":"850543329037123585,1456519652279586992,1404468879534723072"},
   // Conservative continuous cadence: minute-level polling prevents Neon from sleeping.
   "triggers": { "crons": ["*/30 * * * *"] },
   "observability": { "enabled": true }

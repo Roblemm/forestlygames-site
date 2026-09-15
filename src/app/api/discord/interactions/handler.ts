@@ -1,3 +1,4 @@
+import {allowsTrubooTeamsCommands} from "@/lib/truboo-servers";
 import { createHash } from "node:crypto";
 import { mutatePayment, paymentVersion, type PaymentValues } from "@/lib/budget/payment-mutations";
 ﻿import { after } from "next/server";
@@ -262,6 +263,7 @@ type DiscordPayload = {
 };
 
 type DiscordInteraction = {
+  guild_id?: string;
   type: number;
   id: string;
   token: string;
@@ -5600,6 +5602,10 @@ export async function POST(request: Request) {
 
   if (interaction.type === 1) {
     return Response.json({ type: 1 });
+  }
+
+  if (!allowsTrubooTeamsCommands(process.env,interaction.guild_id)) {
+    return Response.json({type:4,data:{flags:64,content:"Truboo’s Teams commands and controls are not enabled in this server."}});
   }
 
   const uid = discordUserId(interaction);
