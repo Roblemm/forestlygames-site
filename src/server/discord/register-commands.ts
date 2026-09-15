@@ -1,3 +1,4 @@
+import {trubooServer,trubooBotToken} from "../../lib/truboo-servers";
 /**
  * Guild commands are registered explicitly instead of during deploy so command
  * changes stay under operator control.
@@ -211,15 +212,18 @@ export const guildCommands = [
   },
 ];
 
-export async function registerDiscordCommands(): Promise<void> {
+export async function registerDiscordCommands(targetGuildId?:string): Promise<void> {
   const appId = process.env.DISCORD_APPLICATION_ID;
-  const guildId = process.env.DISCORD_GUILD_ID;
-  const token = process.env.DISCORD_BOT_TOKEN;
+  const guildId = targetGuildId ?? process.env.DISCORD_GUILD_ID;
+  const token = trubooBotToken(process.env);
 
   if (!appId || !guildId || !token) {
     throw new Error("Missing DISCORD_APPLICATION_ID, DISCORD_GUILD_ID, or DISCORD_BOT_TOKEN");
   }
 
+  const profile=trubooServer(process.env,guildId);
+  if(!profile)throw new Error("Configure the target Truboo server profile before registering commands.");
+  const commands=profile.commandSet==="teams"?guildCommands:[];
   const url = `https://discord.com/api/v10/applications/${appId}/guilds/${guildId}/commands`;
 
   const res = await fetch(url, {
@@ -228,12 +232,12 @@ export async function registerDiscordCommands(): Promise<void> {
       "Content-Type": "application/json",
       Authorization: `Bot ${token}`,
     },
-    body: JSON.stringify(guildCommands),
+    body: JSON.stringify(commands),
   });
 
   if (!res.ok) {
     throw new Error(await res.text());
   }
 
-  console.log("Registered", guildCommands.length, "guild commands.");
+  console.log("Registered", commands.length, "Truboo commands for", profile.name, guildId);
 }

@@ -90,6 +90,8 @@ test("failed guild credentials are observable and do not starve other approved g
   process.env.DISCORD_ARCHIVE_GUILD_IDS = `${guild},${other}`;
   process.env.APPLICATION_GUILD_ID = other;
   delete process.env.APPLICATION_BOT_TOKEN;
+  const savedTrubooToken=process.env.DISCORD_BOT_TOKEN;
+  delete process.env.DISCORD_BOT_TOKEN;
   assert.equal(await nextArchiveGuild(), other);
   const result = await syncDiscordArchiveFromRest(other);
   assert.match(result.failures[0].error, /credential/);
@@ -98,6 +100,7 @@ test("failed guild credentials are observable and do not starve other approved g
   assert.ok(recorded.rows[0].last_error);
   assert.equal(await nextArchiveGuild(), guild);
   process.env.DISCORD_ARCHIVE_GUILD_IDS = guild;
+  process.env.DISCORD_BOT_TOKEN=savedTrubooToken;
 });
 
 test("oldest-attempted selection reaches another channel after a capped run", async () => {

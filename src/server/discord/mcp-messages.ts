@@ -1,3 +1,4 @@
+import {trubooBotToken} from "../../lib/truboo-servers";
 import { getDiscordChannelAccess } from "./mcp-channel-access";
 import { resolveDiscordAllowedMentions } from "./mcp-mentions";
 import { createHash } from "node:crypto";
@@ -10,7 +11,7 @@ type Dependencies = { db: Pick<ReturnType<typeof getDb>, "execute">; fetcher: ty
 export async function postOpsDiscordMessage(input: unknown, dependencies?: Dependencies) {
   const startedAt = Date.now();
   const a = discordPostMessageInput.parse(input);
-  const { db, fetcher, token } = dependencies ?? { db: getDb(), fetcher: fetch, token: (a.guildId && a.guildId === process.env.APPLICATION_GUILD_ID?.trim() ? process.env.APPLICATION_BOT_TOKEN : process.env.DISCORD_BOT_TOKEN)?.trim() };
+  const { db, fetcher, token } = dependencies ?? { db: getDb(), fetcher: fetch, token: trubooBotToken(process.env) };
   if (!token) throw new Error("Discord bot is not configured.");
   const files = (a.attachments ?? []).map(file => {
     const bytes = Buffer.from(file.dataBase64, "base64");

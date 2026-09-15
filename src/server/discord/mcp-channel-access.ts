@@ -1,3 +1,4 @@
+import {trubooBotToken} from "../../lib/truboo-servers";
 import { discordChannelAccessInput } from "../../lib/discord-mcp-contract";
 
 type Role = { id: string; name?: string; permissions: string };
@@ -20,7 +21,7 @@ export function channelPermissions(guildId: string, ownerId: string, member: Mem
 }
 export async function getDiscordChannelAccess(input: unknown, dependencies?: { fetcher: typeof fetch; token: string; deadline?: number }) {
   const a = discordChannelAccessInput.parse(input);
-  const token = dependencies?.token ?? (a.guildId && a.guildId === process.env.APPLICATION_GUILD_ID?.trim() ? process.env.APPLICATION_BOT_TOKEN : process.env.DISCORD_BOT_TOKEN)?.trim();
+  const token = dependencies?.token ?? trubooBotToken(process.env);
   if (!token) throw new Error("Discord bot is not configured.");
   const fetcher = dependencies?.fetcher ?? fetch;
   const deadline = Math.min(Date.now() + 30000, dependencies?.deadline ?? Infinity);

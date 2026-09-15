@@ -7,7 +7,7 @@ Owner OAuth scope `mcp:discord:write` remains required, separately from project/
 ## Inputs
 
 - `channelId`: exact Discord channel or thread snowflake. Defaults to logs. Resolve IDs from archive channel listings or a Discord channel link; never invent an ID.
-- `guildId`: optional expected server snowflake, checked against live channel identity. Pass the application server ID to select its separately configured application bot. Otherwise the primary bot is used. The bot can only post in servers where it is installed and permitted.
+- `guildId`: optional expected server snowflake, checked against live channel identity. Truboo uses its own bot identity in every server. The bot can only post in servers where it is installed and permitted.
 - `content`: up to 2,000 characters of text/Discord Markdown. May be omitted for attachment-only messages.
 - `attachments`: optional array of up to 10 files. Each has `filename`, `contentType` (MIME type, defaults to application/octet-stream), `dataBase64` (standard padded base64), and optional `description` (up to 1,024 characters). Total decoded file bytes cannot exceed 3 MiB (3,145,728 bytes). Filenames must be unique basenames, not paths. Images, animated GIFs, text and other documents upload as actual Discord attachments.
 - `requestId`: fresh UUID for a new send; reuse the same ID and identical arguments when checking/retrying that logical request.
@@ -57,7 +57,7 @@ Sources: [Discord permissions](https://docs.discord.com/developers/topics/permis
 
 ## Create threads and list children
 
-`discord_list_child_threads({parentChannelId})` returns live active child threads with IDs, names, Discord links, privacy and archived/locked state. Parent metadata includes forum `availableTags` and `requiresTag`. Optional `guildId` checks identity/selects the application bot. The tool is read-only and never joins a thread.
+`discord_list_child_threads({parentChannelId})` returns live active child threads with IDs, names, Discord links, privacy and archived/locked state. Parent metadata includes forum `availableTags` and `requiresTag`. Optional `guildId` checks server identity without changing the bot. The tool is read-only and never joins a thread.
 
 Use `mode` to select `active` (default), `archived_public`, `archived_private`, or `archived_joined_private`. The last mode includes only private threads joined by the selected bot. Private archive listing may require Manage Threads; errors are not empty lists. Follow `nextCursor` while `hasMore` with the same parent/guild/mode and `limit` (1–100, default 50). Active results are parent-filtered from the live guild endpoint, sorted by ID; archived public/private cursors are archive timestamps and joined-private cursors are thread IDs. Copy cursors exactly. Active pages are refreshed on each call and can change; one mode/page is not an exhaustive cross-mode list.
 
@@ -92,7 +92,7 @@ This enables Discord's real user-mention behavior; it cannot guarantee a push no
 
 ## Edit or delete the bot's own messages
 
-`discord_edit_message` and `discord_delete_message` use the existing owner `mcp:discord:write` scope. Supply exact `channelId`, `messageId`, optional `guildId` (same bot-selection behavior), a fresh `requestId` UUID and `reason`. The backend fetches `/users/@me` and the live message, then requires the message author to equal that bot. Manage Messages permission does not bypass this check. Other users/bots, webhook messages and system messages are excluded. Messages posted directly by the selected bot outside MCP are eligible too.
+`discord_edit_message` and `discord_delete_message` use the existing owner `mcp:discord:write` scope. Supply exact `channelId`, `messageId`, optional `guildId` (verifies the target server; Truboo keeps the same identity), a fresh `requestId` UUID and `reason`. The backend fetches `/users/@me` and the live message, then requires the message author to equal that bot. Manage Messages permission does not bypass this check. Other users/bots, webhook messages and system messages are excluded. Messages posted directly by the selected bot outside MCP are eligible too.
 
 First call with `dryRun:true` (the default). The preview shows current message text/attachments and returns `expectedVersion`. Then execute the authorized action using that version and `dryRun:false`. This is an API preflight, not a requirement to ask the user for a second confirmation. A mismatch blocks stale edits/deletions; the caller should inspect a fresh preview before retrying. Discord has no atomic version lock here, so concurrent changes after preflight remain possible.
 
@@ -123,10 +123,21 @@ Edit/delete previews retry once on transient backend/network failures (two attem
 
 ## Message reactions
 
-`discord_add_reaction` adds one normal bot reaction to an existing message by any author. Supply `channelId`, `messageId`, `emoji`, a fresh UUID `requestId`, and `reason`. Optional `guildId` verifies the server and selects the application bot when appropriate. `dryRun:true` (default) only checks the target; `dryRun:false` applies the authorized reaction. No message version is required.
+`discord_add_reaction` adds one normal bot reaction to an existing message by any author. Supply `channelId`, `messageId`, `emoji`, a fresh UUID `requestId`, and `reason`. Optional `guildId` verifies the server and uses Truboo’s identity in every server. `dryRun:true` (default) only checks the target; `dryRun:false` applies the authorized reaction. No message version is required.
 
 Use literal Unicode emoji (`👍`, `❤️`, `👨‍👩‍👧‍👦`, flags or skin tones) or exact custom emoji `name:id`, `<:name:id>`, or `<a:name:id>`. Shortcodes such as `:thumbsup:`, URLs, multiple emoji and already URL-encoded strings are rejected. The backend normalizes custom markup and URL-encodes the emoji as one path segment. Custom emoji availability and permissions are enforced by Discord.
 
 Uses owner `mcp:discord:write` authorization. Supports accessible server channels and existing threads, with live server/channel/message identity checks. Discord requires Read Message History and additionally Add Reactions when this is the first reaction using that emoji. Preview does not guarantee all permissions or emoji availability. Reactions send no mention text and do not invite users; notification delivery is not guaranteed. Adding the same emoji as the same bot does not stack duplicate reactions. This tool does not remove reactions or affect anyone else's reactions.
 
 Intent/outcome are audited before/after the Discord PUT to the bot's `@me` reaction endpoint. Identical UUID retries return saved status; changed payloads under the same ID fail. Rate-limit errors return `retryAfterSeconds`; resolve a rejection before using a new ID. Uncertain execution is never automatically repeated; inspect `forestly_get_action_status` and the live message. Tests use mocked writes, not real Discord reactions.
+
+
+## Truboo across servers
+
+Truboo now uses `DISCORD_BOT_TOKEN` for every MCP operation and message sync, including Hiring. The `APPLICATION_*` credentials belong exclusively to the separate staff Applications bot. Specifying `guildId` verifies the destination; it never changes bot identity. An older message written by the staff bot is not editable/deletable by Truboo.
+
+Teams retains its current command set. Hiring (1456519652279586992) and Testing for game testers (1404468879534723072) start with no Truboo slash commands. The Teams interaction endpoint also rejects commands, buttons and modals from other servers and DMs. Profiles may be replaced with `TRUBOO_SERVER_PROFILES_JSON`; this does not itself enable message syncing. Archive approval remains the explicit `DISCORD_ARCHIVE_GUILD_IDS` list.
+
+Message sync copies messages and thread metadata into Forestly's searchable database; it never moves, hides, or deletes messages in Discord. The initial history window remains 150 days. Access is limited to what Truboo can read, including accessible private threads; inaccessible channels require a role/overwrite or thread membership change by server staff. No automatic private-thread invitations are performed. MCP archive reads retain explicit server IDs and the Teams default. This rollout does not add a public AI chat command or automatically expose cross-server context to Discord users.
+
+The scheduler calls all approved configured servers sequentially each scheduled run, keeping bounded calls, durable cursors, and the shared bot rate-limit state. The local `scripts/truboo-sync.ts --guilds=ID,ID` checks Truboo access; add `--apply --runs=5` for bounded resumable database sync passes. It shares leases/cursors with hosted syncing and must not run the Teams operations worker against other servers. Finishing passes does not prove full backfill completion.

@@ -11,7 +11,8 @@ test("membership and application configuration never imply archive approval", ()
   assert.throws(() => archiveBotToken(env, applications));
   assert.equal(requireArchiveGuild(env), main);
   const approved = { ...env, DISCORD_ARCHIVE_GUILD_IDS: `${main}, ${applications},${main}` };
-  assert.equal(archiveBotToken(approved, applications), "application-token");
+  assert.equal(archiveBotToken(approved, applications), "main-token");
+  assert.throws(()=>archiveBotToken({...approved,DISCORD_BOT_TOKEN:undefined},applications),/Truboo bot credential/);
   assert.equal(requireArchiveGuild(approved), main);
   assert.throws(() => archiveGuildIds({ ...env, DISCORD_ARCHIVE_GUILD_IDS: "" }));
   assert.throws(() => requireArchiveGuild({ ...env, DISCORD_ARCHIVE_GUILD_IDS: applications }));

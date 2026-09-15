@@ -1,3 +1,4 @@
+import {trubooBotToken} from "../../lib/truboo-servers";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "../../db";
@@ -13,7 +14,7 @@ export function discordMessageVersion(m:Message){return createHash("sha256").upd
 export async function mutateOwnDiscordMessage(input:unknown,kind:"edit"|"delete",deps?:Dependencies){
  const a=(kind==="edit"?discordEditMessageInput:discordDeleteMessageInput).parse(input);
  const db=deps?.db??getDb(),fetcher=deps?.fetcher??fetch;
- const token=deps?.token??(a.guildId&&a.guildId===process.env.APPLICATION_GUILD_ID?.trim()?process.env.APPLICATION_BOT_TOKEN:process.env.DISCORD_BOT_TOKEN)?.trim();
+ const token=deps?.token??trubooBotToken(process.env);
  if(!token)throw new Error("Discord bot is not configured.");
  const eventType=`mcp.discord.message.${kind}`,payload=JSON.stringify(a),started=Date.now();
  if(!a.dryRun){

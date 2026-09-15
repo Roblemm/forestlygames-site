@@ -1,3 +1,4 @@
+import {trubooBotToken} from "../../lib/truboo-servers";
 import {sql} from "drizzle-orm";
 import {getDb} from "../../db";
 import {discordAddReactionInput,normalizeDiscordReactionEmoji} from "../../lib/discord-mcp-contract";
@@ -5,7 +6,7 @@ import {DiscordMessagePreflightError} from "./mcp-message-mutations";
 type Dependencies={db:Pick<ReturnType<typeof getDb>,"execute">;fetcher:typeof fetch;token:string};
 export async function addDiscordReaction(input:unknown,deps?:Dependencies){
  const a=discordAddReactionInput.parse(input),emoji=normalizeDiscordReactionEmoji(a.emoji),payload=JSON.stringify(a),started=Date.now();
- const fetcher=deps?.fetcher??fetch,token=deps?.token??(a.guildId&&a.guildId===process.env.APPLICATION_GUILD_ID?.trim()?process.env.APPLICATION_BOT_TOKEN:process.env.DISCORD_BOT_TOKEN)?.trim();
+ const fetcher=deps?.fetcher??fetch,token=deps?.token??trubooBotToken(process.env);
  if(!token)throw new Error("Discord bot is not configured.");
  const db=()=>deps?.db??getDb();
  if(!a.dryRun){

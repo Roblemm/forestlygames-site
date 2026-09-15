@@ -11,7 +11,7 @@ const attachment = z.object({
 }).strict();
 export const discordPostMessageInput = z.object({
   channelId: z.string().regex(/^\d{17,20}$/).default(discordMcpDestination.channelId).describe("Destination Discord server channel or existing thread ID; not restricted to logs. Defaults to logs for compatibility."),
-  guildId: z.string().regex(/^\d{17,20}$/).optional().describe("Optional expected server ID; verified live. Specify the application server ID to use the application bot credential."),
+  guildId: z.string().regex(/^\d{17,20}$/).optional().describe("Optional expected server ID; verified live. Truboo uses the same bot identity in every server."),
   content: z.string().max(2000).default(""),
   replyToMessageId: z.string().regex(/^\d{17,20}$/).optional().describe("Native Discord reply to this message in the destination channel/thread. Target must exist and be readable; no cross-channel replies."),
   pingReplyAuthor: z.boolean().optional().describe("Opt in to notifying the replied-to author. Requires replyToMessageId. Omitted/false is silent; live access and existing thread membership required when true."),
@@ -85,7 +85,7 @@ export function normalizeDiscordReactionEmoji(value:string):string {
 }
 export const discordAddReactionInput=z.object({
  channelId:z.string().regex(/^\d{17,20}$/),messageId:z.string().regex(/^\d{17,20}$/),
- guildId:z.string().regex(/^\d{17,20}$/).optional().describe("Expected server; selects the application bot when applicable."),
+ guildId:z.string().regex(/^\d{17,20}$/).optional().describe("Expected server; does not change Truboo’s bot identity."),
  emoji:z.string().trim().min(1).max(100).refine(value=>{
   const normalized=normalizeDiscordReactionEmoji(value);
   return /^[A-Za-z0-9_]{2,32}:\d{17,20}$/.test(normalized) || ([...new Intl.Segmenter("en",{granularity:"grapheme"}).segment(value)].length===1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(value));

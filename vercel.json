@@ -4,5 +4,8 @@
       "path": "/api/cron/budget-digest",
       "schedule": "0 14 * * *"
     }
-  ]
+  ],
+  "env": {
+    "DISCORD_ARCHIVE_GUILD_IDS": "000000000000000000,1456519652279586992,1404468879534723072"
+  }
 }
