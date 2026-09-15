@@ -847,3 +847,11 @@ export const discordVideoSummaries = pgTable("discord_video_summaries", {
 export const discordVideoSummaryDaily = pgTable("discord_video_summary_daily", {
   day: date("day").primaryKey(), attempts: integer("attempts").notNull().default(0),
 });
+
+
+export const discordHiringApplicants=pgTable("discord_hiring_applicants",{
+ threadId:text("thread_id").primaryKey(),guildId:text("guild_id").notNull(),parentId:text("parent_id").notNull(),threadName:text("thread_name").notNull(),displayName:text("display_name"),role:text("role"),status:text("status").notNull(),queued:boolean("queued").notNull().default(false),tier:integer("tier"),rating:integer("rating"),archived:boolean("archived").notNull().default(false),observedAt:timestamp("observed_at",{withTimezone:true}).notNull().defaultNow(),
+},t=>({queueRole:index("hiring_queue_role_idx").on(t.guildId,t.queued,t.role,t.rating),tierCheck:check("hiring_tier_check",sql`${t.tier} BETWEEN 1 AND 3`),ratingCheck:check("hiring_rating_check",sql`${t.rating} BETWEEN 1 AND 10`)}));
+export const discordApplicantNotes=pgTable("discord_applicant_notes",{
+ id:uuid("id").primaryKey(),threadId:text("thread_id").notNull().references(()=>discordHiringApplicants.threadId),note:text("note").notNull(),reason:text("reason").notNull(),authorLabel:text("author_label").notNull().default("Forestly MCP owner"),createdAt:timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+},t=>({thread:index("hiring_notes_thread_idx").on(t.threadId,t.createdAt,t.id)}));

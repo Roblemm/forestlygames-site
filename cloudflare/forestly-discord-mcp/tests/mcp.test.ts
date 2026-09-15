@@ -310,3 +310,12 @@ test("reaction tool advertises Discord write scope, emoji input and dry run",asy
  assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);assert.equal(tool.inputSchema.properties.dryRun.default,true);assert.equal(tool.inputSchema.properties.emoji.type,"string");
  const denied=await rpc("tools/call",{name:"discord_add_reaction",arguments:{channelId:"100000000000000001",messageId:"100000000000000002",emoji:"👍",requestId:"00000000-0000-4000-8000-000000000001",reason:"test"}});assert.equal(denied.result.isError,true);
 });
+
+
+test("cross-server/hiring tools expose accurate contracts and private notes require owner access",async()=>{
+ const list=await rpc("tools/list");const tools=list.result.tools;
+ for(const name of ["discord_list_messages_live","discord_list_channels_live","discord_get_channel","discord_get_message","discord_list_reaction_users","forestly_list_applicants","forestly_get_applicant","forestly_get_discord_server_guide"]){const tool=tools.find((t:{name:string})=>t.name===name);assert.ok(tool,name);assert.equal(tool.annotations.readOnlyHint,true);}
+ for(const name of ["discord_update_thread","forestly_review_applicant","forestly_add_applicant_note"]){const tool=tools.find((t:{name:string})=>t.name===name);assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);assert.equal(tool.inputSchema.properties.dryRun.default,true);}
+ const denied=await rpc("tools/call",{name:"forestly_list_applicants",arguments:{}});assert.equal(denied.result.isError,true);
+ const guide=await rpc("tools/call",{name:"forestly_get_discord_server_guide",arguments:{}});assert.match(guide.result.content[0].text,/1507863923087511562/);
+});
