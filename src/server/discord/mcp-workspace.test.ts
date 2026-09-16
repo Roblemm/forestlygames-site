@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 import {drizzle} from "drizzle-orm/pglite";
 import {indexHiringThreads,parseApplicantThread} from "./hiring-index";
-import {listHiringApplicants,getHiringApplicant,addApplicantNote} from "./mcp-hiring";
+import {checkApplicationThread,listHiringApplicants,getHiringApplicant,addApplicantNote} from "./mcp-hiring";
 import {updateDiscordThread,reviewHiringApplicant,threadVersion} from "./mcp-thread-updates";
 import {getLiveDiscordMessage,listLiveDiscordMessages,listLiveChannels,listDiscordReactors} from "./mcp-live";
 import {HIRING_GUILD,APPLICATION_PARENT,CAREERS_PARENT,applicantReviewInput} from "../../lib/discord-workspace-contract";
@@ -74,4 +74,19 @@ test("live message timeline pages older messages and rejects forum parents",asyn
  let type=11,query="";
  const fetcher:typeof fetch=async(raw)=>{const u=new URL(String(raw));if(u.pathname.endsWith('/messages')){query=u.search;return Response.json([{id:other,channel_id:id,content:"fresh"}]);}return Response.json({id,guild_id:HIRING_GUILD,type,name:"thread"});};
  const a={channelId:id,guildId:HIRING_GUILD,limit:1,before:"100000000000000009"};const result=await listLiveDiscordMessages(a,{fetcher,token:"test"});assert.equal(result.nextBefore,other);assert.ok(query.includes('before=100000000000000009'));type=15;await assert.rejects(listLiveDiscordMessages(a,{fetcher,token:"test"}),/forum parents/);
+});
+
+test("application check distinguishes missing index, unrecognized name and stale record",async()=>{
+ const thread={id:"100000000000000088",guild_id:HIRING_GUILD,parent_id:APPLICATION_PARENT,type:12,name:"ticket-001",thread_metadata:{archived:false}};
+ const deps={token:"test",fetcher:(async()=>Response.json(thread)) as typeof fetch};
+ let check=await checkApplicationThread({threadId:thread.id},db,deps);
+ assert.equal(check.needsIndex,true);assert.equal(check.needsRename,true);
+ await indexHiringThreads(HIRING_GUILD,[thread],db);
+ check=await checkApplicationThread({threadId:thread.id},db,deps);assert.equal(check.indexed,true);assert.equal(check.needsRename,true);assert.equal(check.indexMatchesLive,true);
+ assert.ok((await listHiringApplicants({needsRename:true},db)).applicants.some(r=>r.thread_id===thread.id));
+ thread.name="🔵-alex-builder";
+ check=await checkApplicationThread({threadId:thread.id},db,deps);assert.equal(check.needsRename,false);assert.equal(check.indexMatchesLive,false);
+ await getHiringApplicant({threadId:thread.id,refresh:true},db,deps);
+ check=await checkApplicationThread({threadId:thread.id},db,deps);assert.equal(check.indexMatchesLive,true);
+ thread.parent_id=CAREERS_PARENT;await assert.rejects(checkApplicationThread({threadId:thread.id},db,deps),/Not an application thread/);
 });
