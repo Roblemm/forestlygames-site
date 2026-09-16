@@ -1,3 +1,4 @@
+import {requestRobloxApi} from "@/server/roblox-api";
 import {channelReadInput} from "@/lib/discord-workspace-contract";
 import {liveChannel,getLiveDiscordMessage,listLiveDiscordMessages,listLiveChannels,listDiscordReactors} from "@/server/discord/mcp-live";
 import {updateDiscordThread,reviewHiringApplicant} from "@/server/discord/mcp-thread-updates";
@@ -37,14 +38,15 @@ export async function POST(request: Request) {
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes > (canWrite ? 4_300_000 : 32768)) return json({ error: "Request too large" }, 413);
     body = JSON.parse(text);
-    if (bytes > 32768 && body?.operation !== "discord_post_message") return json({ error: "Request too large" }, 413);
+    if (bytes > 32768 && !["discord_post_message","roblox_api_request"].includes(body?.operation??"")) return json({ error: "Request too large" }, 413);
   }
   catch { return json({ error: "Invalid JSON" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
-  if (["discord_update_thread","forestly_review_applicant","forestly_add_applicant_note","discord_add_reaction", "discord_edit_message", "discord_delete_message", "discord_create_thread", "discord_post_message", "project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
+  if (["roblox_api_request","discord_update_thread","forestly_review_applicant","forestly_add_applicant_note","discord_add_reaction", "discord_edit_message", "discord_delete_message", "discord_create_thread", "discord_post_message", "project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
   try {
     let data: unknown;
     switch (body.operation) {
+      case "roblox_api_request":data=await requestRobloxApi(body.input);break;
       case "discord_list_channels_live":data=await listLiveChannels(body.input);break;
       case "discord_get_channel":{const a=channelReadInput.parse(body.input);data=await liveChannel(a.channelId,a.guildId);break;}
       case "discord_list_messages_live":data=await listLiveDiscordMessages(body.input);break;
