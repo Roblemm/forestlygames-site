@@ -3,7 +3,7 @@ import {messageReadInput,messagesReadInput,liveChannelsInput,reactorsInput} from
 import {normalizeDiscordReactionEmoji} from "../../lib/discord-mcp-contract";
 import {DiscordMessagePreflightError} from "./mcp-message-mutations";
 export type LiveDependencies={fetcher:typeof fetch;token:string};
-export type LiveChannel={id:string;guild_id?:string;parent_id?:string;type:number;name:string;available_tags?:unknown[];thread_metadata?:{archived:boolean;locked:boolean;archive_timestamp?:string}};
+export type LiveChannel={id:string;guild_id?:string;parent_id?:string;type:number;name:string;available_tags?:{id:string;name:string;moderated?:boolean}[];applied_tags?:string[];thread_metadata?:{archived:boolean;locked:boolean;archive_timestamp?:string}};
 export function discordReadClient(deps?:LiveDependencies){
  const token=deps?.token??trubooBotToken(process.env),fetcher=deps?.fetcher??fetch;
  return async<T>(path:string):Promise<T>=>{
