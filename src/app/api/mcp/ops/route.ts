@@ -1,7 +1,7 @@
 import {channelReadInput} from "@/lib/discord-workspace-contract";
 import {liveChannel,getLiveDiscordMessage,listLiveDiscordMessages,listLiveChannels,listDiscordReactors} from "@/server/discord/mcp-live";
 import {updateDiscordThread,reviewHiringApplicant} from "@/server/discord/mcp-thread-updates";
-import {listHiringApplicants,getHiringApplicant,addApplicantNote} from "@/server/discord/mcp-hiring";
+import {checkApplicationThread,listHiringApplicants,getHiringApplicant,addApplicantNote} from "@/server/discord/mcp-hiring";
 import {addDiscordReaction} from "@/server/discord/mcp-reactions";
 import { mutateOwnDiscordMessage, DiscordMessagePreflightError } from "@/server/discord/mcp-message-mutations";
 import { createDiscordThread, listDiscordChildThreads } from "@/server/discord/mcp-threads";
@@ -51,6 +51,7 @@ export async function POST(request: Request) {
       case "discord_get_message":data=await getLiveDiscordMessage(body.input);break;
       case "discord_list_reaction_users":data=await listDiscordReactors(body.input);break;
       case "discord_update_thread":data=await updateDiscordThread(body.input);break;
+      case "forestly_check_application_thread":data=await checkApplicationThread(body.input);break;
       case "forestly_list_applicants":data=await listHiringApplicants(body.input);break;
       case "forestly_get_applicant":data=await getHiringApplicant(body.input);break;
       case "forestly_review_applicant":data=await reviewHiringApplicant(body.input);break;
