@@ -90,3 +90,25 @@ test("application check distinguishes missing index, unrecognized name and stale
  check=await checkApplicationThread({threadId:thread.id},db,deps);assert.equal(check.indexMatchesLive,true);
  thread.parent_id=CAREERS_PARENT;await assert.rejects(checkApplicationThread({threadId:thread.id},db,deps),/Not an application thread/);
 });
+
+test("forum tags validate parent membership, replace/clear, detect stale tags and require archived reopen",async()=>{
+ const tag="100000000000000050",tag2="100000000000000051";
+ let thread={id,guild_id:HIRING_GUILD,parent_id:CAREERS_PARENT,type:11,name:"Job",applied_tags:[tag],thread_metadata:{archived:false,locked:false}};
+ let parentType=15,writes=0,ignoreTags=false;
+ const fetcher:typeof fetch=async(url,init)=>{
+  if(String(url).endsWith(CAREERS_PARENT))return Response.json({id:CAREERS_PARENT,guild_id:HIRING_GUILD,type:parentType,name:"Careers",available_tags:[{id:tag,name:"Open"},{id:tag2,name:"Closed"}]});
+  if(init?.method==="PATCH"){writes++;const patch=JSON.parse(String(init.body));thread={...thread,applied_tags:ignoreTags?thread.applied_tags:patch.applied_tags??thread.applied_tags,thread_metadata:{...thread.thread_metadata,archived:patch.archived??thread.thread_metadata.archived}};}
+  return Response.json(thread);
+ };
+ const deps={db,fetcher,token:"test"},a={threadId:id,appliedTagIds:[tag2],requestId:randomUUID(),reason:"Update job tags"};
+ const preview=await updateDiscordThread(a,deps);assert.ok("expectedVersion" in preview);assert.deepEqual(preview.proposed,{applied_tags:[tag2]});assert.equal(writes,0);
+ const execute={...a,dryRun:false,expectedVersion:preview.expectedVersion};await updateDiscordThread(execute,deps);assert.deepEqual(thread.applied_tags,[tag2]);await updateDiscordThread(execute,deps);assert.equal(writes,1);
+ await assert.rejects(updateDiscordThread({...execute,requestId:randomUUID()},deps),/changed since preview/);
+ await assert.rejects(updateDiscordThread({...a,appliedTagIds:[other]},deps),/not available/);
+ await assert.rejects(updateDiscordThread({...a,appliedTagIds:[tag,tag]},deps),/Duplicate/);
+ await assert.rejects(updateDiscordThread({...a,appliedTagIds:Array(6).fill(tag)},deps));
+ parentType=0;await assert.rejects(updateDiscordThread(a,deps),/forum\/media/);parentType=15;
+ thread.thread_metadata.archived=true;await assert.rejects(updateDiscordThread(a,deps),/archived/);
+ await updateDiscordThread({...a,appliedTagIds:[],archived:false,dryRun:false,requestId:randomUUID(),expectedVersion:threadVersion(thread)},deps);assert.deepEqual(thread.applied_tags,[]);assert.equal(thread.thread_metadata.archived,false);
+ ignoreTags=true;await assert.rejects(updateDiscordThread({...a,dryRun:false,requestId:randomUUID(),expectedVersion:threadVersion(thread)},deps),/uncertain/);
+});
