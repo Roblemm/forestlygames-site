@@ -24,3 +24,6 @@ export const applicantReviewInput=z.object({threadId:id,action:z.enum(["rename",
 export const applicantNoteInput=z.object({threadId:id,note:z.string().trim().min(1).max(5000),...write}).strict();
 
 export const applicantCheckInput=z.object({threadId:id}).strict();
+
+export const discordPinsInput=channelReadInput.extend({before:z.iso.datetime({offset:true}).optional(),limit:z.number().int().min(1).max(50).default(50)});
+export const discordPinWriteInput=messageReadInput.extend({pinned:z.boolean(),expectedVersion:version,...write}).refine(a=>a.dryRun||!!a.expectedVersion,"Preview first and supply expectedVersion.");
