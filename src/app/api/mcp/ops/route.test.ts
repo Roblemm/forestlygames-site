@@ -9,7 +9,7 @@ test("operations endpoint rejects missing credentials and read credentials on wr
     const request = (token?: string, body = '{"operation":"project_update","input":{}}') => new Request("https://example.test/api/mcp/ops", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body });
     assert.equal((await POST(request())).status, 401);
     assert.equal((await POST(request("read-test"))).status, 403);
-    for (const operation of ["discord_change_member_role","roblox_api_request","discord_update_thread","forestly_review_applicant","forestly_add_applicant_note","payment_write", "group_role_change", "discord_add_reaction", "discord_post_message", "discord_create_thread", "discord_edit_message", "discord_delete_message"]) {
+    for (const operation of ["discord_set_message_pin","discord_change_member_role","roblox_api_request","discord_update_thread","forestly_review_applicant","forestly_add_applicant_note","payment_write", "group_role_change", "discord_add_reaction", "discord_post_message", "discord_create_thread", "discord_edit_message", "discord_delete_message"]) {
       assert.equal((await POST(request("read-test", JSON.stringify({ operation, input: {} })))).status, 403);
       assert.equal((await POST(request("write-test", JSON.stringify({ operation, input: {} })))).status, 400);
     }
