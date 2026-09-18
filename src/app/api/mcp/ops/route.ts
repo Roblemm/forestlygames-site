@@ -1,3 +1,4 @@
+import {listDiscordRoles,getDiscordMemberRoles,changeDiscordMemberRole} from "@/server/discord/mcp-roles";
 import {requestRobloxApi} from "@/server/roblox-api";
 import {channelReadInput} from "@/lib/discord-workspace-contract";
 import {liveChannel,getLiveDiscordMessage,listLiveDiscordMessages,listLiveChannels,listDiscordReactors} from "@/server/discord/mcp-live";
@@ -42,10 +43,13 @@ export async function POST(request: Request) {
   }
   catch { return json({ error: "Invalid JSON" }, 400); }
   if (!body || typeof body !== "object") return json({ error: "Invalid request" }, 400);
-  if (["roblox_api_request","discord_update_thread","forestly_review_applicant","forestly_add_applicant_note","discord_add_reaction", "discord_edit_message", "discord_delete_message", "discord_create_thread", "discord_post_message", "project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
+  if (["discord_change_member_role","roblox_api_request","discord_update_thread","forestly_review_applicant","forestly_add_applicant_note","discord_add_reaction", "discord_edit_message", "discord_delete_message", "discord_create_thread", "discord_post_message", "project_update", "payment_write", "payment_delete", "group_role_change", "commitment_create", "commitment_update", "commitment_delete", "resources_write", "funding_sources_write", "accounts_write", "projects_write"].includes(body.operation ?? "") && !canWrite) return json({ error: "Write authorization required" }, 403);
   try {
     let data: unknown;
     switch (body.operation) {
+      case "discord_list_roles":data=await listDiscordRoles(body.input);break;
+      case "discord_get_member_roles":data=await getDiscordMemberRoles(body.input);break;
+      case "discord_change_member_role":data=await changeDiscordMemberRole(body.input);break;
       case "roblox_api_request":data=await requestRobloxApi(body.input);break;
       case "discord_list_channels_live":data=await listLiveChannels(body.input);break;
       case "discord_get_channel":{const a=channelReadInput.parse(body.input);data=await liveChannel(a.channelId,a.guildId);break;}

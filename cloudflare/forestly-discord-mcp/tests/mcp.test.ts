@@ -101,6 +101,7 @@ test("project write grants cannot silently gain finance or Roblox writes", async
   let calls = 0;
   globalThis.fetch = async () => { calls++; return Response.json({ data: {} }); };
   const entries = [
+    {name:"discord_change_member_role",scope:"mcp:discord:write",arguments:{guildId:guild,userId:"100000000000000001",roleId:"100000000000000002",action:"add",requestId:"00000000-0000-4000-8000-000000000004",reason:"Owner requested assignment"}},
     { name:"roblox_api_request",scope:"mcp:roblox:write",arguments:{method:"GET",path:"/cloud/v2/universes/9560207033",reason:"Inspect requested universe",dryRun:false} },
     { name: "forestly_write_payment", scope: "mcp:finance:write", arguments: { kind: "create", paymentId: "00000000-0000-4000-8000-000000000001", projectId: "00000000-0000-4000-8000-000000000002", commitmentId: "00000000-0000-4000-8000-000000000003", requestId: "00000000-0000-4000-8000-000000000004", reason: "Owner requested record", currency: "USD", expectedRemaining: "50.00", values: { amount: "10.00", paidAt: "2026-09-01T00:00:00Z", status: "Recorded", method: null, reference: null, notes: null } } },
     { name: "roblox_change_group_role", scope: "mcp:roblox:write", arguments: { groupId: "7027091", userId: "123", roleId: "2", action: "assign", expectedRoles: [], requestId: "00000000-0000-4000-8000-000000000004", reason: "Owner requested role", dryRun: true } },
