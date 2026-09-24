@@ -1,0 +1,6 @@
+import assert from "node:assert/strict";import {test} from "node:test";import nacl from "tweetnacl";import {POST} from "./handler";
+test("signed commands, buttons and modals outside Teams are blocked before data access",async()=>{
+ const names=["DISCORD_PUBLIC_KEY","DISCORD_APPLICATION_ID","DISCORD_GUILD_ID"] as const;const saved=Object.fromEntries(names.map(n=>[n,process.env[n]]));const pair=nacl.sign.keyPair();process.env.DISCORD_PUBLIC_KEY=Buffer.from(pair.publicKey).toString("hex");process.env.DISCORD_APPLICATION_ID="1503803918654898348";process.env.DISCORD_GUILD_ID="000000000000000000";
+ try{for(const type of [2,3,5])for(const guild_id of [undefined,"1456519652279586992","1404468879534723072"]){const body=JSON.stringify({type,guild_id,id:"test",token:"test",data:{name:"budget",custom_id:"v:panel"}}),timestamp="123";const signature=Buffer.from(nacl.sign.detached(Buffer.from(timestamp+body),pair.secretKey)).toString("hex");const r=await POST(new Request("https://test/api/discord/interactions",{method:"POST",headers:{"x-signature-ed25519":signature,"x-signature-timestamp":timestamp},body}));const result=await r.json();assert.equal(result.type,4);assert.equal(result.data.flags,64);assert.match(result.data.content,/not enabled/);}}
+ finally{for(const n of names){if(saved[n]===undefined)delete process.env[n];else process.env[n]=saved[n];}}
+});

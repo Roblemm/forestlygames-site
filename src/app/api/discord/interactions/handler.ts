@@ -1,3 +1,4 @@
+import { allowsTrubooTeamsCommands } from "@/lib/truboo-servers";
 import { createHash } from "node:crypto";
 import { mutatePayment, paymentVersion, type PaymentValues } from "@/lib/budget/payment-mutations";
 ﻿import { after } from "next/server";
@@ -264,6 +265,7 @@ type DiscordInteraction = {
   type: number;
   id: string;
   token: string;
+  guild_id?: string;
   channel_id?: string;
   member?: { user?: { id: string } };
   user?: { id: string };
@@ -1477,7 +1479,12 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
   };
 }
 
+function canConfirmCoffeePayout(_userId: string | null, interaction: RawInteraction): boolean {
+  return !!_userId && isOwner(interaction);
+}
+
 export const __discordRouteTestHooks = {
+  canConfirmCoffeePayout,
   payMethodStep,
   budgetListView,
   buildHireCommitmentChoiceValue,
@@ -5683,6 +5690,10 @@ export async function POST(request: Request) {
 
   if (interaction.type === 1) {
     return Response.json({ type: 1 });
+  }
+
+  if (!allowsTrubooTeamsCommands(process.env, interaction.guild_id)) {
+    return Response.json({ type: RESPONSE_CHANNEL_MESSAGE, data: { flags: EPHEMERAL, content: "Truboo’s Teams commands and controls are not enabled in this server." } });
   }
 
   const uid = discordUserId(interaction);

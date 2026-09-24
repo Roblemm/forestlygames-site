@@ -99,6 +99,7 @@ describe("application bot ticket formatting", () => {
     assert.equal(inferDisplayNameFromThreadName("⭐-t2-jathcool-builder"), "jathcool");
     assert.equal(inferDisplayNameFromThreadName("🔵-jath-scripter"), "jath");
     assert.equal(inferDisplayNameFromThreadName("old-thread-name"), null);
+    assert.equal(inferDisplayNameFromThreadName("🔵-alex"), "alex");
   });
 
   it("parses existing tier/rating/role from review thread names", () => {

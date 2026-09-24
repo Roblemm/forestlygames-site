@@ -1,3 +1,4 @@
+import { extractTextAttachments, isTextAttachment } from "./text-attachments";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Guild, Message } from "discord.js";
 
@@ -28,6 +29,7 @@ export type DiscordRestChannel = {
   id: string;
   type: number;
   guild_id?: string;
+  last_message_id?: string | null;
   name?: string;
   parent_id?: string | null;
   thread_metadata?: { archived?: boolean; archive_timestamp?: string } | null;
@@ -157,12 +159,15 @@ function serializableAttachments(message: Message): Array<Record<string, unknown
   }));
 }
 
-/** Stores text and metadata only. Discord deletes intentionally do not remove archived rows. */
+/** Stores message text, text attachment contents and metadata. Discord deletes intentionally do not remove archived rows. */
 export async function archiveDiscordMessage(message: Message): Promise<void> {
   if (!message.guild || message.system || !archiveGuildIds(process.env).includes(message.guild.id)) return;
 
   const db = getDb();
   const parentChannelId = message.channel.isThread() ? message.channel.parentId : null;
+  const rawAttachments = serializableAttachments(message);
+  const prior = rawAttachments.some(isTextAttachment) ? await db.select({ attachments: discordArchivedMessages.attachments }).from(discordArchivedMessages).where(eq(discordArchivedMessages.id, message.id)).limit(1) : [];
+  const attachments = await extractTextAttachments(rawAttachments, message.channel.id, prior[0]?.attachments ?? []);
   await db
     .insert(discordArchivedMessages)
     .values({
@@ -175,7 +180,7 @@ export async function archiveDiscordMessage(message: Message): Promise<void> {
       authorDisplayName: message.member?.displayName ?? message.author.globalName,
       content: message.content ?? "",
       embeds: serializableEmbeds(message),
-      attachments: serializableAttachments(message),
+      attachments,
       referencedMessageId: message.reference?.messageId ?? null,
       createdAt: message.createdAt,
       editedAt: message.editedAt,
@@ -188,7 +193,7 @@ export async function archiveDiscordMessage(message: Message): Promise<void> {
         authorDisplayName: message.member?.displayName ?? message.author.globalName,
         content: message.content ?? "",
         embeds: serializableEmbeds(message),
-        attachments: serializableAttachments(message),
+        attachments,
         referencedMessageId: message.reference?.messageId ?? null,
         editedAt: message.editedAt,
         updatedAt: new Date(),
@@ -198,7 +203,7 @@ export async function archiveDiscordMessage(message: Message): Promise<void> {
 }
 
 /** Batch upsert: durable rows precede cursor advancement; stale REST reads cannot undo newer edits. */
-export async function archiveDiscordRestMessages(messages: DiscordRestMessage[], guildId: string, parentChannelId: string | null): Promise<number> {
+export async function archiveDiscordRestMessages(messages: DiscordRestMessage[], guildId: string, parentChannelId: string | null, deadline = Date.now() + 8000): Promise<number> {
   const values = messages.filter((message) => message.author?.id && ![7, 8, 9, 10, 11, 12].includes(message.type ?? 0)).map((message) => ({
     id: message.id, guildId, channelId: message.channel_id, parentChannelId,
     authorDiscordUserId: message.author!.id,
@@ -211,6 +216,10 @@ export async function archiveDiscordRestMessages(messages: DiscordRestMessage[],
     updatedAt: new Date(),
   }));
   if (!values.length) return 0;
+  const textRows = values.filter(row => row.attachments.some(isTextAttachment));
+  const prior = textRows.length ? await getDb().select({ id: discordArchivedMessages.id, attachments: discordArchivedMessages.attachments }).from(discordArchivedMessages).where(inArray(discordArchivedMessages.id, textRows.map(row => row.id))) : [];
+  const extractionDeadline = Math.min(deadline - 500, Date.now() + 8000);
+  for (const row of textRows) row.attachments = await extractTextAttachments(row.attachments, row.channelId, prior.find(p => p.id === row.id)?.attachments ?? [], extractionDeadline);
   await getDb().insert(discordArchivedMessages).values(values).onConflictDoUpdate({
     target: discordArchivedMessages.id,
     set: {

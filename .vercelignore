@@ -1,0 +1,6 @@
+# Independent Worker packages are deployed by Wrangler, not the website build.
+cloudflare/
+.env*
+.vercel/
+.next/
+node_modules/
