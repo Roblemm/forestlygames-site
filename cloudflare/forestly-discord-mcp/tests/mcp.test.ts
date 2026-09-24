@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { test, after } from "node:test";
+import { createMcpHandler } from "@modelcontextprotocol/server";
+import { neonConfig } from "@neondatabase/serverless";
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "node:fs";
+
+import { hooks } from "./runtime";
+const { createForestlyServer } = await import("../src/index");
+const queries: Array<{ query: string; params: unknown[] }> = [];
+const oldFetch = neonConfig.fetchFunction;
+neonConfig.fetchFunction = async (_url: unknown, init?: RequestInit) => {
+  queries.push(JSON.parse(String(init?.body)));
+  return Response.json({ fields: [], rows: [], rowCount: 0 });
+};
+after(() => { hooks.deregister(); neonConfig.fetchFunction = oldFetch; });
+const guild = "000000000000000000", other = "1456519652279586992";
+const env = { DATABASE_URL: "postgresql://test:test@localhost/test", DISCORD_GUILD_ID: guild, DISCORD_ARCHIVE_GUILD_IDS: `${guild},${other}` };
+const handler = createMcpHandler(() => createForestlyServer(env as Parameters<typeof createForestlyServer>[0]), { legacy: "stateless", responseMode: "auto" });
+async function rpc(method: string, params: unknown = {}) {
+  const response = await handler.fetch(new Request("https://example.test/mcp", {
+    method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-03-26" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  }));
+  const body = await response.text();
+  assert.equal(response.status, 200, body);
+  return JSON.parse(body.startsWith("event:") ? body.split("data: ")[1].trim() : body);
+}
+
+test("existing tool names and omitted-guild inputs remain compatible", async () => {
+  const list = await rpc("tools/list");
+  const names = list.result.tools.map((tool: { name: string }) => tool.name);
+  for (const name of ["discord_archive_list_channels", "discord_archive_search", "discord_archive_timeline", "discord_archive_sync_status", "discord_archive_list_guilds", "roblox_list_experiences", "roblox_get_experience"]) assert.ok(names.includes(name));
+  for (const [name, args] of [
+    ["discord_archive_list_channels", {}], ["discord_archive_search", { query: "release" }],
+    ["discord_archive_timeline", { start: "2026-09-01T00:00:00Z" }], ["discord_archive_sync_status", {}],
+  ] as const) {
+    queries.length = 0;
+    const result = await rpc("tools/call", { name, arguments: args });
+    assert.ok(!result.result.isError, JSON.stringify(result));
+    assert.ok(queries.some((q) => q.params.includes(guild)));
+    assert.ok(!queries.some((q) => q.params.includes(other)));
+  }
+});
+test("unapproved guild is rejected before any database query", async () => {
+  queries.length = 0;
+  const result = await rpc("tools/call", { name: "discord_archive_search", arguments: { query: "payment", guildId: "123456789012345678" } });
+  assert.equal(result.result.isError, true);
+  assert.equal(queries.length, 0);
+});
+test("explicit approved guild is applied to the query", async () => {
+  queries.length = 0;
+  const result = await rpc("tools/call", { name: "discord_archive_list_channels", arguments: { guildId: other } });
+  assert.ok(!result.result.isError);
+  assert.ok(queries[0].params.includes(other));
+});
+
+test("live read-only Roblox tool returns real watchlist experience through MCP", { skip: process.env.FORESTLY_LIVE_ROBLOX_TEST !== "true" }, async () => {
+  const result = await rpc("tools/call", { name: "roblox_get_experience", arguments: { universeId: "9848348280" } });
+  assert.ok(!result.result.isError, JSON.stringify(result));
+  const data = result.result.structuredContent.data;
+  assert.equal(data.universeId, "9848348280");
+  assert.equal(typeof data.visits, "number");
+  console.log(JSON.stringify({ universeId: data.universeId, name: data.name, visits: data.visits, currentPlayers: data.currentPlayers, observedAt: data.observedAt }));
+});
+
+test("SQL pagination retrieves every matching message once, including equal and microsecond timestamps", async () => {
+  const pg = new PGlite();
+  const saved = neonConfig.fetchFunction;
+  try {
+    await pg.exec(readFileSync("drizzle/0021_discord_message_archive.sql", "utf8"));
+    await pg.exec(`create table discord_channels(id text primary key,name text,parent_name text);
+      insert into discord_archived_messages(id,guild_id,channel_id,author_discord_user_id,content,created_at,first_archived_at)
+      select (100000000000000000::bigint+i)::text,'${guild}','channel','author','project evidence',
+      '2026-09-01'::timestamptz + (i/3)*interval '1 microsecond','2026-01-01' from generate_series(1,1201) i;
+      insert into discord_archived_messages(id,guild_id,channel_id,author_discord_user_id,content,created_at,first_archived_at)
+      values ('200000000000000000','${other}','channel','author','project evidence','2026-09-01','2026-01-01');`);
+    neonConfig.fetchFunction = async (_url: unknown, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body));
+      const result = await pg.query(request.query, request.params);
+      return Response.json({ fields: result.fields, rows: result.rows.map((row) => result.fields.map((field) => {
+        const value = (row as Record<string, unknown>)[field.name];
+        if (value == null) return null;
+        if (field.dataTypeID === 3802) return JSON.stringify(value);
+        return value instanceof Date ? value.toISOString() : String(value);
+      })), rowCount: result.rows.length });
+    };
+    for (const name of ["discord_archive_timeline", "discord_archive_search"]) {
+      const base = name.endsWith("timeline") ? { start: "2026-09-01T00:00:00Z", end: "2026-09-02T00:00:00Z", limit: 500 } : { query: "project", limit: 200 };
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      let pages = 0;
+      do {
+        const response = await rpc("tools/call", { name, arguments: { ...base, ...(cursor ? { cursor } : {}) } });
+        assert.ok(!response.result.isError, JSON.stringify(response));
+        const page = response.result.structuredContent.data;
+        ids.push(...page.messages.map((message: { id: string }) => message.id));
+        assert.equal(page.hasMore, page.nextCursor !== null);
+        cursor = page.nextCursor;
+        if (++pages > 10) assert.fail("Pagination failed to terminate");
+      } while (cursor);
+      assert.equal(ids.length, 1201);
+      assert.equal(new Set(ids).size, 1201);
+      assert.ok(!ids.includes("200000000000000000"));
+    }
+    const first = await rpc("tools/call", { name: "discord_archive_search", arguments: { query: "project", limit: 50 } });
+    const cursor = first.result.structuredContent.data.nextCursor;
+    const wrong = await rpc("tools/call", { name: "discord_archive_search", arguments: { query: "payment", cursor } });
+    assert.equal(wrong.result.isError, true);
+  } finally { neonConfig.fetchFunction = saved; await pg.close(); }
+});

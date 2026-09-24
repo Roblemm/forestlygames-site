@@ -14,6 +14,7 @@
     "db:push": "drizzle-kit push",
     "db:seed": "tsx scripts/seed.ts",
     "discord:mcp": "tsx scripts/discord-archive-mcp.ts",
+    "discord:refresh-payment-initiation-messages": "tsx scripts/refresh-payment-initiation-messages.ts",
     "discord:application:join-threads": "tsx scripts/join-application-threads.ts",
     "discord:application:register": "tsx scripts/register-application-commands.ts",
     "discord:register": "tsx scripts/register-discord-commands.ts",

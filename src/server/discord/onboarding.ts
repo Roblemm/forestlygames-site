@@ -405,6 +405,22 @@ function fmtUsd(amount: number): string {
   return `$${Math.round(amount).toLocaleString("en-US")}`;
 }
 
+function normalizePaymentCurrency(value: string | null | undefined): "USD" | "ROBUX" {
+  return String(value ?? "USD").trim().toUpperCase() === "ROBUX" ? "ROBUX" : "USD";
+}
+
+function fmtPayment(amount: number, currency: string | null | undefined): string {
+  return normalizePaymentCurrency(currency) === "ROBUX"
+    ? `${Math.round(amount).toLocaleString("en-US")} Robux`
+    : fmtUsd(amount);
+}
+
+function paymentRoute(currency: string | null | undefined): string {
+  return normalizePaymentCurrency(currency) === "ROBUX"
+    ? "Roblox Group payout"
+    : "PayPal, Wise, or crypto via Solana";
+}
+
 export function buildAgreementThreadName(personLabel: string, role: string | null | undefined): string {
   const person = personLabel.trim() || "hire";
   const roleLabel = (role ?? "").trim();
@@ -909,12 +925,12 @@ export function onboardingThreadWelcomePayload(input: {
       embeds: [
         embed({
           title: "Welcome to the channel",
-          description: `Welcome to the channel, <@${input.personId}>. Before we begin, please confirm which supported payment method you can use: **PayPal, Wise, or crypto via Solana**.`,
+          description: `Welcome to the channel, <@${input.personId}>. Before we begin, please confirm which supported payment method you can use: **PayPal, Wise, crypto via Solana, or Robux through a Roblox Group**.`,
           color: COLOR.azure,
           fields: [
             {
               name: "Payment question (required)",
-              value: "Do you have PayPal, Wise, or a Solana wallet? Reply with every option you can use.",
+              value: "Do you have PayPal, Wise, a Solana wallet, or access to receive Robux through a Roblox Group? Reply with every option you can use.",
             },
           ],
         }),
@@ -1175,7 +1191,13 @@ export async function buildAgreementTermsModal(
       {
         type: 1,
         components: [
-          { type: 4, custom_id: "amount", label: "Payment (USD)", style: 1, required: true, max_length: 24, placeholder: "400 or 1,250.00" },
+          { type: 4, custom_id: "amount", label: "Payment amount", style: 1, required: true, max_length: 24, placeholder: "400 or 1,250.00" },
+        ],
+      },
+      {
+        type: 1,
+        components: [
+          { type: 4, custom_id: "currency", label: "Payment currency (USD or Robux)", style: 1, required: true, max_length: 5, placeholder: "USD or Robux" },
         ],
       },
       {
@@ -1203,13 +1225,14 @@ export async function handleAgreementTermsSubmit(i: RawInteraction): Promise<Pay
 
   const role = modalValue(i, "role");
   const amount = parseUsd(modalValue(i, "amount"));
+  const currency = normalizePaymentCurrency(modalValue(i, "currency"));
   const dueDate = parseDate(modalValue(i, "due_date"));
   const notes = modalValue(i, "notes") || null;
 
   if (!role || !amount || !dueDate) {
     return ephemeral({
       title: "Check the terms",
-      description: "Role, a positive USD amount and a valid YYYY-MM-DD deadline are all required.",
+      description: "Role, a positive amount, a payment currency (USD or Robux), and a valid YYYY-MM-DD deadline are all required.",
       color: COLOR.gold,
     });
   }
@@ -1229,6 +1252,7 @@ export async function handleAgreementTermsSubmit(i: RawInteraction): Promise<Pay
       openRoleId,
       proposedRole: role,
       proposedAmountUsd: amount.toFixed(2),
+      proposedCurrency: currency,
       proposedDueDate: dueDate,
       notes: notes ?? undefined,
       status: "awaiting_signoff",
@@ -1255,6 +1279,7 @@ export async function handleAgreementTermsSubmit(i: RawInteraction): Promise<Pay
     projectName: project?.project.name ?? "project",
     role,
     amount,
+    currency,
     dueDate,
     notes,
     hireAgreed: false,
@@ -1287,6 +1312,7 @@ function signoffPayload(opts: {
   projectName: string;
   role: string;
   amount: number;
+  currency: string;
   dueDate: string;
   notes: string | null;
   hireAgreed: boolean;
@@ -1297,9 +1323,9 @@ function signoffPayload(opts: {
   const mark = (ok: boolean) => (ok ? "✅" : "⬜");
   const fields = [
     { name: "Role", value: opts.role, inline: true },
-    { name: "Payment", value: fmtUsd(opts.amount), inline: true },
+    { name: "Payment", value: fmtPayment(opts.amount, opts.currency), inline: true },
     { name: "Deadline", value: opts.dueDate, inline: true },
-    { name: "Payout method", value: "Hire must be able to receive payment through PayPal, Wise, or crypto via Solana.", inline: false },
+    { name: "Payout method", value: `Hire must be able to receive payment through ${paymentRoute(opts.currency)}.`, inline: false },
   ];
   if (opts.notes) fields.push({ name: "Details", value: opts.notes.slice(0, 1024), inline: false });
   fields.push({
@@ -1562,6 +1588,7 @@ export async function runOnboardingComponent(customId: string, i?: RawInteractio
     projectName: project?.project.name ?? "project",
     role: ctx.agreement.proposedRole ?? ctx.onboarding.role ?? "Developer",
     amount: Number(ctx.agreement.proposedAmountUsd ?? 0),
+    currency: normalizePaymentCurrency(ctx.agreement.proposedCurrency),
     dueDate: ctx.agreement.proposedDueDate ?? "",
     notes: ctx.agreement.notes ?? null,
     hireAgreed,
@@ -1624,6 +1651,7 @@ async function finalizeAgreement(ctx: SignoffContext): Promise<void> {
     position: roleLabel,
   });
   const amount = Number(agreement.proposedAmountUsd ?? 0);
+  const currency = normalizePaymentCurrency(agreement.proposedCurrency);
   const project = await getProjectById(onboarding.projectId);
   const reviewDefault = agreement.evidence?.reviewDefault === "review_done" ? "review_done" : "needs_review";
 
@@ -1635,6 +1663,7 @@ async function finalizeAgreement(ctx: SignoffContext): Promise<void> {
       projectId: onboarding.projectId,
       personLabel,
       amount: amount.toFixed(2),
+      currency,
       dueDate: agreement.proposedDueDate ?? null,
       status: "APPROVED",
       publicCode,

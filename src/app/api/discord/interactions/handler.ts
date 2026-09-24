@@ -51,7 +51,6 @@ import {
   type DiscordProjectCommitmentRow,
 } from "@/lib/budget/queries";
 import { syncCommitmentPaidStatusFromLedger } from "@/lib/budget/payment-ledger";
-import { replacePendingPayment } from "@/lib/budget/pending-payments";
 import {
   composeDiscordCommitmentLabel,
   describeDiscordCommitmentIdentity,
@@ -139,7 +138,7 @@ const MODAL_PROJECT_ADD_PREFIX = "m:project:add:";
 const MODAL_PROJECT_EDIT_PREFIX = "m:project:edit:";
 const MODAL_COMMITMENTS_SEARCH_PREFIX = "m:commitments:search:";
 const MODAL_INITIATE_DETAILS_PREFIX = "m:initiate:details:";
-const COFFEE_DISCORD_USER_ID = "584679506938429443";
+const OWNER_MENTION_ROLE_ID = process.env.ONBOARDING_OWNER_MENTION_ROLE_ID ?? "850543724022595654";
 const PENDING_BOARD_CHANNEL_ID = "1525637524138233977";
 
 const PAY_METHOD_MANUAL = "__manual__";
@@ -3282,6 +3281,9 @@ type PaymentInitiationView = {
   coffeeNotifiedAt: Date | null;
   coffeePaidAt: Date | null;
   coffeePaidByDiscordUserId: string | null;
+  ownerNotifiedAt: Date | null;
+  ownerCompletedAt: Date | null;
+  ownerCompletedByDiscordUserId: string | null;
   status: string;
   createdAt: Date;
   updatedAt: Date;
@@ -3524,6 +3526,9 @@ async function getPaymentInitiationById(initiationId: string): Promise<PaymentIn
       coffeeNotifiedAt: paymentInitiations.coffeeNotifiedAt,
       coffeePaidAt: paymentInitiations.coffeePaidAt,
       coffeePaidByDiscordUserId: paymentInitiations.coffeePaidByDiscordUserId,
+      ownerNotifiedAt: paymentInitiations.ownerNotifiedAt,
+      ownerCompletedAt: paymentInitiations.ownerCompletedAt,
+      ownerCompletedByDiscordUserId: paymentInitiations.ownerCompletedByDiscordUserId,
       status: paymentInitiations.status,
       createdAt: paymentInitiations.createdAt,
       updatedAt: paymentInitiations.updatedAt,
@@ -3546,20 +3551,21 @@ async function getPaymentInitiationById(initiationId: string): Promise<PaymentIn
   };
 }
 
-function paymentInitiationReadyForCoffee(initiation: PaymentInitiationView): boolean {
-  return !!initiation.hireProvidedAt && !!initiation.ownerApprovedAt && !initiation.coffeePaidAt;
+function paymentInitiationReadyForOwner(initiation: PaymentInitiationView): boolean {
+  return !!initiation.hireProvidedAt && !!initiation.ownerApprovedAt && !initiation.ownerCompletedAt;
 }
 
-type PaymentInitiationMethod = "paypal" | "wise" | "solana" | "other";
+type PaymentInitiationMethod = "paypal" | "wise" | "solana" | "robux" | "other";
 
 function parsePaymentInitiationMethod(value: string): PaymentInitiationMethod | null {
-  return value === "paypal" || value === "wise" || value === "solana" || value === "other" ? value : null;
+  return value === "paypal" || value === "wise" || value === "solana" || value === "robux" || value === "other" ? value : null;
 }
 
 function paymentInitiationMethodLabel(method: PaymentInitiationMethod): string {
   if (method === "paypal") return "PayPal";
   if (method === "wise") return "Wise";
   if (method === "solana") return "Crypto via Solana";
+  if (method === "robux") return "Robux via Roblox Group";
   return "Other";
 }
 
@@ -3569,8 +3575,8 @@ function buildPaymentInitiationMessage(
   initiation: PaymentInitiationView,
 ): DiscordPayload {
   const hireDone = !!initiation.hireProvidedAt;
-  const ownerDone = !!initiation.ownerApprovedAt;
-  const coffeeDone = !!initiation.coffeePaidAt;
+  const ownerApproved = !!initiation.ownerApprovedAt;
+  const ownerCompleted = !!initiation.ownerCompletedAt;
   const activeAmount = item.pending > 0.005 ? item.pending : item.remaining;
   const detailsPreview = initiation.hirePaymentDetails?.trim()
     ? clip(initiation.hirePaymentDetails.trim(), 300)
@@ -3581,14 +3587,14 @@ function buildPaymentInitiationMessage(
       makeEmbed(ctx, {
         title: `Initiate payment · ${clip(commitmentDisplayName(item.personLabel, 60), 80)}`,
         description: "Live payment status. This card updates as each payout step is completed.",
-        color: coffeeDone ? COLOR_CANOPY : paymentInitiationReadyForCoffee(initiation) ? COLOR_GOLD : COLOR_FOREST,
+        color: ownerCompleted ? COLOR_CANOPY : paymentInitiationReadyForOwner(initiation) ? COLOR_GOLD : COLOR_FOREST,
         fields: [
           { name: "Commitment", value: item.publicCode ? `${commitmentDisplayName(item.personLabel, 40)}\n\`${item.publicCode}\`` : commitmentDisplayName(item.personLabel, 40), inline: true },
           { name: "Project", value: clip(item.projectName, 40), inline: true },
           { name: "Payment amount", value: fmtCompactUsd(activeAmount), inline: true },
           { name: "1. Hire details", value: hireDone ? `✅ <@${initiation.hireDiscordUserId}> entered payment details.` : `⬜ Waiting on <@${initiation.hireDiscordUserId}>`, inline: false },
-          { name: "2. Owner approval", value: ownerDone ? `✅ Approved by <@${initiation.ownerApprovedByDiscordUserId ?? ""}>.` : "⬜ Waiting on owner approval", inline: false },
-          { name: "3. Coffee payout", value: coffeeDone ? `✅ Paid by <@${initiation.coffeePaidByDiscordUserId ?? COFFEE_DISCORD_USER_ID}>.` : paymentInitiationReadyForCoffee(initiation) ? `🟨 Waiting on <@${COFFEE_DISCORD_USER_ID}> to mark paid.` : "⬜ Waiting until steps 1 and 2 are done", inline: false },
+          { name: "2. Owner approval", value: ownerApproved ? `✅ Approved by <@${initiation.ownerApprovedByDiscordUserId ?? ""}>.` : "⬜ Waiting on owner approval", inline: false },
+          { name: "3. Owner completion", value: ownerCompleted ? `✅ Completed by <@${initiation.ownerCompletedByDiscordUserId ?? "owner"}>.` : paymentInitiationReadyForOwner(initiation) ? "🟨 Waiting on an owner to mark payment complete." : "⬜ Waiting until steps 1 and 2 are done", inline: false },
           { name: "Payment details", value: detailsPreview, inline: false },
         ],
         ...thumbnail(ctx, ASSET_LOGO),
@@ -3596,9 +3602,9 @@ function buildPaymentInitiationMessage(
     ],
     components: [
       row(
-        button({ id: `initiate:details:${initiation.id}`, label: "Enter payment details", style: hireDone ? BTN_SUCCESS : BTN_PRIMARY, emoji: "📝", disabled: coffeeDone }),
-        button({ id: `initiate:owner:${initiation.id}`, label: ownerDone ? "Owner approved" : "Owner approve", style: ownerDone ? BTN_SUCCESS : BTN_SECONDARY, emoji: "✅", disabled: coffeeDone }),
-        button({ id: `initiate:paid:${initiation.id}`, label: coffeeDone ? "Paid by Coffee" : "Mark paid by Coffee", style: coffeeDone ? BTN_SUCCESS : BTN_SECONDARY, emoji: "☕", disabled: !paymentInitiationReadyForCoffee(initiation) || coffeeDone }),
+        button({ id: `initiate:details:${initiation.id}`, label: "Enter payment details", style: hireDone ? BTN_SUCCESS : BTN_PRIMARY, emoji: "📝", disabled: ownerCompleted }),
+        button({ id: `initiate:owner:${initiation.id}`, label: ownerApproved ? "Owner approved" : "Owner approve", style: ownerApproved ? BTN_SUCCESS : BTN_SECONDARY, emoji: "✅", disabled: ownerCompleted }),
+        button({ id: `initiate:paid:${initiation.id}`, label: ownerCompleted ? "Payment complete" : "Mark payment complete", style: ownerCompleted ? BTN_SUCCESS : BTN_SECONDARY, emoji: "✅", disabled: !paymentInitiationReadyForOwner(initiation) || ownerCompleted }),
       ),
     ],
   };
@@ -3618,8 +3624,8 @@ function paymentInitiationInstructionsMessage(
         fields: [
           { name: "1. Hire details", value: "The hire selects **Enter payment details** on the live status card and supplies their payment information.", inline: false },
           { name: "2. Owner approval", value: "An owner verifies the details and selects **Owner approve**.", inline: false },
-          { name: "3. Coffee payout", value: "Coffee sends the payment and selects **Mark paid by Coffee**.", inline: false },
-          { name: "Payment standard", value: "PayPal, Wise, or crypto via Solana. Use Other only when none of the supported methods work.", inline: false },
+          { name: "3. Owner completion", value: "An owner sends or verifies the payment and selects **Mark payment complete**.", inline: false },
+          { name: "Payment standard", value: "Use one of the supported methods shown when the hire enters payment details. Use Other only when none of the supported methods work.", inline: false },
         ],
         ...thumbnail(ctx, ASSET_LOGO),
       }),
@@ -3628,17 +3634,17 @@ function paymentInitiationInstructionsMessage(
   };
 }
 
-function paymentInitiationMethodPrompt(initiationId: string, ctx: ViewCtx): DiscordPayload {
+function paymentInitiationMethodPrompt(initiationId: string, ctx: ViewCtx, allowRobux: boolean): DiscordPayload {
   return {
     flags: EPHEMERAL,
     embeds: [
       makeEmbed(ctx, {
         title: "Choose payment method",
         description:
-          "Enter your payment details. We accept PayPal, Wise, or crypto via Solana. Please include your preferred method and the exact account or wallet information needed to send payment.",
+          "Enter your payment details. We accept PayPal, Wise, crypto via Solana, or Robux through a Roblox Group. Please include the exact account, wallet, or Roblox Group information needed to send payment.",
         color: COLOR_AZURE,
         fields: [
-          { name: "Supported methods", value: "PayPal, Wise, or crypto via Solana", inline: true },
+          { name: "Supported methods", value: allowRobux ? "PayPal, Wise, crypto via Solana, or Robux via Roblox Group" : "PayPal, Wise, or crypto via Solana", inline: true },
           { name: "Exception", value: "Use Other only if none of the supported methods work for you.", inline: true },
           { name: "Links", value: "If your payment method supports links, you can paste the direct payment link.", inline: false },
         ],
@@ -3649,6 +3655,7 @@ function paymentInitiationMethodPrompt(initiationId: string, ctx: ViewCtx): Disc
         button({ id: `initiate:method:${initiationId}:paypal`, label: "PayPal", style: BTN_PRIMARY }),
         button({ id: `initiate:method:${initiationId}:wise`, label: "Wise", style: BTN_PRIMARY }),
         button({ id: `initiate:method:${initiationId}:solana`, label: "Solana crypto", style: BTN_PRIMARY }),
+        ...(allowRobux ? [button({ id: `initiate:method:${initiationId}:robux`, label: "Robux Group", style: BTN_PRIMARY })] : []),
         button({ id: `initiate:method:${initiationId}:other`, label: "Other", style: BTN_SECONDARY }),
       ),
     ],
@@ -3675,6 +3682,8 @@ function paymentInitiationStructuredModal(
           ? "Wise email, payment link, or exact recipient details"
           : method === "solana"
             ? "Solana wallet address (base58)"
+            : method === "robux"
+              ? "Roblox username and Roblox Group payout details"
             : "Exact details needed to send payment";
 
   return {
@@ -3893,7 +3902,7 @@ async function createPaymentInitiationAction(
   const [existing] = await db
     .select({ id: paymentInitiations.id })
     .from(paymentInitiations)
-    .where(and(eq(paymentInitiations.commitmentId, item.id), isNull(paymentInitiations.coffeePaidAt)))
+    .where(and(eq(paymentInitiations.commitmentId, item.id), isNull(paymentInitiations.ownerCompletedAt)))
     .limit(1);
   if (existing?.id) {
     const initiation = await getPaymentInitiationById(existing.id);
@@ -4877,31 +4886,22 @@ async function handleModalSubmit(interaction: DiscordInteraction, ctx: ViewCtx):
   return errorPayload(ctx, "Unknown form", "That modal is not recognized by the budget bot.", COLOR_GOLD);
 }
 
-async function maybeNotifyCoffeeAboutInitiation(initiationId: string): Promise<void> {
+async function maybeNotifyOwnerAboutInitiation(initiationId: string): Promise<void> {
   const initiation = await getPaymentInitiationById(initiationId);
-  if (!initiation || !paymentInitiationReadyForCoffee(initiation) || initiation.coffeeNotifiedAt) return;
+  if (!initiation || !paymentInitiationReadyForOwner(initiation) || initiation.ownerNotifiedAt) return;
   const item = await findDiscordCommitment(initiation.commitmentId);
   if (!item) return;
   const db = getDb();
 
-  await replacePendingPayment(db, {
-    commitmentId: initiation.commitmentId,
-    amount: item.remaining.toFixed(2),
-    paidAt: new Date(),
-    method: "Coffee",
-    notes: initiation.hirePaymentDetails?.trim() ? `Initiated payout details: ${initiation.hirePaymentDetails.trim()}` : "Initiated payout",
-  });
-
   await discordBotWrite(`/channels/${initiation.channelId}/messages`, "POST", {
-    content: `<@${COFFEE_DISCORD_USER_ID}> payment is ready to send for **${commitmentDisplayName(item.personLabel, 60)}** on **${clip(item.projectName, 60)}**. Once paid, use the button above to mark it complete.`,
-    allowed_mentions: { users: [COFFEE_DISCORD_USER_ID], parse: [] },
+    content: `<@&${OWNER_MENTION_ROLE_ID}> payment is ready for **${commitmentDisplayName(item.personLabel, 60)}** on **${clip(item.projectName, 60)}**. An owner can send or verify it, then mark payment complete above.`,
+    allowed_mentions: { roles: [OWNER_MENTION_ROLE_ID], parse: [] },
   });
 
   await db
     .update(paymentInitiations)
-    .set({ coffeeNotifiedAt: new Date(), status: "awaiting_coffee", updatedAt: new Date() })
+    .set({ ownerNotifiedAt: new Date(), status: "awaiting_owner_completion", updatedAt: new Date() })
     .where(eq(paymentInitiations.id, initiationId));
-  void syncPendingPaymentsBoard();
 }
 
 async function handlePaymentInitiationDetailsModal(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
@@ -4909,6 +4909,8 @@ async function handlePaymentInitiationDetailsModal(interaction: DiscordInteracti
   const [initiationId, methodRaw] = customPayload.split(":");
   const initiation = await getPaymentInitiationById(initiationId);
   if (!initiation) return errorPayload(ctx, "Initiation not found", "That payment initiation no longer exists.", COLOR_GOLD);
+  const commitment = await findDiscordCommitment(initiation.commitmentId);
+  if (!commitment) return errorPayload(ctx, "Commitment not found", "That payment commitment no longer exists.", COLOR_GOLD);
   if (ctx.userId !== initiation.hireDiscordUserId) {
     return errorPayload(ctx, "Not your button", "Only the hire on this commitment can enter payment details.", COLOR_GOLD);
   }
@@ -4917,6 +4919,9 @@ async function handlePaymentInitiationDetailsModal(interaction: DiscordInteracti
   const chosenMethod = parsePaymentInitiationMethod(methodRaw ?? "");
   if (!chosenMethod) {
     return errorPayload(ctx, "Unsupported method", "Choose PayPal, Wise, crypto via Solana, or Other.", COLOR_GOLD);
+  }
+  if (chosenMethod === "robux" && commitment.currency !== "ROBUX") {
+    return errorPayload(ctx, "Robux unavailable", "Robux via Roblox Group is only available for Robux commitments.", COLOR_GOLD);
   }
   const preferredMethod = (values.method ?? "").trim() || paymentInitiationMethodLabel(chosenMethod);
   const paymentTarget = (values.payment_target ?? "").trim();
@@ -4936,12 +4941,12 @@ async function handlePaymentInitiationDetailsModal(interaction: DiscordInteracti
     .set({
       hirePaymentDetails: details,
       hireProvidedAt: new Date(),
-      status: initiation.ownerApprovedAt ? "awaiting_coffee" : "awaiting_owner",
+      status: initiation.ownerApprovedAt ? "awaiting_owner_completion" : "awaiting_owner",
       updatedAt: new Date(),
     })
     .where(eq(paymentInitiations.id, initiationId));
 
-  await maybeNotifyCoffeeAboutInitiation(initiationId);
+  await maybeNotifyOwnerAboutInitiation(initiationId);
 
   const updated = await getPaymentInitiationById(initiationId);
   const item = updated ? await findDiscordCommitment(updated.commitmentId) : null;
@@ -5570,6 +5575,89 @@ async function safeRender<T>(builder: () => Promise<T> | T, fallback: () => T): 
 
 /* ---------- main handler ---------- */
 
+export async function triggerDiscordAutomation(input: {
+  kind: "onboarding" | "payment_initiation";
+  channelId: string;
+  actorId: string;
+  personId?: string;
+  personLabel?: string;
+  commitmentId?: string;
+  requestId?: string;
+}): Promise<{ kind: string; posted: boolean; payload?: DiscordPayload; messageId?: string; detail: string }> {
+  const ctx: ViewCtx = {
+    requestId: input.requestId ?? `mcp-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    assetBase: process.env.PUBLIC_SITE_URL?.trim().replace(/\/$/, "") || null,
+    userId: input.actorId,
+    channelId: input.channelId,
+  };
+
+  if (input.kind === "payment_initiation") {
+    if (!input.commitmentId) throw new Error("commitmentId is required for payment_initiation.");
+    const payload = await createPaymentInitiationAction(input.commitmentId, input.channelId, ctx);
+    return { kind: input.kind, posted: true, payload, detail: "Payment initiation flow posted by the MCP." };
+  }
+
+  if (!input.personId || !input.personLabel) throw new Error("personId and personLabel are required for onboarding.");
+  const rawInteraction: RawInteraction = {
+    type: 2,
+    id: ctx.requestId ?? "mcp-trigger",
+    token: "mcp-trigger",
+    guild_id: process.env.DISCORD_GUILD_ID,
+    channel_id: input.channelId,
+    user: { id: input.actorId, username: input.actorId },
+    member: { roles: [process.env.ONBOARDING_OWNER_ROLE_ID ?? "1491942285393399868"] },
+    data: {
+      name: "onboard",
+      options: [{ name: "person", type: 6, value: input.personId }],
+      resolved: { users: { [input.personId]: { id: input.personId, username: input.personLabel } } },
+    },
+  };
+  const payload = (await handleOnboardingCommand("onboard", rawInteraction)) as unknown as DiscordPayload;
+  const posted = await discordBotWrite(`/channels/${input.channelId}/messages`, "POST", {
+    content: payload.content,
+    embeds: payload.embeds,
+    components: payload.components,
+    allowed_mentions: payload.allowed_mentions,
+  });
+  return { kind: input.kind, posted: Boolean(posted?.id), payload, messageId: posted?.id, detail: "Onboarding project picker posted by the MCP." };
+}
+
+export async function refreshActivePaymentInitiationMessages(): Promise<{ refreshed: number; skipped: number }> {
+  const db = getDb();
+  const rows = await db
+    .select({ id: paymentInitiations.id, messageId: paymentInitiations.messageId, channelId: paymentInitiations.channelId })
+    .from(paymentInitiations)
+    .where(isNull(paymentInitiations.ownerCompletedAt));
+  let refreshed = 0;
+  let skipped = 0;
+  for (const row of rows) {
+    if (!row.messageId) {
+      skipped++;
+      continue;
+    }
+    const initiation = await getPaymentInitiationById(row.id);
+    const item = initiation ? await findDiscordCommitment(initiation.commitmentId) : null;
+    if (!initiation || !item) {
+      skipped++;
+      continue;
+    }
+    const payload = buildPaymentInitiationMessage(
+      { assetBase: process.env.PUBLIC_SITE_URL?.trim().replace(/\/$/, "") || null, userId: "system", channelId: row.channelId },
+      item,
+      initiation,
+    );
+    const updated = await discordBotWrite(`/channels/${row.channelId}/messages/${row.messageId}`, "PATCH", {
+      content: "Live payment status",
+      embeds: payload.embeds,
+      components: payload.components,
+      allowed_mentions: { parse: [] },
+    });
+    if (updated) refreshed++;
+    else skipped++;
+  }
+  return { refreshed, skipped };
+}
+
 export async function POST(request: Request) {
   const publicKey = process.env.DISCORD_PUBLIC_KEY;
   const applicationId = process.env.DISCORD_APPLICATION_ID;
@@ -5802,7 +5890,7 @@ export async function POST(request: Request) {
         if (ctx.userId !== initiation.hireDiscordUserId) {
           return ephemeralMessageResponse(errorPayload(ctx, "Not your button", "Only the hire on this commitment can enter payment details.", COLOR_GOLD));
         }
-        return ephemeralMessageResponse(paymentInitiationMethodPrompt(initiation.id, ctx));
+        return ephemeralMessageResponse(paymentInitiationMethodPrompt(initiation.id, ctx, item.currency === "ROBUX"));
       }
 
       if (action === "method") {
@@ -5812,6 +5900,9 @@ export async function POST(request: Request) {
         const method = parsePaymentInitiationMethod(raw.split(":")[3] ?? "");
         if (!method) {
           return ephemeralMessageResponse(errorPayload(ctx, "Invalid method", "Pick PayPal, Wise, crypto via Solana, or Other.", COLOR_GOLD));
+        }
+        if (method === "robux" && item.currency !== "ROBUX") {
+          return ephemeralMessageResponse(errorPayload(ctx, "Robux unavailable", "Robux via Roblox Group is only available for Robux commitments.", COLOR_GOLD));
         }
         return modalResponse(paymentInitiationStructuredModal(initiation.id, method));
       }
@@ -5826,30 +5917,31 @@ export async function POST(request: Request) {
           .set({
             ownerApprovedAt: new Date(),
             ownerApprovedByDiscordUserId: ctx.userId,
-            status: initiation.hireProvidedAt ? "awaiting_coffee" : "awaiting_owner",
+            status: initiation.hireProvidedAt ? "awaiting_owner_completion" : "awaiting_owner",
             updatedAt: new Date(),
           })
           .where(eq(paymentInitiations.id, initiation.id));
-        await maybeNotifyCoffeeAboutInitiation(initiation.id);
+        await maybeNotifyOwnerAboutInitiation(initiation.id);
         const updated = await getPaymentInitiationById(initiation.id);
         return updateMessageResponse(buildPaymentInitiationMessage(ctx, item, updated ?? initiation));
       }
 
       if (action === "paid") {
-        if (ctx.userId !== COFFEE_DISCORD_USER_ID) {
-          return ephemeralMessageResponse(errorPayload(ctx, "Coffee only", "Only Coffee can mark this payment as paid.", COLOR_GOLD));
+        if (!isOwner(interaction as unknown as RawInteraction)) {
+          return ephemeralMessageResponse(errorPayload(ctx, "Owners only", "Any owner can mark this payment as complete.", COLOR_GOLD));
         }
-        if (!paymentInitiationReadyForCoffee(initiation)) {
+        if (!paymentInitiationReadyForOwner(initiation)) {
           return ephemeralMessageResponse(errorPayload(ctx, "Not ready", "The hire details and owner approval both need to be done first.", COLOR_GOLD));
         }
         const amountToRecord = item.pending > 0.005 ? item.pending : item.remaining;
         const db = getDb();
-        await saveDiscordPayment(initiation.commitmentId,{amount:amountToRecord.toFixed(2),status:'Recorded',method:'Coffee',reference:null,notes:initiation.hirePaymentDetails?.trim()||'Initiated payout'},ctx,initiation.id);
+        const paymentMethod = initiation.hirePaymentDetails?.match(/^Method:\s*(.+)$/mi)?.[1]?.trim() || "Owner payment";
+        await saveDiscordPayment(initiation.commitmentId,{amount:amountToRecord.toFixed(2),status:'Recorded',method:paymentMethod,reference:null,notes:initiation.hirePaymentDetails?.trim()||'Initiated payout'},ctx,initiation.id);
         await db
           .update(paymentInitiations)
           .set({
-            coffeePaidAt: new Date(),
-            coffeePaidByDiscordUserId: ctx.userId,
+            ownerCompletedAt: new Date(),
+            ownerCompletedByDiscordUserId: ctx.userId,
             status: "paid",
             updatedAt: new Date(),
           })
