@@ -1,13 +1,14 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Guild, Message } from "discord.js";
 
+import { archiveGuildIds } from "../../lib/discord-archive-config";
 import { getDb } from "../../db";
-import { discordArchivedMessages, discordArchiveJobs, discordChannels, discordSyncState } from "../../db/schema";
+import { discordArchivedMessages, discordArchiveJobs, discordSyncState } from "../../db/schema";
 
 const DEFAULT_STORAGE_GUARD_MB = 400;
 const FETCH_PAGE_SIZE = 100;
 const DISCORD_FETCH_TIMEOUT_MS = 30_000;
-const DISCORD_API_BASE = "https://discord.com/api/v10";
+
 
 type ArchiveCheckpoint = {
   beforeMessageId?: string;
@@ -23,13 +24,13 @@ export type ArchiveBatchResult = {
   failures: Array<{ id: string; error: string }>;
 };
 
-type DiscordRestChannel = {
+export type DiscordRestChannel = {
   id: string;
   type: number;
   guild_id?: string;
   name?: string;
   parent_id?: string | null;
-  thread_metadata?: { archived?: boolean } | null;
+  thread_metadata?: { archived?: boolean; archive_timestamp?: string } | null;
 };
 
 type DiscordRestUser = {
@@ -38,7 +39,7 @@ type DiscordRestUser = {
   global_name?: string | null;
 };
 
-type DiscordRestMessage = {
+export type DiscordRestMessage = {
   id: string;
   channel_id: string;
   author?: DiscordRestUser;
@@ -51,18 +52,6 @@ type DiscordRestMessage = {
   timestamp: string;
   edited_timestamp?: string | null;
   type?: number;
-};
-
-type RestArchiveOptions = {
-  lookbackHours?: number;
-  maxChannels?: number;
-  maxPagesPerChannel?: number;
-  concurrency?: number;
-};
-
-export type RestArchiveSyncResult = ArchiveBatchResult & {
-  channelsScanned: number;
-  newestMessageAt: string | null;
 };
 
 /** Runs independent Discord channel work without allowing one inaccessible channel to abort the whole sync. */
@@ -107,21 +96,6 @@ async function withTimeout<T>(label: string, promise: Promise<T>, ms = DISCORD_F
   }
 }
 
-async function discordRest<T>(path: string): Promise<T> {
-  const token = process.env.DISCORD_BOT_TOKEN;
-  if (!token) throw new Error("DISCORD_BOT_TOKEN is required for hosted Discord archive sync.");
-
-  const result = await withTimeout(
-    `Discord REST ${path}`,
-    fetch(`${DISCORD_API_BASE}${path}`, { headers: { Authorization: `Bot ${token}` } }),
-  );
-  if (!result.ok) {
-    const body = await result.text();
-    throw new Error(`Discord REST ${path} failed (${result.status}): ${body}`);
-  }
-  return result.json() as Promise<T>;
-}
-
 function storageGuardBytes(): number {
   const configured = Number.parseInt(process.env.DISCORD_ARCHIVE_STORAGE_GUARD_MB ?? String(DEFAULT_STORAGE_GUARD_MB), 10);
   return Math.max(1, Number.isFinite(configured) ? configured : DEFAULT_STORAGE_GUARD_MB) * 1024 * 1024;
@@ -131,7 +105,7 @@ function checkpointKey(channelId: string): string {
   return `archive:channel:${channelId}`;
 }
 
-function discordRestChannelTypeName(type: number): string {
+export function discordRestChannelTypeName(type: number): string {
   switch (type) {
     case 0:
       return "GuildText";
@@ -152,7 +126,7 @@ function discordRestChannelTypeName(type: number): string {
   }
 }
 
-function restChannelPurpose(channel: DiscordRestChannel): string {
+export function restChannelPurpose(channel: DiscordRestChannel): string {
   if (channel.type === 4) return "category";
   const lower = channel.name?.toLowerCase() ?? "";
   if (lower.includes("agreement") || lower.includes("contract")) return "agreement";
@@ -185,7 +159,7 @@ function serializableAttachments(message: Message): Array<Record<string, unknown
 
 /** Stores text and metadata only. Discord deletes intentionally do not remove archived rows. */
 export async function archiveDiscordMessage(message: Message): Promise<void> {
-  if (!message.guild || message.system) return;
+  if (!message.guild || message.system || !archiveGuildIds(process.env).includes(message.guild.id)) return;
 
   const db = getDb();
   const parentChannelId = message.channel.isThread() ? message.channel.parentId : null;
@@ -219,47 +193,34 @@ export async function archiveDiscordMessage(message: Message): Promise<void> {
         editedAt: message.editedAt,
         updatedAt: new Date(),
       },
+      setWhere: sql`coalesce(excluded.edited_at, excluded.created_at) >= coalesce(${discordArchivedMessages.editedAt}, ${discordArchivedMessages.createdAt})`,
     });
 }
 
-async function archiveDiscordRestMessage(message: DiscordRestMessage, guildId: string, parentChannelId: string | null): Promise<void> {
-  if (message.type && [7, 8, 9, 10, 11, 12].includes(message.type)) return;
-
-  const author = message.author;
-  if (!author?.id) return;
-
-  const db = getDb();
-  await db
-    .insert(discordArchivedMessages)
-    .values({
-      id: message.id,
-      guildId,
-      channelId: message.channel_id,
-      parentChannelId,
-      authorDiscordUserId: author.id,
-      authorUsername: author.username ?? null,
-      authorDisplayName: message.member?.nick ?? author.global_name ?? null,
-      content: message.content ?? "",
-      embeds: message.embeds ?? [],
-      attachments: message.attachments ?? [],
-      referencedMessageId: message.message_reference?.message_id ?? message.referenced_message?.id ?? null,
-      createdAt: new Date(message.timestamp),
-      editedAt: message.edited_timestamp ? new Date(message.edited_timestamp) : null,
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: discordArchivedMessages.id,
-      set: {
-        authorUsername: author.username ?? null,
-        authorDisplayName: message.member?.nick ?? author.global_name ?? null,
-        content: message.content ?? "",
-        embeds: message.embeds ?? [],
-        attachments: message.attachments ?? [],
-        referencedMessageId: message.message_reference?.message_id ?? message.referenced_message?.id ?? null,
-        editedAt: message.edited_timestamp ? new Date(message.edited_timestamp) : null,
-        updatedAt: new Date(),
-      },
-    });
+/** Batch upsert: durable rows precede cursor advancement; stale REST reads cannot undo newer edits. */
+export async function archiveDiscordRestMessages(messages: DiscordRestMessage[], guildId: string, parentChannelId: string | null): Promise<number> {
+  const values = messages.filter((message) => message.author?.id && ![7, 8, 9, 10, 11, 12].includes(message.type ?? 0)).map((message) => ({
+    id: message.id, guildId, channelId: message.channel_id, parentChannelId,
+    authorDiscordUserId: message.author!.id,
+    authorUsername: message.author!.username ?? null,
+    authorDisplayName: message.member?.nick ?? message.author!.global_name ?? null,
+    content: message.content ?? "", embeds: message.embeds ?? [], attachments: message.attachments ?? [],
+    referencedMessageId: message.message_reference?.message_id ?? message.referenced_message?.id ?? null,
+    createdAt: new Date(message.timestamp),
+    editedAt: message.edited_timestamp ? new Date(message.edited_timestamp) : null,
+    updatedAt: new Date(),
+  }));
+  if (!values.length) return 0;
+  await getDb().insert(discordArchivedMessages).values(values).onConflictDoUpdate({
+    target: discordArchivedMessages.id,
+    set: {
+      authorUsername: sql`excluded.author_username`, authorDisplayName: sql`excluded.author_display_name`,
+      content: sql`excluded.content`, embeds: sql`excluded.embeds`, attachments: sql`excluded.attachments`,
+      referencedMessageId: sql`excluded.referenced_message_id`, editedAt: sql`excluded.edited_at`, updatedAt: new Date(),
+    },
+    setWhere: sql`coalesce(excluded.edited_at, excluded.created_at) >= coalesce(${discordArchivedMessages.editedAt}, ${discordArchivedMessages.createdAt})`,
+  });
+  return values.length;
 }
 
 async function upsertCheckpoint(guildId: string, channelId: string, checkpoint: ArchiveCheckpoint): Promise<void> {
@@ -294,7 +255,7 @@ async function archiveStorageBytes(): Promise<number> {
   return Number.parseInt(result.rows[0]?.bytes ?? "0", 10);
 }
 
-async function assertStorageAvailable(): Promise<void> {
+export async function assertStorageAvailable(): Promise<void> {
   const bytes = await archiveStorageBytes();
   if (bytes >= storageGuardBytes()) {
     throw new Error(`Archive storage guard reached (${Math.round(bytes / 1024 / 1024)} MB). Increase DISCORD_ARCHIVE_STORAGE_GUARD_MB only after review.`);
@@ -377,142 +338,8 @@ async function archiveTargetChannelIds(guildId: string): Promise<string[]> {
   return result.rows.map((row) => row.id);
 }
 
-async function syncRestChannels(guildId: string): Promise<void> {
-  const channels = await discordRest<DiscordRestChannel[]>(`/guilds/${guildId}/channels`);
-  const activeThreads = await discordRest<{ threads: DiscordRestChannel[]; members: unknown[] }>(`/guilds/${guildId}/threads/active`).catch(() => ({ threads: [] }));
-  const parentNames = new Map(channels.map((channel) => [channel.id, channel.name ?? channel.id]));
-  const db = getDb();
-
-  for (const channel of [...channels, ...activeThreads.threads]) {
-    const parentId = channel.parent_id ?? null;
-    await db
-      .insert(discordChannels)
-      .values({
-        id: channel.id,
-        guildId,
-        parentId,
-        parentName: parentId ? parentNames.get(parentId) ?? null : null,
-        name: channel.name ?? channel.id,
-        channelType: discordRestChannelTypeName(channel.type),
-        purpose: restChannelPurpose(channel),
-        isArchived: Boolean(channel.thread_metadata?.archived),
-        updatedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: discordChannels.id,
-        set: {
-          guildId,
-          parentId,
-          parentName: parentId ? parentNames.get(parentId) ?? null : null,
-          name: channel.name ?? channel.id,
-          channelType: discordRestChannelTypeName(channel.type),
-          purpose: restChannelPurpose(channel),
-          isArchived: Boolean(channel.thread_metadata?.archived),
-          updatedAt: new Date(),
-        },
-      });
-  }
-}
-
-async function parentChannelIdFor(channelId: string): Promise<string | null> {
-  const [row] = await getDb()
-    .select({ parentId: discordChannels.parentId })
-    .from(discordChannels)
-    .where(eq(discordChannels.id, channelId))
-    .limit(1);
-  return row?.parentId ?? null;
-}
-
-async function catchUpRestChannel(guildId: string, channelId: string, options: Required<Pick<RestArchiveOptions, "lookbackHours" | "maxPagesPerChannel">>): Promise<number> {
-  const checkpoint = await loadCheckpoint(channelId);
-  const parentChannelId = await parentChannelIdFor(channelId);
-  const cutoff = Date.now() - options.lookbackHours * 60 * 60 * 1000;
-  let after = checkpoint.newestMessageId;
-  let newestMessageId = checkpoint.newestMessageId;
-  let imported = 0;
-
-  for (let page = 0; page < options.maxPagesPerChannel; page += 1) {
-    await assertStorageAvailable();
-    const query = after ? `after=${encodeURIComponent(after)}&limit=${FETCH_PAGE_SIZE}` : `limit=${FETCH_PAGE_SIZE}`;
-    const messages = await discordRest<DiscordRestMessage[]>(`/channels/${channelId}/messages?${query}`);
-    if (messages.length === 0) break;
-
-    let newestInBatch = after;
-    for (const message of messages) {
-      const timestamp = new Date(message.timestamp).getTime();
-      if (!after && timestamp < cutoff) continue;
-      await archiveDiscordRestMessage(message, guildId, parentChannelId);
-      imported += 1;
-      if (!newestMessageId || BigInt(message.id) > BigInt(newestMessageId)) newestMessageId = message.id;
-      if (!newestInBatch || BigInt(message.id) > BigInt(newestInBatch)) newestInBatch = message.id;
-    }
-
-    if (!newestInBatch || newestInBatch === after || messages.length < FETCH_PAGE_SIZE) break;
-    after = newestInBatch;
-  }
-
-  if (newestMessageId && newestMessageId !== checkpoint.newestMessageId) {
-    await upsertCheckpoint(guildId, channelId, {
-      ...checkpoint,
-      newestMessageId,
-      backfillComplete: checkpoint.backfillComplete ?? false,
-    });
-  }
-  return imported;
-}
-
-export async function syncDiscordArchiveFromRest(guildId: string, options: RestArchiveOptions = {}): Promise<RestArchiveSyncResult> {
-  await syncRestChannels(guildId);
-
-  const lookbackHours = Math.max(1, options.lookbackHours ?? 6);
-  const maxPagesPerChannel = Math.max(1, options.maxPagesPerChannel ?? 2);
-  const concurrency = Math.max(1, options.concurrency ?? 3);
-  const targetIds = (await archiveTargetChannelIds(guildId)).slice(0, Math.max(1, options.maxChannels ?? 250));
-
-  const result = await runArchiveBatch(targetIds, concurrency, async (channelId) =>
-    catchUpRestChannel(guildId, channelId, { lookbackHours, maxPagesPerChannel }),
-  );
-  const status = await archiveStatus(guildId);
-
-  await getDb()
-    .insert(discordSyncState)
-    .values({
-      key: `guild:${guildId}:hosted_archive_sync`,
-      guildId,
-      scope: "hosted_archive_sync",
-      metadata: {
-        imported: result.imported,
-        failures: result.failures,
-        channelsScanned: targetIds.length,
-        lookbackHours,
-        maxPagesPerChannel,
-      },
-      lastError: result.failures.length ? `${result.failures.length} channel(s) failed during hosted archive sync.` : null,
-      lastSuccessfulSyncAt: result.failures.length ? null : new Date(),
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: discordSyncState.key,
-      set: {
-        metadata: {
-          imported: result.imported,
-          failures: result.failures,
-          channelsScanned: targetIds.length,
-          lookbackHours,
-          maxPagesPerChannel,
-        },
-        lastError: result.failures.length ? `${result.failures.length} channel(s) failed during hosted archive sync.` : null,
-        lastSuccessfulSyncAt: result.failures.length ? null : new Date(),
-        updatedAt: new Date(),
-      },
-    });
-
-  return {
-    ...result,
-    channelsScanned: targetIds.length,
-    newestMessageAt: typeof status.newestMessageAt === "string" ? status.newestMessageAt : null,
-  };
-}
+// The bounded hosted coordinator reuses the archive mapping/storage primitives above.
+export { syncDiscordArchiveFromRest } from "./hosted-archive";
 
 async function completedArchiveChannelIds(guildId: string): Promise<Set<string>> {
   const db = getDb();
@@ -531,7 +358,7 @@ export async function ensureArchiveJob(guildId: string, lookbackDays = 150, requ
   const [existing] = await db
     .select()
     .from(discordArchiveJobs)
-    .where(inArray(discordArchiveJobs.status, ["pending", "running"]))
+    .where(and(eq(discordArchiveJobs.guildId, guildId), inArray(discordArchiveJobs.status, ["pending", "running"])))
     .orderBy(desc(discordArchiveJobs.createdAt))
     .limit(1);
   if (existing && existing.guildId === guildId) return existing;
@@ -609,7 +436,7 @@ export async function runNextArchiveJob(guild: Guild): Promise<ArchiveJob | null
   const [job] = await db
     .select()
     .from(discordArchiveJobs)
-    .where(inArray(discordArchiveJobs.status, ["pending", "running"]))
+    .where(and(eq(discordArchiveJobs.guildId, guild.id), inArray(discordArchiveJobs.status, ["pending", "running"])))
     .orderBy(desc(discordArchiveJobs.createdAt))
     .limit(1);
   if (!job || job.guildId !== guild.id) return null;

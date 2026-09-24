@@ -11,6 +11,7 @@ import { getDb } from "../src/db";
 import { getAcquisitionSnapshot } from "../src/lib/roblox/acquisition";
 import { DEFAULT_ROBLOX_ACQUISITION_WATCHLIST } from "../src/lib/roblox/acquisition-watchlist";
 import { archiveStatus } from "../src/server/discord/message-archive";
+import { triggerDiscordAutomation } from "../src/app/api/discord/interactions/handler";
 
 config({ path: resolve(process.cwd(), ".env"), quiet: true });
 if (existsSync(resolve(process.cwd(), ".env.local"))) {
@@ -41,6 +42,39 @@ const response = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
   structuredContent: { data: value },
 });
+
+server.registerTool(
+  "discord_trigger_onboarding",
+  {
+    title: "Trigger Discord onboarding",
+    description: "Start the real Forestly onboarding flow in a Discord channel by posting the same project-picker embed used by /onboard. This performs a Discord write and requires the MCP process to have the bot token and database access.",
+    inputSchema: {
+      channelId: z.string().min(1),
+      actorId: z.string().min(1).describe("Discord user ID to attribute the trigger to; normally an owner."),
+      personId: z.string().min(1).describe("Discord user ID of the person being onboarded."),
+      personLabel: z.string().min(1).describe("Display name for the person being onboarded."),
+    },
+    outputSchema: outputEnvelope,
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  async ({ channelId, actorId, personId, personLabel }) => response(await triggerDiscordAutomation({ kind: "onboarding", channelId, actorId, personId, personLabel })),
+);
+
+server.registerTool(
+  "discord_trigger_payment_initiation",
+  {
+    title: "Trigger Discord payment initiation",
+    description: "Start the real Forestly payment-initiation flow in a Discord channel by posting its instructions and live status embeds. This performs a Discord/database write and requires the MCP process to have the bot token and database access.",
+    inputSchema: {
+      channelId: z.string().min(1),
+      actorId: z.string().min(1).describe("Discord user ID to attribute the trigger to; normally an owner or manager."),
+      commitmentId: z.string().min(1).describe("Commitment UUID or public code."),
+    },
+    outputSchema: outputEnvelope,
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  async ({ channelId, actorId, commitmentId }) => response(await triggerDiscordAutomation({ kind: "payment_initiation", channelId, actorId, commitmentId })),
+);
 
 const businessContext = {
   "Get Mad Games": {

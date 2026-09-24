@@ -342,6 +342,7 @@ export const agreementThreads = pgTable("agreement_threads", {
   openRoleId: uuid("open_role_id").references(() => openRoles.id, { onDelete: "set null" }),
   proposedRole: text("proposed_role"),
   proposedAmountUsd: numeric("proposed_amount_usd", { precision: 14, scale: 2 }),
+  proposedCurrency: text("proposed_currency").notNull().default("USD"),
   proposedDueDate: date("proposed_due_date"),
   hireAgreedAt: timestamp("hire_agreed_at", { withTimezone: true }),
   managerAgreedAt: timestamp("manager_agreed_at", { withTimezone: true }),
@@ -596,6 +597,11 @@ export const paymentInitiations = pgTable("payment_initiations", {
   coffeeNotifiedAt: timestamp("coffee_notified_at", { withTimezone: true }),
   coffeePaidAt: timestamp("coffee_paid_at", { withTimezone: true }),
   coffeePaidByDiscordUserId: text("coffee_paid_by_discord_user_id").references(() => discordUsers.id, {
+    onDelete: "set null",
+  }),
+  ownerNotifiedAt: timestamp("owner_notified_at", { withTimezone: true }),
+  ownerCompletedAt: timestamp("owner_completed_at", { withTimezone: true }),
+  ownerCompletedByDiscordUserId: text("owner_completed_by_discord_user_id").references(() => discordUsers.id, {
     onDelete: "set null",
   }),
   status: text("status").notNull().default("awaiting_hire"),

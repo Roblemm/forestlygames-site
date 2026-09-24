@@ -252,6 +252,9 @@ describe("payment initiation payload", () => {
         coffeeNotifiedAt: null,
         coffeePaidAt: null,
         coffeePaidByDiscordUserId: null,
+        ownerNotifiedAt: null,
+        ownerCompletedAt: null,
+        ownerCompletedByDiscordUserId: null,
         status: "awaiting_hire",
         createdAt: new Date("2026-07-13T00:00:00Z"),
         updatedAt: new Date("2026-07-13T00:00:00Z"),
@@ -261,7 +264,7 @@ describe("payment initiation payload", () => {
     const serialized = JSON.stringify(payload);
     assert.equal(serialized.includes("Enter payment details"), true);
     assert.equal(serialized.includes("Owner approve"), true);
-    assert.equal(serialized.includes("Mark paid by Coffee"), true);
+    assert.equal(serialized.includes("Mark payment complete"), true);
     assert.equal(serialized.includes("Live payment status"), true);
 
     const instructions = __discordRouteTestHooks.paymentInitiationInstructionsMessage(
@@ -282,6 +285,9 @@ describe("payment initiation payload", () => {
         coffeeNotifiedAt: null,
         coffeePaidAt: null,
         coffeePaidByDiscordUserId: null,
+        ownerNotifiedAt: null,
+        ownerCompletedAt: null,
+        ownerCompletedByDiscordUserId: null,
         status: "awaiting_hire",
         createdAt: new Date("2026-07-13T00:00:00Z"),
         updatedAt: new Date("2026-07-13T00:00:00Z"),
@@ -289,7 +295,7 @@ describe("payment initiation payload", () => {
     );
     const instructionText = JSON.stringify(instructions);
     assert.equal(instructionText.includes("permanent payout guide"), true);
-    assert.equal(instructionText.includes("PayPal, Wise, or crypto via Solana"), true);
+    assert.equal(instructionText.includes("supported methods shown"), true);
   });
 
   it("renders the pending board summary with payment info and thread details", async () => {
