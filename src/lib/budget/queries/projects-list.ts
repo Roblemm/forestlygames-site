@@ -23,6 +23,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
       budgetSourceSheet: projects.budgetSourceSheet,
       isOverhead: projects.isOverhead,
       startDate: projects.startDate,
+      originalDeadline: projects.originalDeadline,
       targetDeadline: projects.targetDeadline,
       actualReleaseDate: projects.actualReleaseDate,
       projectLead: projects.projectLead,

@@ -1,3 +1,4 @@
+import {trubooBotToken} from "./truboo-servers";
 export type ArchiveEnvironment = {
   [key: string]: unknown;
   DISCORD_GUILD_ID?: string;
@@ -26,10 +27,7 @@ export function requireArchiveGuild(env: ArchiveEnvironment, requested?: string)
 
 export function archiveBotToken(env: ArchiveEnvironment, guildId: string): string {
   requireArchiveGuild(env, guildId);
-  const token = guildId === env.APPLICATION_GUILD_ID?.trim()
-    ? env.APPLICATION_BOT_TOKEN : env.DISCORD_BOT_TOKEN;
-  if (!token?.trim()) throw new Error("Archive bot credential is not configured for this guild.");
-  return token.trim();
+  return trubooBotToken(env);
 }
 
 export function boundedInteger(value: unknown, fallback: number, max: number): number {

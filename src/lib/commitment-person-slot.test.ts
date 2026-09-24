@@ -82,3 +82,16 @@ describe("composeDiscordCommitmentLabel", () => {
     );
   });
 });
+
+
+describe("generic budget items", () => {
+  for (const name of ["Bonus pool", "QA budget", "Marketing reserve", "QA - Launch", "Bonus · September"]) {
+    it(`preserves ${name} as a non-person item`, () => {
+      const label = composeDiscordCommitmentLabel({ type: "budget_item", budgetItemName: name });
+      const identity = describeDiscordCommitmentIdentity(label);
+      assert.equal(identity.type, "budget_item");
+      assert.equal(identity.budgetItemName, name);
+      assert.equal(isAgreementReviewablePersonLabel(label), false);
+    });
+  }
+});

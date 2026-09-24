@@ -62,6 +62,7 @@ const TRACKED_PROJECT_FIELDS = [
   "name",
   "status",
   "startDate",
+  "originalDeadline",
   "targetDeadline",
   "actualReleaseDate",
   "projectLead",

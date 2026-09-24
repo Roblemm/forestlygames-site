@@ -25,7 +25,7 @@ beforeEach(async () => {
  CREATE TABLE payments(id uuid PRIMARY KEY,commitment_id uuid,amount numeric(14,2),paid_at timestamptz,method text,reference text,notes text,status text);
  CREATE UNIQUE INDEX pending_once ON payments(commitment_id) WHERE status='Pending';
  CREATE TABLE project_activity_log(project_id uuid,event_type text,summary text,actor_label text,before jsonb,after jsonb,metadata jsonb);
- CREATE TABLE admin_activity_log(project_id uuid,project_name text,actor_label text,actor_user_id text,event_type text,summary text,target_type text,target_id text,before jsonb,after jsonb,metadata jsonb);
+ CREATE TABLE admin_activity_log(id uuid PRIMARY KEY,project_id uuid,project_name text,actor_label text,actor_user_id text,event_type text,summary text,target_type text,target_id text,before jsonb,after jsonb,metadata jsonb);
  INSERT INTO projects(id,name,project_budget_amount) VALUES('${projectId}','Test',100);
  INSERT INTO commitments(id,project_id,person_label,amount,status) VALUES('${commitmentId}','${projectId}','Builder',100,'APPROVED');`);
   await pg.exec(readFileSync("drizzle/0022_financial_integrity.sql", "utf8"));

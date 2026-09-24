@@ -164,17 +164,45 @@
       "breakpoints": true
     },
     {
+      "idx": 23,
+      "version": "7",
+      "when": 1789055659576,
+      "tag": "0023_project_original_deadline",
+      "breakpoints": true
+    },
+    {
       "idx": 24,
       "version": "7",
-      "when": 1789336800000,
-      "tag": "0024_owner_payment_initiations",
+      "when": 1789057389155,
+      "tag": "0024_discord_video_summaries",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1789063392751,
+      "tag": "0025_discord_text_attachment_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1789514737118,
+      "tag": "0026_discord_hiring",
       "breakpoints": true
     },
     {
       "idx": 27,
       "version": "7",
       "when": 1789779600000,
-      "tag": "0027_owner_payment_initiations_compat",
+      "tag": "0027_onboarding_payment_currency",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1789779660000,
+      "tag": "0028_owner_payment_initiations_compat",
       "breakpoints": true
     }
   ]

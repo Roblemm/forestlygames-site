@@ -3,7 +3,9 @@
   "name": "forestly-discord-mcp",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-09",
-  "compatibility_flags": ["global_fetch_strictly_public"],
+  "compatibility_flags": [
+    "global_fetch_strictly_public"
+  ],
   "workers_dev": true,
   "keep_vars": true,
   "kv_namespaces": [
@@ -11,5 +13,8 @@
       "binding": "OAUTH_KV",
       "id": "f750ec8e93ac43e5b6c3f8ba803409d6"
     }
-  ]
+  ],
+  "vars": {
+    "DISCORD_ARCHIVE_GUILD_IDS": "850543329037123585,1456519652279586992,1404468879534723072"
+  }
 }

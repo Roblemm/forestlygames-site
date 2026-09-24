@@ -72,6 +72,7 @@ export const projects = pgTable("projects", {
   /** Internal / studio overhead — excluded from game budget grids; commitments still attach here. */
   isOverhead: boolean("is_overhead").notNull().default(false),
   startDate: date("start_date"),
+  originalDeadline: date("original_deadline"),
   targetDeadline: date("target_deadline"),
   actualReleaseDate: date("actual_release_date"),
   projectLead: text("project_lead"),
@@ -536,6 +537,7 @@ export const discordArchivedMessages = pgTable(
     content: text("content").notNull().default(""),
     embeds: jsonb("embeds").$type<Array<Record<string, unknown>>>().notNull().default([]),
     attachments: jsonb("attachments").$type<Array<Record<string, unknown>>>().notNull().default([]),
+    attachmentSummaries: jsonb("attachment_summaries").$type<Array<Record<string, unknown>>>().notNull().default([]),
     referencedMessageId: text("referenced_message_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     editedAt: timestamp("edited_at", { withTimezone: true }),
@@ -543,6 +545,7 @@ export const discordArchivedMessages = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({
+    summarySearchIdx: index("discord_archived_messages_summary_search_idx").using("gin", sql`to_tsvector('simple', ${table.attachmentSummaries}::text)`),
     guildCreatedIdx: index("discord_archived_messages_guild_created_idx").on(table.guildId, table.createdAt),
     channelCreatedIdx: index("discord_archived_messages_channel_created_idx").on(table.channelId, table.createdAt),
     authorCreatedIdx: index("discord_archived_messages_author_created_idx").on(table.authorDiscordUserId, table.createdAt),
@@ -836,3 +839,25 @@ export const paymentRequests = pgTable("payment_requests", {
   payload: jsonb("payload").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+
+/** Cached video context and durable automatic processing state. Never stores video bytes or API keys. */
+export const discordVideoSummaries = pgTable("discord_video_summaries", {
+  messageId: text("message_id").notNull().references(() => discordArchivedMessages.id, { onDelete: "cascade" }),
+  attachmentId: text("attachment_id").notNull(), guildId: text("guild_id").notNull(), channelId: text("channel_id").notNull(),
+  filename: text("filename").notNull(), status: text("status").notNull().default("pending"), fileName: text("file_name"),
+  summary: jsonb("summary").$type<Record<string, unknown>>(), failures: integer("failures").notNull().default(0), lastError: text("last_error"),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(), updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => ({ pk: primaryKey({ columns: [t.messageId, t.attachmentId] }), pending: index("discord_video_summaries_pending_idx").on(t.nextAttemptAt,t.createdAt).where(sql`${t.status} IN ('pending','processing','retry')`) }));
+export const discordVideoSummaryDaily = pgTable("discord_video_summary_daily", {
+  day: date("day").primaryKey(), attempts: integer("attempts").notNull().default(0),
+});
+
+
+export const discordHiringApplicants=pgTable("discord_hiring_applicants",{
+ threadId:text("thread_id").primaryKey(),guildId:text("guild_id").notNull(),parentId:text("parent_id").notNull(),threadName:text("thread_name").notNull(),displayName:text("display_name"),role:text("role"),status:text("status").notNull(),queued:boolean("queued").notNull().default(false),tier:integer("tier"),rating:integer("rating"),archived:boolean("archived").notNull().default(false),observedAt:timestamp("observed_at",{withTimezone:true}).notNull().defaultNow(),
+},t=>({queueRole:index("hiring_queue_role_idx").on(t.guildId,t.queued,t.role,t.rating),tierCheck:check("hiring_tier_check",sql`${t.tier} BETWEEN 1 AND 3`),ratingCheck:check("hiring_rating_check",sql`${t.rating} BETWEEN 1 AND 10`)}));
+export const discordApplicantNotes=pgTable("discord_applicant_notes",{
+ id:uuid("id").primaryKey(),threadId:text("thread_id").notNull().references(()=>discordHiringApplicants.threadId),note:text("note").notNull(),reason:text("reason").notNull(),authorLabel:text("author_label").notNull().default("Forestly MCP owner"),createdAt:timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+},t=>({thread:index("hiring_notes_thread_idx").on(t.threadId,t.createdAt,t.id)}));

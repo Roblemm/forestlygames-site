@@ -81,6 +81,7 @@ type DiscordMessage = {
 
 type DiscordChannel = {
   id: string;
+  guild_id?: string;
   type: number;
   name?: string;
   owner_id?: string | null;
@@ -334,7 +335,7 @@ export function inferDisplayNameFromThreadName(threadName: string | undefined): 
   if (withoutPrefix === trimmed && normalizedName === withoutPrefix) return null;
 
   const parts = normalizedName.split("-").filter(Boolean);
-  if (parts.length < 2) return null;
+  if (parts.length < 1) return null;
 
   const candidate = slugApplicantName(parts[0] ?? "");
   return candidate || null;
@@ -623,8 +624,19 @@ export async function sendThreadMessage(channelId: string, content: string, opti
   );
 }
 
-export async function renameThread(channelId: string, name: string, options: RequestOptions): Promise<void> {
-  await discordFetch(`/channels/${channelId}`, { method: "PATCH", body: JSON.stringify({ name }) }, options);
+export async function renameThread(channelId: string, name: string, options: RequestOptions, persist = persistApplicationThread): Promise<void> {
+  const updated = await discordFetch<DiscordChannel>(`/channels/${channelId}`, { method: "PATCH", body: JSON.stringify({ name }) }, options);
+  if (updated.id !== channelId || updated.name !== name) throw new Error("Discord rename response could not be verified; inspect the thread before retrying.");
+  try { await persist(updated); }
+  catch { throw new Error("Discord thread was renamed, but the applicant database update failed. Do not repeat the Discord action; refresh the applicant record or let archive sync reconcile it."); }
+}
+
+async function persistApplicationThread(thread: DiscordChannel): Promise<void> {
+  if (thread.parent_id !== APPLICATION_THREADS_CHANNEL_ID) return;
+  const { HIRING_GUILD } = await import("../../lib/discord-workspace-contract");
+  if (thread.guild_id !== HIRING_GUILD) throw new Error("Application server identity mismatch.");
+  const { indexHiringThreads } = await import("./hiring-index");
+  await indexHiringThreads(HIRING_GUILD, [thread]);
 }
 
 export async function archiveThread(channelId: string, options: RequestOptions): Promise<void> {

@@ -24,6 +24,10 @@ export type PaymentMutation = {
   expectedRemaining?: number;
   requestKey?: string;
   initiationId?: string;
+  /** MCP uses the existing audit log as its idempotency ledger; no finance migration required. */
+  auditRequest?: Record<string, unknown>;
+  expectedCurrency?: string;
+  reason?: string;
 };
 /** Public columns used to detect stale edit forms without trusting their values as authority. */
 export function paymentVersion(row: {
@@ -89,7 +93,17 @@ export async function runPaymentMutation(
       commitmentId: input.commitmentId,
       values: input.values ?? null,
     });
-    if (requestKey) {
+    if (input.auditRequest) {
+      if (!requestKey) throw new Error("An audited request ID is required.");
+      const prior = (await client.query("SELECT event_type,metadata->'request'=$2::jsonb AS matches,after FROM admin_activity_log WHERE id=$1", [requestKey, JSON.stringify(input.auditRequest)])).rows[0];
+      if (prior) {
+        if (!prior.matches || !prior.event_type.startsWith("payment_")) throw new Error("Request ID was already used for a different operation.");
+        await client.query("COMMIT");
+        return { replayed: true, payment: prior.after };
+      }
+      if (parent.currency !== input.expectedCurrency) throw new Error("Agreement currency changed. Read it again before writing.");
+    }
+    if (requestKey && !input.auditRequest) {
       const prior = (
         await client.query("SELECT payload FROM payment_requests WHERE id=$1", [
           requestKey,
@@ -131,11 +145,11 @@ export async function runPaymentMutation(
       old.method === v.method &&
       old.reference === v.reference &&
       old.notes === v.notes;
-    if (
+    if (!input.auditRequest && (
       (input.kind === "create" && same) ||
       (input.kind === "update" && same) ||
       (input.kind === "delete" && !old)
-    ) {
+    )) {
       await client.query("COMMIT");
       return;
     }
@@ -234,12 +248,13 @@ export async function runPaymentMutation(
       "payment_" +
       { create: "recorded", update: "updated", delete: "deleted" }[input.kind];
     const summary =
-      input.kind === "delete"
+      input.reason ?? (input.kind === "delete"
         ? "Removed incorrect payment; original record preserved in activity history."
-        : `Payment ${input.kind === "create" ? "recorded" : "updated"} for ${parent.person_label}`;
+        : `Payment ${input.kind === "create" ? "recorded" : "updated"} for ${parent.person_label}`);
     const metadata = JSON.stringify({
       commitmentId: input.commitmentId,
       paymentId: input.paymentId,
+      ...(input.auditRequest ? { request: input.auditRequest } : {}),
     });
     await client.query(
       "INSERT INTO project_activity_log(project_id,event_type,summary,actor_label,before,after,metadata) VALUES($1,$2,$3,$4,$5,$6,$7)",
@@ -254,7 +269,7 @@ export async function runPaymentMutation(
       ],
     );
     await client.query(
-      `INSERT INTO admin_activity_log(project_id,project_name,actor_label,actor_user_id,event_type,summary,target_type,target_id,before,after,metadata) VALUES($1,(SELECT name FROM projects WHERE id=$1),$2,$3,$4,$5,'payment',$6,$7,$8,$9)`,
+      `INSERT INTO admin_activity_log(id,project_id,project_name,actor_label,actor_user_id,event_type,summary,target_type,target_id,before,after,metadata) VALUES($10,$1,(SELECT name FROM projects WHERE id=$1),$2,$3,$4,$5,'payment',$6,$7,$8,$9)`,
       [
         input.projectId,
         input.actorLabel,
@@ -265,6 +280,7 @@ export async function runPaymentMutation(
         old ? JSON.stringify(old) : null,
         after ? JSON.stringify(after) : null,
         metadata,
+        input.auditRequest ? requestKey : randomUUID(),
       ],
     );
     if (input.initiationId) {
@@ -275,12 +291,13 @@ export async function runPaymentMutation(
       if (initiation.rows.length !== 1)
         throw new Error("Payment initiation changed. Refresh and retry.");
     }
-    if (requestKey)
+    if (requestKey && !input.auditRequest)
       await client.query(
         "INSERT INTO payment_requests(id,commitment_id,payload) VALUES($1,$2,$3)",
         [requestKey, input.commitmentId, payload],
       );
     await client.query("COMMIT");
+    return { replayed: false, payment: after };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;

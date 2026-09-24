@@ -23,6 +23,7 @@ before(async () => {
     create table discord_sync_state(key text primary key,guild_id text not null,scope text not null,channel_id text,last_discord_snowflake text,last_successful_sync_at timestamptz,last_error text,metadata jsonb,updated_at timestamptz default now());
   `);
   await pg.exec(readFileSync("drizzle/0021_discord_message_archive.sql", "utf8"));
+  await pg.exec(readFileSync("drizzle/0024_discord_video_summaries.sql", "utf8"));
   // Execute the production Drizzle/Neon SQL against isolated PostgreSQL, never a live URL.
   neonConfig.fetchFunction = async (_url: unknown, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as { query: string; params: unknown[] };
@@ -89,6 +90,8 @@ test("failed guild credentials are observable and do not starve other approved g
   process.env.DISCORD_ARCHIVE_GUILD_IDS = `${guild},${other}`;
   process.env.APPLICATION_GUILD_ID = other;
   delete process.env.APPLICATION_BOT_TOKEN;
+  const savedTrubooToken=process.env.DISCORD_BOT_TOKEN;
+  delete process.env.DISCORD_BOT_TOKEN;
   assert.equal(await nextArchiveGuild(), other);
   const result = await syncDiscordArchiveFromRest(other);
   assert.match(result.failures[0].error, /credential/);
@@ -97,6 +100,7 @@ test("failed guild credentials are observable and do not starve other approved g
   assert.ok(recorded.rows[0].last_error);
   assert.equal(await nextArchiveGuild(), guild);
   process.env.DISCORD_ARCHIVE_GUILD_IDS = guild;
+  process.env.DISCORD_BOT_TOKEN=savedTrubooToken;
 });
 
 test("oldest-attempted selection reaches another channel after a capped run", async () => {
@@ -139,4 +143,63 @@ test("archived thread pagination persists its cursor and preserves guild/parent 
     assert.equal(completed.rows[0].metadata.hasMore, false);
     assert.equal(completed.rows[0].metadata.before, null);
   } finally { globalThis.fetch = fallback; }
+});
+
+
+test("changed heads outrank quiet channels; unchanged and deleted heads do not cause repeated reads", async () => {
+  const quiet = "850543329037123588", busy = "850543329037123599";
+  await pg.query("delete from discord_channels");
+  await pg.query("delete from discord_sync_state where scope='hosted_archive_channel'");
+  let head = "1600000000000000000";
+  const reads: string[] = [];
+  const priorFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/channels')) return Response.json([
+      {id: quiet, type: 0, last_message_id: null},
+      {id: busy, type: 0, last_message_id: head},
+    ]);
+    if (url.pathname.endsWith('/messages')) {
+      const id = url.pathname.split('/').at(-2)!;
+      reads.push(id);
+      // A deleted head can exceed the latest message actually returned by Discord.
+      return Response.json(id === busy ? [{...messages[0], channel_id: busy, id: '1599999999999999999'}] : []);
+    }
+    return priorFetch(input);
+  };
+  try {
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 1});
+    assert.equal(reads[0], busy);
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 2});
+    reads.length = 0;
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 2});
+    assert.deepEqual(reads, [], 'unchanged channels with completed history require no message reads');
+    head = '1600000000000000001';
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 1});
+    assert.deepEqual(reads, [busy]);
+    reads.length = 0;
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 1});
+    assert.deepEqual(reads, [], 'a deleted advertised head must not remain perpetually hot');
+    await pg.query("update discord_sync_state set metadata=jsonb_set(metadata,'{lastPolledAt}','0') where channel_id=$1", [quiet]);
+    await syncDiscordArchiveFromRest(guild, {maxChannels: 1});
+    assert.deepEqual(reads, [quiet], 'quiet channels still receive periodic edit reconciliation');
+  } finally { globalThis.fetch = priorFetch; }
+});
+
+
+test("TXT contents persist, survive replay without refetch, and match the attachment search index", async () => {
+  const priorFetch = globalThis.fetch; let downloads = 0;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).startsWith("https://cdn.discordapp.com/")) { downloads++; return new Response("attachmentonlyterm useful context"); }
+    return priorFetch(input, init);
+  };
+  try {
+    const message = { id: "1600000000000000999", channel_id: channel, author: { id: "author" }, content: "", timestamp: "2026-09-01T00:00:00Z", attachments: [{ id: "1600000000000000998", filename: "context.txt", size: 32, url: `https://cdn.discordapp.com/attachments/${channel}/1600000000000000998/context.txt` }] };
+    await archiveDiscordRestMessages([message], guild, null);
+    await archiveDiscordRestMessages([message], guild, null);
+    assert.equal(downloads, 1);
+    await pg.exec(readFileSync("drizzle/0025_discord_text_attachment_search.sql", "utf8"));
+    const result = await pg.query<{id: string}>(`SELECT id FROM discord_archived_messages WHERE jsonb_to_tsvector('simple', attachments, '["string"]'::jsonb) @@ websearch_to_tsquery('simple', 'attachmentonlyterm')`);
+    assert.deepEqual(result.rows.map(r => r.id), [message.id]);
+  } finally { globalThis.fetch = priorFetch; }
 });
