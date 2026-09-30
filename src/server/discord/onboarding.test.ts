@@ -75,8 +75,8 @@ describe("onboarding panel responses", () => {
     assert.equal(payload.welcome.embeds?.[0]?.title, "Welcome to the channel");
     assert.equal(payload.welcome.allowed_mentions?.users?.[0], "hire_123");
     assert.equal(payload.welcome.components, undefined);
-    assert.equal(JSON.stringify(payload.welcome).includes("PayPal, Wise, or crypto via Solana"), true);
-    assert.equal(JSON.stringify(payload.welcome).includes("Do you have PayPal, Wise, or a Solana wallet?"), true);
+    assert.equal(JSON.stringify(payload.welcome).includes("PayPal, Wise, crypto via Solana, or Robux through a Roblox Group"), true);
+    assert.equal(JSON.stringify(payload.welcome).includes("Do you have PayPal, Wise, a Solana wallet, or access to receive Robux through a Roblox Group?"), true);
     assert.equal(payload.mentions.content, `<@&${ONBOARDING_CONFIG.programManagerMentionRoleId}> <@&owner_role>`);
     assert.deepEqual(payload.mentions.allowed_mentions, {
       roles: [ONBOARDING_CONFIG.programManagerMentionRoleId, "owner_role"],
@@ -248,7 +248,7 @@ describe("onboarding panel responses", () => {
       { data: { values: ["new:r"] } } as never,
       { projectDueDate: "2026-08-15" },
     );
-    const deadlineField = modal.components[2]?.components[0];
+    const deadlineField = modal.components.flatMap((row) => row.components).find((field) => field.custom_id === "due_date");
 
     assert.equal(deadlineField?.custom_id, "due_date");
     assert.equal(deadlineField?.label, "Deadline (project due 2026-08-15)");
