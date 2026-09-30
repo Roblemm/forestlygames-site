@@ -267,7 +267,7 @@ type DiscordInteraction = {
   token: string;
   guild_id?: string;
   channel_id?: string;
-  member?: { user?: { id: string } };
+  member?: { user?: { id: string }; roles?: string[] };
   user?: { id: string };
   data?: {
     name?: string;
@@ -1484,6 +1484,7 @@ function canConfirmCoffeePayout(_userId: string | null, interaction: RawInteract
 }
 
 export const __discordRouteTestHooks = {
+  handleSlashCommand,
   canConfirmCoffeePayout,
   payMethodStep,
   budgetListView,
@@ -4205,7 +4206,11 @@ function buildAutosyncEmbed(ctx: ViewCtx, matches: AutosyncMatch[], index: numbe
 
 /* ---------- slash command dispatcher (runs after deferred ack) ---------- */
 
-async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx): Promise<DiscordPayload> {
+async function handleSlashCommand(
+  interaction: DiscordInteraction,
+  ctx: ViewCtx,
+  dependencies = { getDiscordCommitments },
+): Promise<DiscordPayload> {
   const name = interaction.data?.name ?? "";
 
   if (isOnboardingCommandName(name)) {
@@ -4249,13 +4254,10 @@ async function handleSlashCommand(interaction: DiscordInteraction, ctx: ViewCtx)
     if (!ctx.channelId) {
       return errorPayload(ctx, "Missing channel", "Run `/initiate` in the channel where you want the payment message posted.", COLOR_GOLD);
     }
-    const rows = sortCommitmentRows(await getDiscordCommitments({ search: search || undefined, limit: 250 }))
+    const rows = sortCommitmentRows(await dependencies.getDiscordCommitments({ search: search || undefined, limit: 250 }))
       .filter((row) => row.remaining > 0.005 && row.status !== "PAID" && row.status !== "CANCELLED");
     if (rows.length === 0) {
       return errorPayload(ctx, "No matching commitment", "No matching open commitment is available to initiate.", COLOR_GOLD);
-    }
-    if (search && rows.length === 1) {
-      return createPaymentInitiationAction(rows[0]!.id, ctx.channelId!, ctx);
     }
     return {
       flags: EPHEMERAL,
@@ -5571,12 +5573,12 @@ async function sendFollowup(applicationId: string, token: string, payload: Disco
   }
 }
 
-async function safeRender<T>(builder: () => Promise<T> | T, fallback: () => T): Promise<T> {
+async function safeRender<T>(builder: () => Promise<T> | T, fallback: (error: unknown) => T): Promise<T> {
   try {
     return await builder();
   } catch (e) {
     console.error("[discord render]", e);
-    return fallback();
+    return fallback(e);
   }
 }
 
@@ -6184,7 +6186,19 @@ export async function POST(request: Request) {
     after(async () => {
       const payload = await safeRender(
         () => handleOnboardingCommand(commandName, rawInteraction),
-        () => ({ flags: EPHEMERAL, embeds: [makeEmbed(ctx, { title: "Command failed", description: "An unexpected error ran the onboarding command. Check the server logs.", color: COLOR_DANGER })] }),
+        (error) => {
+          console.error("[onboarding command failed]", {
+            command: commandName,
+            interactionId: interaction.id,
+            guildId: interaction.guild_id,
+            channelId: interaction.channel_id,
+          }, error);
+          return { flags: EPHEMERAL, embeds: [makeEmbed(ctx, {
+            title: "Command failed",
+            description: `An unexpected error occurred while running \`/${commandName}\`. Share reference \`${interaction.id}\` with an administrator so they can find the server error.`,
+            color: COLOR_DANGER,
+          })] };
+        },
       );
       await sendFollowup(applicationId, token, payload as DiscordPayload);
     });
