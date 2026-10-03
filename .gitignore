@@ -53,6 +53,32 @@ public/**/*.mp3
 public/**/*.ogg
 public/**/*.mp4
 
+# Reviewed web-sized videos needed by the live pages. Keep originals elsewhere.
+!public/media/fg-showcase-260129-v003.mp4
+!public/games/roempires/placement.mp4
+!public/games/roempires/town-hall.mp4
+!public/games/roempires/ui.mp4
+!public/games/roempires/currency-shop-clip.mp4
+!public/games/roempires/attacking.mp4
+!public/games/roempires/gameplay-clip-extended-2.mp4
+!public/games/roempires/civilizations-logo-animated.mp4
+!public/games/roempires/trailer.mp4
+!public/games/roempires/gameplay.mp4
+!public/games/roempires/warrior-sneak.mp4
+!public/games/encaved/swinging-lights-intr.mp4
+!public/games/encaved/website-vid-1.mp4
+!public/games/encaved/website-vid-2.mp4
+!public/games/encaved/the-mines-behind-in-front-updated.mp4
+!public/games/boss-battles/boss-battle-vid.mp4
+!public/games/boss-battles/summoning.mp4
+!public/games/evil-pets/fence-teaser.mp4
+!public/games/evil-pets/quick-draw.mp4
+!public/games/evil-pets/clip-inshot.mp4
+!public/games/evil-pets/clip-snaptik-1.mp4
+!public/games/evil-pets/clip-snaptik-2.mp4
+!public/games/raise-a-brainrot/clip-1.mp4
+!public/games/raise-a-brainrot/clip-2.mp4
+
 # Independent Cloudflare packages and local Wrangler secrets/state
 cloudflare/**/node_modules/
 cloudflare/**/.wrangler/
