@@ -1,5 +1,24 @@
 # Production Deployment
 
+## Website videos
+
+The MP4 files explicitly allowlisted in `.gitignore` are compressed website copies
+and must be committed: the homepage and game pages use their local public URLs.
+Do not remove them from Git unless the corresponding URLs are migrated to a
+working media host. Untracked files on a developer's computer are not available
+to Vercel Git deployments.
+
+Preserve full-quality originals outside the release checkout. To prepare these
+copies in a separate checkout without existing video outputs, run
+`node scripts/prepare-site-videos.mjs PATH_TO_ORIGINAL_CHECKOUT` with FFmpeg and
+FFprobe installed. The script makes H.264/AAC MP4s up to 720p/30fps, moves metadata
+to the beginning for progressive playback, and checks duration and output size.
+It refuses to overwrite existing files. Check visual quality before release.
+
+After deployment, check actual video playback and byte-range responses with
+`Content-Type: video/mp4`; an HTTP 200 for the homepage alone is not sufficient.
+Retained deployments include these files, so keep deployment history bounded.
+
 This app is a Next.js project designed for Vercel, Neon-compatible PostgreSQL, Auth.js with Discord OAuth, Discord interactions, and Vercel Cron.
 
 The Vercel deployment owns request/response web traffic:
