@@ -11,13 +11,14 @@ import { EditPaymentModal } from "@/components/admin/EditPaymentModal";
 import { ProjectPill } from "@/components/admin/ProjectPill";
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import { formatAdminDate, formatCommitmentPersonLabel, studioShorthandFromSlug } from "@/lib/format-admin";
-import { formatUsd, moneyToNumber } from "@/lib/format-money";
+import { formatNativeMoney, moneyToNumber } from "@/lib/format-money";
 import type { PaymentStatus } from "@/lib/budget/payment-status";
 import { COLUMN_LABELS, EMPTY_STATES, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
 export type PaymentHistorySerializable = {
   id: string;
   amount: string;
+  currency: string;
   paidAtIso: string;
   method: string | null;
   reference: string | null;
@@ -101,7 +102,7 @@ export function PaymentsPanel({
               rows.map((r) => (
                 <tr key={r.id} className="hover:bg-zinc-800/30">
                   <td className="whitespace-nowrap px-3 py-2.5 text-zinc-300">{formatAdminDate(r.paidAtIso.slice(0, 10))}</td>
-                  <td className="px-3 py-2.5 font-medium tabular-nums text-emerald-200/90">{formatUsd(moneyToNumber(r.amount))}</td>
+                  <td className="px-3 py-2.5 font-medium tabular-nums text-emerald-200/90">{formatNativeMoney(moneyToNumber(r.amount), r.currency)}</td>
                   <td className="px-3 py-2.5">
                     <StudioBadge
                       slug={r.studioSlug}
@@ -167,7 +168,7 @@ export function PaymentsPanel({
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-sm text-zinc-300">
-              Remove this payment ({formatUsd(moneyToNumber(deleting.amount))} on {formatAdminDate(deleting.paidAtIso.slice(0, 10))})?
+              Remove this payment ({formatNativeMoney(moneyToNumber(deleting.amount), deleting.currency)} on {formatAdminDate(deleting.paidAtIso.slice(0, 10))})?
             </p>
             <p className="mt-2 text-xs text-zinc-500">The money owed line may reopen if this payment closed it.</p>
             <div className="mt-4 flex gap-2">

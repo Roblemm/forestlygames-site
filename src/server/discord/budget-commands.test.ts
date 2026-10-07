@@ -198,7 +198,7 @@ describe("stacked commitment rows", () => {
     assert.equal(formatted.includes("C034"), false);
     assert.equal(formatted.includes("commitment-1"), false);
     assert.match(formatted, /\*\*PAID\*\*/);
-    assert.match(formatted, /\*\*\$300\*\*/);
+    assert.match(formatted, /\*\*\$300\.00\*\*/);
     assert.match(formatted, /GhostLegend - Scripter/);
     assert.match(formatted, /Squeeze Lemons Till Mad Rich Clicker/);
   });

@@ -9,6 +9,7 @@ export async function getPaymentsHistory(limit = 400, projectId?: string | null)
     .select({
       id: payments.id,
       amount: payments.amount,
+      currency: commitments.currency,
       paidAt: payments.paidAt,
       method: payments.method,
       reference: payments.reference,

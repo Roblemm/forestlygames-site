@@ -1,3 +1,5 @@
+import { isRobux } from "@/lib/budget/currency";
+
 export function formatUsd(value: number): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -24,4 +26,9 @@ export function moneyToNumber(value: string | null | undefined): number {
   if (value == null || value === "") return 0;
   const n = Number(String(value).replace(/,/g, ""));
   return Number.isFinite(n) ? n : 0;
+}
+
+/** Format a stored commitment/payment amount in its native currency. */
+export function formatNativeMoney(value: number, currency: string | null | undefined): string {
+  return isRobux(currency) ? formatRobux(value) : formatUsd(value);
 }

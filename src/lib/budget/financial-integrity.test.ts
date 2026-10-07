@@ -21,7 +21,8 @@ beforeEach(async () => {
   await pg.exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public;
  CREATE TABLE projects(id uuid PRIMARY KEY,name text,project_budget_amount numeric,robux_budget_alloc numeric);
  CREATE TABLE studios(overall_cap_amount numeric);
- CREATE TABLE commitments(id uuid PRIMARY KEY,project_id uuid,person_label text,amount numeric(14,2),status text,updated_at timestamptz DEFAULT now());
+ CREATE TABLE budget_settings(key text primary key,value text);
+ CREATE TABLE commitments(id uuid PRIMARY KEY,project_id uuid,person_label text,currency text default 'USD',amount numeric(14,2),status text,updated_at timestamptz DEFAULT now());
  CREATE TABLE payments(id uuid PRIMARY KEY,commitment_id uuid,amount numeric(14,2),paid_at timestamptz,method text,reference text,notes text,status text);
  CREATE UNIQUE INDEX pending_once ON payments(commitment_id) WHERE status='Pending';
  CREATE TABLE project_activity_log(project_id uuid,event_type text,summary text,actor_label text,before jsonb,after jsonb,metadata jsonb);

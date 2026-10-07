@@ -1,3 +1,4 @@
+import { paymentAmountUsdSql, amountToUsdSql } from "@/lib/budget/currency-sql";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
@@ -42,7 +43,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
     db
       .select({
         projectId: commitments.projectId,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -52,7 +53,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
       .select({
         id: commitments.id,
         projectId: commitments.projectId,
-        amount: commitments.amount,
+        amount: sql<string>`${amountToUsdSql(sql`${commitments.amount}`, sql`${commitments.currency}`)}`,
         dueDate: commitments.dueDate,
         status: commitments.status,
       })
@@ -71,9 +72,10 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
       ? await db
           .select({
             commitmentId: payments.commitmentId,
-            paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+            paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
           })
           .from(payments)
+          .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
           .where(and(inArray(payments.commitmentId, activeIds), eq(payments.status, "Recorded")))
           .groupBy(payments.commitmentId)
       : [];
@@ -115,7 +117,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
     const live = liveByProject[c.projectId];
     if (!live) continue;
     const remaining = Math.max(toNumber(c.amount) - (paidByCommitment[c.id] ?? 0), 0);
-    if (remaining <= 0.005) continue;
+    if (remaining <= 0) continue;
     live.liveOpenObligationsUsd += remaining;
     if(c.status === "PLANNED") live.livePlannedUsd += remaining;
     if (c.dueDate) {

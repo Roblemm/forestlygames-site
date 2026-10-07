@@ -1,3 +1,5 @@
+import { robuxToUsdRate } from "@/lib/budget/currency";
+import { paymentAmountUsdSql, amountToUsdSql } from "@/lib/budget/currency-sql";
 import { remainingCommitmentSql } from "@/lib/budget/remaining-sql";
 import { and, asc, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
@@ -52,8 +54,7 @@ export async function getCommitmentByPublicCode(code: string) {
 
 export async function getRobuxToUsdRate(): Promise<number> {
   const settings = await getBudgetSettingsMap();
-  const raw = Number(settings["robux_to_usd"] ?? "0.0035");
-  return Number.isFinite(raw) && raw > 0 ? raw : 0.0035;
+  return robuxToUsdRate(settings["robux_to_usd"]);
 }
 
 export type WizardProjectRow = {
@@ -94,7 +95,7 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
     db
       .select({
         projectId: commitments.projectId,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -146,8 +147,8 @@ export async function getPayableProjectsForStudio(slug: string): Promise<WizardP
       status: projects.status,
       isOverhead: projects.isOverhead,
       commitmentId: commitments.id,
-      commitmentAmount: commitments.amount,
-      paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+      commitmentAmount: sql<string>`${amountToUsdSql(sql`${commitments.amount}`, sql`${commitments.currency}`)}`,
+      paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
     })
     .from(projects)
     .innerJoin(commitments, eq(commitments.projectId, projects.id))
@@ -162,7 +163,7 @@ export async function getPayableProjectsForStudio(slug: string): Promise<WizardP
   const byProject = new Map<string, WizardProjectRow>();
   for (const r of rows) {
     const remaining = toNumber(r.commitmentAmount) - toNumber(r.paid);
-    if (remaining <= 0.005) continue;
+    if (remaining <= 0) continue;
     const existing = byProject.get(r.id);
     if (existing) {
       existing.openCommitmentCount = (existing.openCommitmentCount ?? 0) + 1;
@@ -191,10 +192,10 @@ export type OpenCommitmentRow = {
   id: string;
   publicCode: string | null;
   personLabel: string;
-  amountUsdEquivalent: number;
+  amountNative: number;
   currency: string;
   paid: number;
-  remainingUsd: number;
+  remainingNative: number;
   status: string;
   dueDate: string | null;
 };
@@ -246,15 +247,15 @@ export async function getOpenCommitmentsForProject(
         id: r.id,
         publicCode: r.publicCode,
         personLabel: r.personLabel,
-        amountUsdEquivalent: amount,
+        amountNative: amount,
         currency: r.currency ?? "USD",
         paid,
-        remainingUsd: Math.max(amount - paid, 0),
+        remainingNative: Math.max(amount - paid, 0),
         status: r.status,
         dueDate: r.dueDate,
       };
     })
-    .filter((r) => r.remainingUsd > 0.005);
+    .filter((r) => r.remainingNative > 0.005);
 }
 
 /** Per-studio rollup of budget, paid, reserved, and unallocated cap. */
@@ -300,7 +301,7 @@ export async function getStudioOverviews(slug?: string): Promise<StudioOverview[
     const paidRows = await db
       .select({
         projectId: commitments.projectId,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -409,7 +410,7 @@ export async function getStudioDetail(slug: string): Promise<StudioDetail | null
     const paidRows = await db
       .select({
         projectId: commitments.projectId,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -464,7 +465,7 @@ export async function getLedgerAccountUtilization(): Promise<Record<string, Ledg
     db
       .select({
         method: payments.method,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -563,7 +564,7 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
     db
       .select({
         projectId: commitments.projectId,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -578,14 +579,14 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
       .select({
         id: commitments.id,
         projectId: commitments.projectId,
-        amount: commitments.amount,
+        amount: sql<string>`${amountToUsdSql(sql`${commitments.amount}`, sql`${commitments.currency}`)}`,
       })
       .from(commitments)
       .where(and(inArray(commitments.projectId, projectIds), inArray(commitments.status, ["APPROVED", "PLANNED"]))),
     db
       .select({
         projectId: commitments.projectId,
-        pending: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        pending: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -599,9 +600,10 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
       ? await db
           .select({
             commitmentId: payments.commitmentId,
-            paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+            paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
           })
           .from(payments)
+          .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
           .where(and(inArray(payments.commitmentId, activeCommitmentIds), eq(payments.status, "Recorded")))
           .groupBy(payments.commitmentId)
       : [];
@@ -613,7 +615,7 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
   const openMap: Record<string, number> = {};
   for (const row of activeCommitmentRows) {
     const remaining = Math.max(toNumber(row.amount) - (paidByCommitmentMap[row.id] ?? 0), 0);
-    if (remaining <= 0.005) continue;
+    if (remaining <= 0) continue;
     openMap[row.projectId] = (openMap[row.projectId] ?? 0) + remaining;
   }
   const pendingMap = Object.fromEntries(pendingRows.map((row) => [row.projectId, toNumber(row.pending)]));
@@ -731,6 +733,7 @@ export async function getDiscordProjectPanel(projectId: string): Promise<Discord
 }
 
 export type DiscordPendingPaymentRow = {
+  currency: string;
   id: string;
   projectId: string;
   projectName: string;
@@ -864,6 +867,7 @@ export async function getPendingPaymentsForDiscord(): Promise<DiscordPendingPaym
       publicCode: commitments.publicCode,
       personLabel: commitments.personLabel,
       amount: payments.amount,
+      currency: commitments.currency,
       status: payments.status,
       paidAt: payments.paidAt,
       method: payments.method,

@@ -12,6 +12,7 @@ import type { PaymentStatus } from "@/lib/budget/payment-status";
 export type EditablePaymentRow = {
   id: string;
   amount: string;
+  currency: string;
   paidAtIso: string;
   method: string | null;
   reference: string | null;
@@ -96,7 +97,7 @@ export function EditPaymentModal({
           <input type="hidden" name="expected" value={JSON.stringify([row.amount,row.status,new Date(row.paidAtIso).toISOString(),row.method,row.reference,row.notes])} />
           {error && <p role="alert" className="rounded-lg border border-amber-600 p-3 text-sm text-amber-200">{error}</p>}
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            {FORM_LABELS.amount}
+            {FORM_LABELS.amount} ({row.currency})
             <input
               name="amount"
               required

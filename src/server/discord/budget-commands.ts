@@ -1,3 +1,4 @@
+import { formatNativeMoney } from "@/lib/format-money";
 import { projectStatusSortKey } from "../../lib/ops/project-status";
 
 export const BUDGET_COMMAND_NAMES = [
@@ -66,6 +67,7 @@ export type DiscordPendingPaymentSummary = {
 };
 
 export type DiscordCommitmentListItem = {
+  currency?: string;
   id: string;
   publicCode: string | null;
   projectName: string;
@@ -79,9 +81,6 @@ export type DiscordCommitmentListItem = {
   dueDate: Date | string | null;
 };
 
-function compactUsd(amount: number): string {
-  return `$${Math.round(amount).toLocaleString("en-US")}`;
-}
 
 function projectCreatedTime(project: Pick<DiscordBudgetProject, "createdAt">): number {
   const createdAt = project.createdAt instanceof Date ? project.createdAt : new Date(project.createdAt);
@@ -146,10 +145,10 @@ export function summarizePendingPayments(rows: DiscordPendingPayment[]): Discord
 
 export function formatCommitmentListItem(item: DiscordCommitmentListItem): string {
   const review = item.agreementNeedsReview ? "Needs review" : "Review done";
-  const totals = `Paid ${compactUsd(item.paid)} - Pending ${compactUsd(item.pending)} - Left ${compactUsd(item.remaining)} - ${review}`;
+  const totals = `Paid ${formatNativeMoney(item.paid, item.currency)} - Pending ${formatNativeMoney(item.pending, item.currency)} - Left ${formatNativeMoney(item.remaining, item.currency)} - ${review}`;
   const projectPrefix = item.projectName.trim() ? `${item.projectName} - ` : "";
   return [
-    `**${item.status}** - **${compactUsd(item.amount)}**`,
+    `**${item.status}** - **${formatNativeMoney(item.amount, item.currency)}**`,
     item.personLabel,
     `${projectPrefix}${totals}`,
   ].join("\n");

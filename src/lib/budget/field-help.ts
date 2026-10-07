@@ -24,7 +24,7 @@ export const FIELD_HELP = {
   commitmentPerson: "Who this is for — a person, open role, or vendor. Leave person blank for an open hire.",
   commitmentNotes: "Extra notes about this line.",
   commitmentAmount: "How much is owed. Robux lines show Robux; hover for USD equivalent.",
-  commitmentCurrency: "USD or Robux.",
+  commitmentCurrency: "Enter the amount in this currency: USD or Robux.",
   commitmentRobuxNative: "Robux amount when this line is in Robux.",
   commitmentDue: "When payment is due or expected.",
   commitmentPaidColumn: "Paid lines show the last payment date. Unpaid lines show what's left.",
@@ -32,7 +32,7 @@ export const FIELD_HELP = {
   commitmentCode: "Internal reference code (advanced — hidden in simple view).",
   agreementReview: "Check if paperwork or terms still need review.",
 
-  paymentAmount: "How much was paid.",
+  paymentAmount: "How much was paid, in the commitment’s currency (USD or Robux).",
   paymentDate: "When the payment happened.",
   paymentMethod: "Which account or method was used.",
 

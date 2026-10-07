@@ -171,7 +171,7 @@ export async function runPaymentMutation(
         throw new Error(
           "Approve the agreement before recording or changing a payment.",
         );
-      // Native Robux payment conversion belongs to the Discord payment flow; admin values are USD equivalents.
+      // Payments and the parent agreement use the same native currency.
       const total = (
         await client.query(
           "SELECT coalesce(sum(amount),0)::text AS paid FROM payments WHERE commitment_id=$1 AND status='Recorded' AND id<>$2",

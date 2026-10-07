@@ -1,5 +1,7 @@
 "use client";
 
+import { amountToUsd } from "@/lib/budget/currency";
+
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -35,7 +37,7 @@ import { composeCommitmentPersonLabel, parseCommitmentPersonSlot } from "@/lib/c
 import { useCommitmentBudgetLineAuto } from "@/components/admin/useCommitmentBudgetLineAuto";
 import { formSignature } from "@/lib/admin-form-serialize";
 import { formatAdminDate } from "@/lib/format-admin";
-import { formatRobux, formatUsd, moneyToNumber } from "@/lib/format-money";
+import { formatNativeMoney, formatRobux, formatUsd, moneyToNumber } from "@/lib/format-money";
 import { OpsNextActionPanel } from "@/components/admin/ops-ui/OpsNextActionPanel";
 import { OpsShowDetails } from "@/components/admin/ops-ui/OpsShowDetails";
 import { PROJECT_TABS, parseProjectTab, type ProjectTab } from "@/lib/ops/project-status";
@@ -145,7 +147,7 @@ function addDaysIso(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function currentProjectOverview(rows: WorkspaceCommitmentRow[]): ProjectOverviewUsd {
+function currentProjectOverview(rows: WorkspaceCommitmentRow[], robuxToUsd: number): ProjectOverviewUsd {
   const today = new Date().toISOString().slice(0, 10);
   const due7 = addDaysIso(7);
   const due30 = addDaysIso(30);
@@ -161,11 +163,11 @@ function currentProjectOverview(rows: WorkspaceCommitmentRow[]): ProjectOverview
 
   for (const row of rows) {
     const linePaid = row.payments.reduce((sum, p) => sum + (p.status === "Recorded" ? moneyToNumber(p.amount) : 0), 0);
-    paidUsd += linePaid;
+    paidUsd += amountToUsd(linePaid, row.commitment.currency, robuxToUsd);
     const status = parseCommitmentStatus(row.commitment.status);
     if (status !== "APPROVED" && status !== "PLANNED") continue;
-    const remaining = Math.max(moneyToNumber(row.commitment.amount) - linePaid, 0);
-    if (remaining <= 0.005) continue;
+    const remaining = amountToUsd(Math.max(moneyToNumber(row.commitment.amount) - linePaid, 0), row.commitment.currency, robuxToUsd);
+    if (remaining <= 0) continue;
     openObligationsUsd += remaining;
     if(status === "PLANNED") { plannedUsd += remaining; continue; }
     const dueDate = row.commitment.dueDate;
@@ -538,9 +540,9 @@ function CommitmentsTabContent({
                     <CommitmentStatusPill status={c.status} />
                   </div>
                   <p className="mt-1 text-sm text-zinc-400">
-                    <CommitmentAmountDisplay amountUsdEquivalent={moneyToNumber(c.amount)} currency={c.currency} robuxToUsd={robuxToUsd} />
+                    <CommitmentAmountDisplay amount={moneyToNumber(c.amount)} currency={c.currency} robuxToUsd={robuxToUsd} />
                     <span className="text-zinc-500"> · </span>
-                    paid {formatUsd(paid)} · remaining <span className="tabular-nums text-emerald-300/90">{formatUsd(remaining)}</span>
+                    paid {formatNativeMoney(paid, c.currency)} · remaining <span className="tabular-nums text-emerald-300/90">{formatNativeMoney(remaining, c.currency)}</span>
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                     <span>Due {formatAdminDate(c.dueDate)}{c.agreementNeedsReview ? " · agreement flagged" : ""}</span>
@@ -587,7 +589,7 @@ function CommitmentsTabContent({
                         {pays.map((p) => (
                           <tr key={p.id} className="text-zinc-300">
                             <td className="px-2 py-2">{formatAdminDate(p.paidAtIso.slice(0, 10))}</td>
-                            <td className="px-2 py-2 text-right tabular-nums text-emerald-200/90">{formatUsd(moneyToNumber(p.amount))}</td>
+                            <td className="px-2 py-2 text-right tabular-nums text-emerald-200/90">{formatNativeMoney(moneyToNumber(p.amount), p.currency)}</td>
                             <td className="px-2 py-2 text-zinc-400">{p.method ?? "—"}</td>
                             <td className="px-2 py-2 text-right">
                               <button type="button" onClick={() => onEditPayment(p)} className="rounded border border-emerald-800/50 px-2 py-0.5 text-xs text-emerald-300 hover:bg-emerald-900/40">Edit</button>
@@ -657,7 +659,7 @@ function PaymentsTabContent({
             <tr key={p.id} className="text-zinc-300">
               <td className="px-3 py-3">{formatAdminDate(p.paidAtIso.slice(0, 10))}</td>
               <td className="px-3 py-3">{parseCommitmentPersonSlot(p.personLabel).displayPrimary}</td>
-              <td className="px-3 py-3 text-right tabular-nums text-emerald-200/90">{formatUsd(moneyToNumber(p.amount))}</td>
+              <td className="px-3 py-3 text-right tabular-nums text-emerald-200/90">{formatNativeMoney(moneyToNumber(p.amount), p.currency)}</td>
               <td className="px-3 py-3 text-zinc-400">{p.method ?? "—"}</td>
               <td className="px-3 py-3 text-right">
                 <button type="button" onClick={() => onEditPayment(p)} className="rounded border border-emerald-800/50 px-2 py-0.5 text-xs text-emerald-300">Edit</button>
@@ -905,7 +907,7 @@ export function ProjectWorkspace({
     return undefined;
   }, [studioSlug, accountNames]);
 
-  const overview = useMemo(() => currentProjectOverview(commitmentRows), [commitmentRows]);
+  const overview = useMemo(() => currentProjectOverview(commitmentRows, robuxToUsd), [commitmentRows, robuxToUsd]);
   const archived = project.archivedAt != null;
 
   const navigateTab = useCallback(
@@ -1085,14 +1087,14 @@ export function ProjectWorkspace({
         />
       ) : null}
       {payTarget ? (
-        <RecordPaymentModal open onClose={() => setPayTarget(null)} commitmentId={payTarget.commitment.id} projectId={projectId} defaultAmount={Math.max(0, moneyToNumber(payTarget.commitment.amount) - payTarget.paid)} accountNames={accountNames} defaultMethod={defaultPayMethod} />
+        <RecordPaymentModal open onClose={() => setPayTarget(null)} commitmentId={payTarget.commitment.id} currency={payTarget.commitment.currency} projectId={projectId} defaultAmount={Math.max(0, moneyToNumber(payTarget.commitment.amount) - payTarget.paid)} accountNames={accountNames} defaultMethod={defaultPayMethod} />
       ) : null}
       {editingPayment ? <EditPaymentModal row={editingPayment} accountNames={accountNames} onClose={() => setEditingPayment(null)} /> : null}
       {deletingPayment ? (
         <AdminModalPortal>
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" role="presentation" onClick={() => setDeletingPayment(null)}>
           <div role="dialog" aria-modal="true" className="max-w-sm rounded-xl border border-zinc-700 bg-zinc-950 p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <p className="text-sm text-zinc-300">Delete this payment ({formatUsd(moneyToNumber(deletingPayment.amount))})?</p>
+            <p className="text-sm text-zinc-300">Delete this payment ({formatNativeMoney(moneyToNumber(deletingPayment.amount), deletingPayment.currency)})?</p>
             <div className="mt-4 flex gap-2">
               <button type="button" disabled={pendingDelPay} onClick={confirmDeletePayment} className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-500 disabled:opacity-50">{pendingDelPay ? "Deleting…" : "Delete"}</button>
               <button type="button" onClick={() => setDeletingPayment(null)} className="rounded-lg border border-zinc-600 px-3 py-1.5 text-sm text-zinc-300">Cancel</button>

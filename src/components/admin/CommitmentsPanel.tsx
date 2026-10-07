@@ -1,10 +1,12 @@
 "use client";
 
+import { amountToUsd } from "@/lib/budget/currency";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 
 import { deleteCommitmentAction } from "@/app/admin/actions/commitments";
+import { CommitmentAmountDisplay } from "@/components/admin/CommitmentAmountDisplay";
 import { ColumnHint } from "@/components/admin/ColumnHint";
 import { CommitmentEditModal, type CommitmentEditTarget } from "@/components/admin/CommitmentEditModal";
 import { CommitmentOverdueNotice } from "@/components/admin/CommitmentOverdueNotice";
@@ -17,7 +19,7 @@ import { commitmentStatusAllowsPay, compareCommitmentsOpenFirst, isCommitmentOve
 import { COFFEE_GMG_FUND_LEDGER_NAME } from "@/lib/budget/coffee-gmg-fund";
 import type { CommitmentAdminListRow } from "@/lib/budget/queries/commitments-admin";
 import { formatAdminDate, studioShorthandFromSlug } from "@/lib/format-admin";
-import { formatUsd } from "@/lib/format-money";
+import { formatNativeMoney } from "@/lib/format-money";
 import { COLUMN_LABELS, EMPTY_STATES, FILTER_LABELS, QUICK_ACTIONS } from "@/lib/ops/ui-copy";
 
 type ProjectOption = { id: string; name: string };
@@ -26,33 +28,6 @@ function toNum(v: string | null | undefined): number {
   if (v == null || v === "") return 0;
   const n = Number(String(v).replace(/,/g, ""));
   return Number.isFinite(n) ? n : 0;
-}
-
-function CommitmentAmountCell({
-  amount,
-  currency,
-  robuxToUsd,
-}: {
-  amount: string | null;
-  currency: string | null;
-  robuxToUsd: number;
-}) {
-  const c = (currency ?? "USD").toUpperCase();
-  const n = toNum(amount);
-  const usdLabel = formatUsd(n);
-
-  if (c === "ROBUX") {
-    const rate = robuxToUsd > 0 ? robuxToUsd : 0.0035;
-    const native = Math.round(n / rate);
-    return (
-      <span className="tabular-nums text-zinc-100" title={`USD equivalent: ${usdLabel}`}>
-        <span className="font-medium text-emerald-400">R$</span>
-        {new Intl.NumberFormat("en-US").format(native)}
-      </span>
-    );
-  }
-
-  return <span className="tabular-nums text-zinc-100">{usdLabel}</span>;
 }
 
 function toEditTarget(row: CommitmentAdminListRow): CommitmentEditTarget {
@@ -163,7 +138,7 @@ export function CommitmentsPanel({
           c = a.personLabel.localeCompare(b.personLabel);
           break;
         case "amount":
-          c = toNum(a.amount) - toNum(b.amount);
+          c = amountToUsd(toNum(a.amount), a.currency, robuxToUsd) - amountToUsd(toNum(b.amount), b.currency, robuxToUsd);
           break;
         case "due":
           c = dueKeyForSort(a.dueDate, sortDir === "asc").localeCompare(dueKeyForSort(b.dueDate, sortDir === "asc"));
@@ -195,7 +170,7 @@ export function CommitmentsPanel({
       if (c !== 0) return c * dir;
       return a.personLabel.localeCompare(b.personLabel);
     });
-  }, [rows, owedFilter, sortKey, sortDir]);
+  }, [rows, owedFilter, sortKey, sortDir, robuxToUsd]);
 
   const sortHint = (key: SortKey) => (sortKey === key ? (sortDir === "asc" ? " ↑" : " ↓") : "");
 
@@ -400,7 +375,7 @@ export function CommitmentsPanel({
                       </div>
                     </td>
                     <td className="align-top px-2 py-2.5 text-right">
-                      <CommitmentAmountCell amount={r.amount} currency={r.currency} robuxToUsd={robuxToUsd} />
+                      <CommitmentAmountDisplay amount={toNum(r.amount)} currency={r.currency} robuxToUsd={robuxToUsd} />
                     </td>
                     <td className="align-top px-2 py-2.5">
                       <div className="flex flex-wrap items-center gap-2">
@@ -412,8 +387,8 @@ export function CommitmentsPanel({
                       {canPay ? (
                         <div className="flex flex-col items-start gap-1.5">
                           {r.totalPaid > tol ? (
-                            <span className="tabular-nums text-zinc-400" title={`${r.paymentCount} payment(s) · ${formatUsd(r.totalPaid)} of ${formatUsd(lineAmount)}`}>
-                              {formatUsd(r.totalPaid)} paid
+                            <span className="tabular-nums text-zinc-400" title={`${r.paymentCount} payment(s) · ${formatNativeMoney(r.totalPaid, r.currency)} of ${formatNativeMoney(lineAmount, r.currency)}`}>
+                              {formatNativeMoney(r.totalPaid, r.currency)} paid
                             </span>
                           ) : (
                             <span className="text-zinc-600">Unpaid</span>
@@ -436,7 +411,7 @@ export function CommitmentsPanel({
                         </div>
                       ) : st === "PAID" && r.lastPaidAtIso ? (
                         <div className="space-y-0.5">
-                          <div className="whitespace-nowrap text-zinc-300" title={`${r.paymentCount} payment(s) · ${formatUsd(r.totalPaid)}`}>
+                          <div className="whitespace-nowrap text-zinc-300" title={`${r.paymentCount} payment(s) · ${formatNativeMoney(r.totalPaid, r.currency)}`}>
                             {formatAdminDate(r.lastPaidAtIso.slice(0, 10))}
                           </div>
                           <Link
@@ -517,6 +492,7 @@ export function CommitmentsPanel({
           open
           onClose={() => setPayTarget(null)}
           commitmentId={payTarget.id}
+          currency={payTarget.currency}
           projectId={payTarget.projectId}
           defaultAmount={Math.max(0, toNum(payTarget.amount) - payTarget.totalPaid)}
           accountNames={accountNames}
