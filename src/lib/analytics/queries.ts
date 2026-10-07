@@ -1,3 +1,4 @@
+import { paymentAmountUsdSql } from "@/lib/budget/currency-sql";
 import { and, asc, eq, gte, isNull, lt, notInArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
@@ -120,7 +121,7 @@ export async function getMonthlySpendByProject(year: number): Promise<MonthlySpe
       monthKey: sql<string>`to_char(date_trunc('month', ${payments.paidAt}), 'YYYY-MM')`,
       projectId: commitments.projectId,
       projectName: projects.name,
-      total: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+      total: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
     })
     .from(payments)
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))

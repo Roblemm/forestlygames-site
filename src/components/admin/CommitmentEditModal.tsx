@@ -12,7 +12,7 @@ import { commitmentStatusAllowsPay, parseCommitmentStatus } from "@/lib/budget/c
 import { COLUMN_LABELS, FORM_LABELS, QUICK_ACTIONS } from "@/lib/ops/ui-copy";
 import { commitmentStatusOptionsForSelect } from "@/lib/ops/ui-display";
 import { composeCommitmentPersonLabel, parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
-import { formatUsd, moneyToNumber, toMoneyInputString } from "@/lib/format-money";
+import { formatNativeMoney, moneyToNumber, toMoneyInputString } from "@/lib/format-money";
 import { useCommitmentBudgetLineAuto } from "@/components/admin/useCommitmentBudgetLineAuto";
 
 export type CommitmentEditTarget = {
@@ -331,7 +331,7 @@ export function CommitmentEditModal({
                 {QUICK_ACTIONS.recordPayment}
               </button>
               <p className="text-xs text-zinc-500">
-                ~{formatUsd(remaining)} left. Save first if you changed the amount.
+                ~{formatNativeMoney(remaining, row.currency)} left. Save first if you changed the amount.
               </p>
             </div>
           ) : null}

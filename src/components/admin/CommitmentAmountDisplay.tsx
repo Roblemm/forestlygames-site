@@ -1,23 +1,21 @@
 import { formatUsd } from "@/lib/format-money";
+import { amountToUsd, isRobux } from "@/lib/budget/currency";
 
 type Props = {
-  amountUsdEquivalent: number;
+  amount: number;
   currency: string | null | undefined;
   robuxToUsd: number;
 };
 
-/** Single display column: USD as $… ; Robux as green R$… (native, derived from stored USD eq. + rate). */
-export function CommitmentAmountDisplay({ amountUsdEquivalent, currency, robuxToUsd }: Props) {
-  const c = (currency ?? "USD").toUpperCase();
-  const rate = robuxToUsd > 0 ? robuxToUsd : 0.0035;
-  if (c === "ROBUX") {
-    const native = Math.round(amountUsdEquivalent / rate);
+/** Display the stored native amount; convert only the USD tooltip. */
+export function CommitmentAmountDisplay({ amount, currency, robuxToUsd }: Props) {
+  if (isRobux(currency)) {
     return (
-      <span className="tabular-nums font-medium text-zinc-100">
+      <span className="tabular-nums font-medium text-zinc-100" title={`USD equivalent: ${formatUsd(amountToUsd(amount, currency, robuxToUsd))}`}>
         <span className="text-emerald-400">R$</span>
-        {new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(native)}
+        {new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(amount)}
       </span>
     );
   }
-  return <span className="tabular-nums font-medium text-zinc-100">{formatUsd(amountUsdEquivalent)}</span>;
+  return <span className="tabular-nums font-medium text-zinc-100">{formatUsd(amount)}</span>;
 }

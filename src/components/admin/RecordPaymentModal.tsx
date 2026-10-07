@@ -14,6 +14,7 @@ type RecordPaymentModalProps = {
   commitmentId: string;
   projectId: string;
   defaultAmount: number;
+  currency: string | null;
   accountNames: string[];
   /** Pre-select “Paid from” when this name exists in `accountNames` (e.g. Coffee's PartnerStudio Fund on PartnerStudio projects). */
   defaultMethod?: string;
@@ -30,6 +31,7 @@ export function RecordPaymentModal({
   commitmentId,
   projectId,
   defaultAmount,
+  currency,
   accountNames,
   defaultMethod,
 }: RecordPaymentModalProps) {
@@ -105,7 +107,7 @@ export function RecordPaymentModal({
         <form action={submit} className="grid gap-3">
           {error && <p role="alert" className="rounded-lg border border-amber-600 p-3 text-sm text-amber-200">{error}</p>}
           <label className="flex flex-col gap-1 text-sm text-zinc-400">
-            {FORM_LABELS.amount}
+            {FORM_LABELS.amount} ({currency ?? "USD"})
             <input
               name="amount"
               required

@@ -36,7 +36,7 @@ export const guildCommands = [
     default_member_permissions: "0",
     options: [
       { name: "search", description: "Search by project or person to mark pending", type: 3, required: false },
-      { name: "amount", description: "Amount in USD, defaults to the remaining balance", type: 3, required: false },
+      { name: "amount", description: "Amount in the commitment's currency (USD or Robux); defaults to remaining balance", type: 3, required: false },
       { name: "method", description: "Payment method or account", type: 3, required: false },
     ],
   },
@@ -47,7 +47,7 @@ export const guildCommands = [
     default_member_permissions: "0",
     options: [
       { name: "search", description: "Search by project or person to mark paid", type: 3, required: false },
-      { name: "amount", description: "Amount in USD, defaults to the remaining balance", type: 3, required: false },
+      { name: "amount", description: "Amount in the commitment's currency (USD or Robux); defaults to remaining balance", type: 3, required: false },
       { name: "method", description: "Payment method or account", type: 3, required: false },
       { name: "reference", description: "Payment reference", type: 3, required: false },
     ],

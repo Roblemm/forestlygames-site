@@ -1,3 +1,4 @@
+import { paymentAmountUsdSql, amountToUsdSql } from "@/lib/budget/currency-sql";
 import { cents } from "@/lib/budget/money";
 import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
 import { remainingReservations } from "@/lib/budget/reservations";
@@ -54,7 +55,7 @@ export async function getGmgKpis(): Promise<GmgKpis | null> {
   if (coffeePaidSourceConfigured) {
     const [row] = await db
       .select({
-        coffeePaid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        coffeePaid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
       .from(payments)
       .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -149,7 +150,7 @@ export async function getDueSoon(days: number, includeOverdue = false): Promise<
       projectId: projects.id,
       projectName: projects.name,
       personLabel: commitments.personLabel,
-      amount: commitments.amount,
+      amount: sql<string>`${amountToUsdSql(sql`${commitments.amount}`, sql`${commitments.currency}`)}`,
       publicCode: commitments.publicCode,
       dueDate: commitments.dueDate,
       agreementNeedsReview: commitments.agreementNeedsReview,
@@ -173,9 +174,10 @@ export async function getDueSoon(days: number, includeOverdue = false): Promise<
     const paidRows = await db
     .select({
         commitmentId: payments.commitmentId,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
     .from(payments)
+    .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
     .where(and(inArray(payments.commitmentId, ids), eq(payments.status, "Recorded")))
     .groupBy(payments.commitmentId);
     paidMap = Object.fromEntries(paidRows.map((r) => [r.commitmentId, toNumber(r.paid)]));
@@ -256,7 +258,7 @@ async function computeProjectPressure(whereCond: SQL): Promise<ProjectPressure[]
   const paidRows = await db
     .select({
         projectId: commitments.projectId,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
     .from(payments)
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
@@ -340,7 +342,7 @@ export async function getStudioProjectGrid(): Promise<StudioProjectRow[]> {
   const paidRows = await db
     .select({
         projectId: commitments.projectId,
-        paid: sql<string>`coalesce(sum(${payments.amount})::numeric, 0)`,
+        paid: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
       })
     .from(payments)
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))

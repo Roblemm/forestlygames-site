@@ -52,6 +52,16 @@ function request(amount = "40.00"): PaymentMutation {
 }
 const rows = async (table: string) =>
   (await pg.query("SELECT * FROM " + table)).rows as Record<string, unknown>[];
+
+test("Robux partial and final payments stay native and derive paid status correctly", async () => {
+  await pg.exec("UPDATE commitments SET currency='ROBUX',amount=500");
+  await runPaymentMutation({ ...request("100.00"), expectedRemaining: 500 }, client);
+  assert.equal((await rows("payments"))[0].amount, "100.00");
+  assert.equal((await rows("commitments"))[0].status, "APPROVED");
+  await runPaymentMutation({ ...request("400.00"), expectedRemaining: 400 }, client);
+  assert.equal((await rows("commitments"))[0].status, "PAID");
+  assert.equal((await rows("payments")).reduce((sum, row) => sum + Number(row.amount), 0), 500);
+});
 test("reject malformed/negative amounts and preserve exact cents", () => {
   for (const v of [
     "-50",

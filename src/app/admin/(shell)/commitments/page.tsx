@@ -1,3 +1,4 @@
+import { robuxToUsdRate } from "@/lib/budget/currency";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -32,7 +33,7 @@ export default async function AdminCommitmentsPage({ searchParams }: PageProps) 
     getCachedProjectsForFilter(),
     getCachedLedgerAccounts(),
   ]);
-  const robuxToUsd = Number(settings["robux_to_usd"] ?? "0.0035") || 0.0035;
+  const robuxToUsd = robuxToUsdRate(settings["robux_to_usd"]);
   const accountNames = ledgerAccounts.map((a) => a.accountName);
 
   return (

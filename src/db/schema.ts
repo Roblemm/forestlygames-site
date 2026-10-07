@@ -139,6 +139,7 @@ export const commitments = pgTable("commitments", {
     .notNull()
     .references(() => projects.id, { onDelete: "cascade" }),
   personLabel: text("person_label").notNull(),
+  /** Native currency units; convert Robux to USD only in reporting. */
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
   currency: text("currency").notNull().default("USD"),
   dueDate: date("due_date"),

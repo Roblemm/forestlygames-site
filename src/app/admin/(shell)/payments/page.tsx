@@ -35,6 +35,7 @@ export default async function AdminPaymentsPage({ searchParams }: PageProps) {
   const serialized: PaymentHistorySerializable[] = rows.map((r) => ({
     id: r.id,
     amount: r.amount,
+    currency: r.currency,
     paidAtIso: toIsoTimestamp(r.paidAt),
     method: r.method,
     reference: r.reference,

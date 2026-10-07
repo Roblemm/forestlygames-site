@@ -1,3 +1,4 @@
+import { robuxToUsdRate } from "@/lib/budget/currency";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -40,7 +41,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
     ]);
   if (!projectData) notFound();
   const { project, studio } = projectData;
-  const robuxToUsd = Number(settings["robux_to_usd"] ?? "0.0035") || 0.0035;
+  const robuxToUsd = robuxToUsdRate(settings["robux_to_usd"]);
 
   const fundingSourceName =
     project.fundingSourceId != null
@@ -87,6 +88,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
     payments: pays.map((p) => ({
       id: p.id,
       amount: p.amount,
+      currency: c.currency,
       paidAtIso: toIsoTimestamp(p.paidAt),
       method: p.method,
       reference: p.reference,

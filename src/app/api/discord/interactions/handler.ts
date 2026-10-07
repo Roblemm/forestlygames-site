@@ -1,3 +1,5 @@
+import { amountToUsd, isRobux as isRobuxCurrency } from "@/lib/budget/currency";
+import { formatNativeMoney } from "@/lib/format-money";
 import { allowsTrubooTeamsCommands } from "@/lib/truboo-servers";
 import { createHash } from "node:crypto";
 import { mutatePayment, paymentVersion, type PaymentValues } from "@/lib/budget/payment-mutations";
@@ -650,22 +652,12 @@ function fmtRobux(amount: number): string {
   return `R$${Math.round(amount).toLocaleString("en-US")}`;
 }
 
-function commitmentDisplayRemaining(c: OpenCommitmentRow, robuxRate: number): {
-  text: string;
-  native: number;
-} {
-  if (c.currency === "ROBUX" && robuxRate > 0) {
-    const nativeRemaining = c.remainingUsd / robuxRate;
-    return { text: fmtRobux(nativeRemaining), native: nativeRemaining };
-  }
-  return { text: fmtCompactUsd(c.remainingUsd), native: c.remainingUsd };
+function commitmentDisplayRemaining(c: OpenCommitmentRow): { text: string; native: number } {
+  return { text: formatNativeMoney(c.remainingNative, c.currency), native: c.remainingNative };
 }
 
-function commitmentDisplayAmount(c: OpenCommitmentRow, robuxRate: number): string {
-  if (c.currency === "ROBUX" && robuxRate > 0) {
-    return fmtRobux(c.amountUsdEquivalent / robuxRate);
-  }
-  return fmtCompactUsd(c.amountUsdEquivalent);
+function commitmentDisplayAmount(c: OpenCommitmentRow): string {
+  return formatNativeMoney(c.amountNative, c.currency);
 }
 
 function textInput(opts: {
@@ -1132,7 +1124,7 @@ async function hireFinalModal(
   commitmentType: HireCommitmentType,
   reviewDefault: HireReviewDefault,
 ): Promise<DiscordModalPayload> {
-  const isRobux = currency === "ROBUX";
+  const isRobux = isRobuxCurrency(currency);
   const openRole = await getHireOpenRole(projectId, openRoleId);
   if (commitmentType === "budget_item") {
     return {
@@ -1331,10 +1323,9 @@ async function payProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discord
 }
 
 async function payCommitmentStep(ctx: ViewCtx, projectId: string): Promise<DiscordPayload> {
-  const [proj, openCommitments, robuxRate] = await Promise.all([
+  const [proj, openCommitments] = await Promise.all([
     getProjectById(projectId),
     getOpenCommitmentsForProject(projectId),
-    getRobuxToUsdRate(),
   ]);
   if (!proj || !proj.studio) {
     return wizardErrorPayload(ctx, "pay", "Project not found", "That project no longer exists. Start over to pick another.");
@@ -1365,19 +1356,19 @@ async function payCommitmentStep(ctx: ViewCtx, projectId: string): Promise<Disco
   }
 
   const options: DiscordSelectOption[] = openCommitments.slice(0, 25).map((c) => {
-    const remaining = commitmentDisplayRemaining(c, robuxRate);
-    const amount = commitmentDisplayAmount(c, robuxRate);
+    const remaining = commitmentDisplayRemaining(c);
+    const amount = commitmentDisplayAmount(c);
     const label = clipLabel(commitmentDisplayName(c.personLabel, 90), 90);
     const status = c.status === "PARTIAL" ? "partial" : c.status === "APPROVED" ? "approved" : c.status.toLowerCase();
     const description = clipLabel(
-      `${remaining.text} left · ${amount} ${c.currency === "ROBUX" ? "R$" : "USD"} · ${status}`,
+      `${remaining.text} left · ${amount} · ${status}`,
       95,
     );
     return {
       label,
       value: c.publicCode ?? c.id,
       description,
-      emoji: { name: c.currency === "ROBUX" ? "🟢" : "💵" },
+      emoji: { name: isRobuxCurrency(c.currency) ? "🟢" : "💵" },
     };
   });
 
@@ -1419,9 +1410,8 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
   if (!proj || !proj.studio) {
     return wizardErrorPayload(ctx, "pay", "Project missing", "That commitment's project no longer exists.");
   }
-  const [accounts, robuxRate, openCommitments] = await Promise.all([
+  const [accounts, openCommitments] = await Promise.all([
     getLedgerAccounts(),
-    getRobuxToUsdRate(),
     getOpenCommitmentsForProject(commitment.projectId),
   ]);
   const payableCommitment = openCommitments.find((c) => c.publicCode === code || c.id === commitment.id);
@@ -1429,12 +1419,8 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
     return wizardErrorPayload(ctx, "pay", "Commitment is not payable", "That line is already paid, cancelled, planned, or has no remaining balance.");
   }
 
-  const remainingUsd = payableCommitment.remainingUsd;
   const currency = commitment.currency ?? "USD";
-  const remainingDisplay =
-    currency === "ROBUX" && robuxRate > 0
-      ? fmtRobux(remainingUsd / robuxRate)
-      : fmtCompactUsd(remainingUsd);
+  const remainingDisplay = formatNativeMoney(payableCommitment.remainingNative, currency);
 
   const accountOptions: DiscordSelectOption[] = accounts.slice(0, 24).map((a) => ({
     label: clipLabel(a.accountName, 90),
@@ -1466,7 +1452,7 @@ async function payMethodStep(ctx: ViewCtx, commitmentCode: string): Promise<Disc
           { name: "Studio", value: `✓ ${proj.studio.name}`, inline: true },
           { name: "Project", value: `✓ ${clip(proj.project.name, 36)}`, inline: true },
           { name: "Commitment", value: `✓ ${commitmentDisplayName(commitment.personLabel, 36)}`, inline: false },
-          { name: "Currency", value: currency === "ROBUX" ? "Robux" : "USD", inline: true },
+          { name: "Currency", value: isRobuxCurrency(currency) ? "Robux" : "USD", inline: true },
           { name: "Remaining", value: remainingDisplay, inline: true },
           { name: "Method", value: wizardNotChosen(), inline: true },
         ],
@@ -1506,7 +1492,7 @@ export const __discordRouteTestHooks = {
 };
 
 function payFinalModal(commitmentCode: string, method: string, currency: string): DiscordModalPayload {
-  const isRobux = currency === "ROBUX";
+  const isRobux = isRobuxCurrency(currency);
   const isManual = method === PAY_METHOD_MANUAL;
   const fields: DiscordModalActionRow[] = [];
   if (isManual) {
@@ -2874,6 +2860,7 @@ function commitmentRowsBlock(rows: DiscordProjectCommitmentRow[]): string {
       projectName: "",
       personLabel: commitmentDisplayName(commitment.personLabel, 80),
       amount: commitment.amount,
+      currency: commitment.currency,
       paid: commitment.paid,
       pending: commitment.pending,
       remaining: commitment.remaining,
@@ -2959,7 +2946,7 @@ async function projectCommitmentPickerView(projectId: string, ctx: ViewCtx): Pro
   const options = panel.commitments.slice(0, 25).map((commitment) => ({
     label: clipLabel(commitmentDisplayName(commitment.personLabel, 70), 80),
     value: commitment.id,
-    description: clipLabel(`${commitment.status} - ${fmtCompactUsd(commitment.amount)} - paid ${fmtCompactUsd(commitment.paid)}`, 95),
+    description: clipLabel(`${commitment.status} - ${formatNativeMoney(commitment.amount, commitment.currency)} - paid ${formatNativeMoney(commitment.paid, commitment.currency)}`, 95),
   }));
 
   return {
@@ -2999,7 +2986,7 @@ async function projectEditModal(commitmentId: string, source?: "review"): Promis
     title: "Edit commitment",
     components: [
       textInput({ id: "person", label: "Person / slot", value: commitment.personLabel }),
-      textInput({ id: "amount", label: "Amount USD", value: toNumber(commitment.amount).toFixed(2) }),
+      textInput({ id: "amount", label: `Amount (${commitment.currency})`, value: toNumber(commitment.amount).toFixed(2) }),
       textInput({ id: "due_date", label: "Due date", value: commitment.dueDate ?? "", placeholder: "YYYY-MM-DD or blank", required: false }),
       textInput({ id: "status", label: "Status", value: commitment.status, placeholder: "APPROVED, PLANNED, or CANCELLED" }),
       textInput({ id: "notes", label: "Notes", style: TEXT_INPUT_PARAGRAPH, value: commitment.notes ?? "", required: false, maxLength: 500 }),
@@ -3011,7 +2998,8 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
   const rows = await getPendingPaymentsForDiscord();
   const pendingRows = aggregatePendingCommitmentRows(rows);
   const pendingCount = pendingRows.length;
-  const pendingTotal = pendingRows.reduce((sum, row) => sum + row.amount, 0);
+  const rate = await getRobuxToUsdRate();
+  const pendingTotal = pendingRows.reduce((sum, row) => sum + amountToUsd(row.amount, row.currency, rate), 0);
 
   if (pendingCount === 0) {
     return {
@@ -3043,7 +3031,7 @@ async function pendingPaymentsView(ctx: ViewCtx): Promise<DiscordPayload> {
     .map((payment) => {
       const method = payment.method ? ` via ${payment.method}` : "";
       return [
-        `**Pending** - **${fmtCompactUsd(payment.amount)}**${method}`,
+        `**Pending** - **${formatNativeMoney(payment.amount, payment.currency)}**${method}`,
         commitmentDisplayName(payment.personLabel, 80),
         clip(payment.projectName, 90),
       ].join("\n");
@@ -3092,6 +3080,7 @@ function asCommitmentListItem(row: DiscordCommitmentListRow): DiscordCommitmentL
     projectName: row.projectName,
     personLabel: commitmentDisplayName(row.personLabel, 80),
     amount: row.amount,
+    currency: row.currency,
     paid: row.paid,
     pending: row.pending,
     remaining: row.remaining,
@@ -3124,7 +3113,7 @@ function commitmentSelectOptions(rows: DiscordCommitmentListRow[]): DiscordSelec
   return rows.slice(0, 25).map((row) => ({
     label: clipLabel(commitmentDisplayName(row.personLabel, 90), 90),
     value: row.id,
-    description: clipLabel(`${row.status} - ${row.projectName} - left ${fmtCompactUsd(row.remaining)}`, 95),
+    description: clipLabel(`${row.status} - ${row.projectName} - left ${formatNativeMoney(row.remaining, row.currency)}`, 95),
   }));
 }
 
@@ -3133,11 +3122,12 @@ function pendingCommitmentSelectOptions(rows: Array<{
   personLabel: string;
   projectName: string;
   amount: number;
+  currency: string;
 }>): DiscordSelectOption[] {
   return rows.slice(0, 25).map((row) => ({
     label: clipLabel(commitmentDisplayName(row.personLabel, 90), 90),
     value: row.commitmentId,
-    description: clipLabel(`${row.projectName} - ${fmtCompactUsd(row.amount)} pending`, 95),
+    description: clipLabel(`${row.projectName} - ${formatNativeMoney(row.amount, row.currency)} pending`, 95),
   }));
 }
 
@@ -3399,7 +3389,8 @@ async function pendingPaymentsBoardPayload(ctx: ViewCtx): Promise<DiscordPayload
   const rows = await getPendingPaymentsForDiscord();
   const pendingRows = aggregatePendingCommitmentRows(rows);
   const pendingCount = pendingRows.length;
-  const pendingTotal = pendingRows.reduce((sum, row) => sum + row.amount, 0);
+  const rate = await getRobuxToUsdRate();
+  const pendingTotal = pendingRows.reduce((sum, row) => sum + amountToUsd(row.amount, row.currency, rate), 0);
   const projectLinks = await getPendingProjectLinkMap(pendingRows.map((row) => row.projectId));
 
   if (pendingCount === 0) {
@@ -3426,7 +3417,7 @@ async function pendingPaymentsBoardPayload(ctx: ViewCtx): Promise<DiscordPayload
 
   const visibleRows = pendingRows.slice(0, 10);
   const itemFields = visibleRows.map((payment, index) => {
-    const header = `${index + 1}. ${clip(commitmentDisplayName(payment.personLabel, 48), 48)} · ${fmtCompactUsd(payment.amount)}`;
+    const header = `${index + 1}. ${clip(commitmentDisplayName(payment.personLabel, 48), 48)} · ${formatNativeMoney(payment.amount, payment.currency)}`;
     const details = [
       `Project: ${clip(payment.projectName, 70)}`,
       `Thread: ${pendingLinkLabel(projectLinks.get(payment.projectId))}`,
@@ -3599,7 +3590,7 @@ function buildPaymentInitiationMessage(
         fields: [
           { name: "Commitment", value: item.publicCode ? `${commitmentDisplayName(item.personLabel, 40)}\n\`${item.publicCode}\`` : commitmentDisplayName(item.personLabel, 40), inline: true },
           { name: "Project", value: clip(item.projectName, 40), inline: true },
-          { name: "Payment amount", value: fmtCompactUsd(activeAmount), inline: true },
+          { name: "Payment amount", value: formatNativeMoney(activeAmount, item.currency), inline: true },
           { name: "1. Hire details", value: hireDone ? `✅ <@${initiation.hireDiscordUserId}> entered payment details.` : `⬜ Waiting on <@${initiation.hireDiscordUserId}>`, inline: false },
           { name: "2. Owner approval", value: ownerApproved ? `✅ Approved by <@${initiation.ownerApprovedByDiscordUserId ?? ""}>.` : "⬜ Waiting on owner approval", inline: false },
           { name: "3. Owner completion", value: ownerCompleted ? `✅ Completed by <@${initiation.ownerCompletedByDiscordUserId ?? "owner"}>.` : paymentInitiationReadyForOwner(initiation) ? "🟨 Waiting on an owner to mark payment complete." : "⬜ Waiting until steps 1 and 2 are done", inline: false },
@@ -3733,7 +3724,7 @@ function paymentInitiationLinkUserPrompt(ctx: ViewCtx, item: DiscordCommitmentLi
         fields: [
           { name: "Commitment", value: item.publicCode ? `${commitmentDisplayName(item.personLabel, 40)}\n\`${item.publicCode}\`` : commitmentDisplayName(item.personLabel, 40), inline: true },
           { name: "Project", value: clip(item.projectName, 40), inline: true },
-          { name: "Amount left", value: fmtCompactUsd(item.remaining), inline: true },
+          { name: "Amount left", value: formatNativeMoney(item.remaining, item.currency), inline: true },
         ],
       }),
     ],
@@ -4381,7 +4372,7 @@ async function handleSlashCommand(
           fields: [
             {
               name: "Amount",
-              value: heroNumber(fmtCompactUsd(Number(amountStr)), "paid", ANSI.BOLD_GREEN),
+              value: heroNumber(formatNativeMoney(Number(amountStr), c.currency), "paid", ANSI.BOLD_GREEN),
               inline: true,
             },
             { name: "Payee / Slot", value: commitmentDisplayName(c.personLabel, 24), inline: true },
@@ -4929,7 +4920,7 @@ async function handlePaymentInitiationDetailsModal(interaction: DiscordInteracti
   if (!chosenMethod) {
     return errorPayload(ctx, "Unsupported method", "Choose PayPal, Wise, crypto via Solana, or Other.", COLOR_GOLD);
   }
-  if (chosenMethod === "robux" && commitment.currency !== "ROBUX") {
+  if (chosenMethod === "robux" && !isRobuxCurrency(commitment.currency)) {
     return errorPayload(ctx, "Robux unavailable", "Robux via Roblox Group is only available for Robux commitments.", COLOR_GOLD);
   }
   const preferredMethod = (values.method ?? "").trim() || paymentInitiationMethodLabel(chosenMethod);
@@ -5043,7 +5034,7 @@ async function handleProjectEditModal(interaction: DiscordInteraction, ctx: View
   const notes = (values.notes ?? "").trim();
 
   if (!person) return errorPayload(ctx, "Missing person", "Provide a person or slot label.", COLOR_GOLD);
-  if (amount == null) return errorPayload(ctx, "Invalid amount", "Enter a positive USD amount like `1250` or `1,250.00`.", COLOR_GOLD);
+  if (amount == null) return errorPayload(ctx, "Invalid amount", `Enter a positive amount in ${existing.currency}.`, COLOR_GOLD);
   if (due.error) return errorPayload(ctx, "Invalid due date", due.error, COLOR_GOLD);
   if (!status) return errorPayload(ctx, "Invalid status", "Use APPROVED, PLANNED, or CANCELLED. Use `/pay` to mark a line paid through payments.", COLOR_GOLD);
 
@@ -5113,26 +5104,25 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
 
 
   const currency = commitment.currency ?? "USD";
-  const isRobux = currency === "ROBUX";
-  let storedAmountUsd: number | null = null;
+  const isRobux = isRobuxCurrency(currency);
+  let storedAmountNative: number | null = null;
   let nativeRobuxAmount: number | null = null;
   if (isRobux) {
     const robux = parseRobuxAmount(values.amount ?? "");
     if (robux == null) {
       return wizardErrorPayload(ctx, "pay", "Invalid amount", "Enter a positive Robux amount like `25000`.");
     }
-    const rate = await getRobuxToUsdRate();
-    storedAmountUsd = robux * rate;
+    storedAmountNative = robux;
     nativeRobuxAmount = robux;
   } else {
     const usd = parseUsdAmount(values.amount ?? "");
     if (usd == null) {
       return wizardErrorPayload(ctx, "pay", "Invalid amount", "Enter a positive USD amount like `1250` or `1,250.00`.");
     }
-    storedAmountUsd = usd;
+    storedAmountNative = usd;
   }
 
-  await saveDiscordPayment(commitment.id,{amount:storedAmountUsd.toFixed(2),status:'Recorded',method:finalMethod||null,reference:reference||null,notes:notes||null},ctx);
+  await saveDiscordPayment(commitment.id,{amount:storedAmountNative.toFixed(2),status:'Recorded',method:finalMethod||null,reference:reference||null,notes:notes||null},ctx);
   revalidatePath("/admin");
   revalidatePath("/admin/payments");
   revalidatePath("/admin/commitments");
@@ -5146,7 +5136,7 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
   const announcementAmountText =
     isRobux && nativeRobuxAmount != null
       ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
-      : formatAnnouncementAmount(storedAmountUsd, "USD");
+      : formatAnnouncementAmount(storedAmountNative, "USD");
   void sendPublicBotMessage({
     embeds: [
       buildPayAnnouncementEmbed({
@@ -5174,8 +5164,8 @@ async function handlePayModal(interaction: DiscordInteraction, ctx: ViewCtx): Pr
 
   const amountField =
     isRobux && nativeRobuxAmount != null
-      ? heroNumber(fmtRobux(nativeRobuxAmount), `≈ ${fmtCompactUsd(storedAmountUsd)} USD`, ANSI.BOLD_GREEN)
-      : heroNumber(fmtCompactUsd(storedAmountUsd), "paid", ANSI.BOLD_GREEN);
+      ? heroNumber(fmtRobux(nativeRobuxAmount), `≈ ${formatUsd(amountToUsd(storedAmountNative, currency, await getRobuxToUsdRate()))} USD`, ANSI.BOLD_GREEN)
+      : heroNumber(fmtCompactUsd(storedAmountNative), "paid", ANSI.BOLD_GREEN);
 
   return {
     embeds: [
@@ -5260,23 +5250,22 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
     return wizardErrorPayload(ctx, "hire", "Project not found", "That project could not be found.");
   }
 
-  const isRobux = currency === "ROBUX";
-  let storedAmountUsd: number;
+  const isRobux = isRobuxCurrency(currency);
+  let storedAmountNative: number;
   let nativeRobuxAmount: number | null = null;
   if (isRobux) {
     const robux = parseRobuxAmount(values.amount ?? "");
     if (robux == null) {
       return wizardErrorPayload(ctx, "hire", "Invalid amount", "Enter a positive Robux amount like `25000`.");
     }
-    const rate = await getRobuxToUsdRate();
-    storedAmountUsd = robux * rate;
+    storedAmountNative = robux;
     nativeRobuxAmount = robux;
   } else {
     const usd = parseUsdAmount(values.amount ?? "");
     if (usd == null) {
       return wizardErrorPayload(ctx, "hire", "Invalid amount", "Enter a positive USD amount like `1250` or `1,250.00`.");
     }
-    storedAmountUsd = usd;
+    storedAmountNative = usd;
   }
 
   const db = getDb();
@@ -5284,7 +5273,7 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
   const [created] = await db.insert(commitments).values({
     projectId,
     personLabel,
-    amount: storedAmountUsd.toFixed(2),
+    amount: storedAmountNative.toFixed(2),
     currency,
     dueDate: due.value,
     status: "APPROVED",
@@ -5309,7 +5298,7 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
   const announcementAmountText =
     isRobux && nativeRobuxAmount != null
       ? formatAnnouncementAmount(nativeRobuxAmount, "ROBUX")
-      : formatAnnouncementAmount(storedAmountUsd, "USD");
+      : formatAnnouncementAmount(storedAmountNative, "USD");
   void sendPublicBotMessage({
     embeds: [
       buildHireAnnouncementEmbed({
@@ -5336,8 +5325,8 @@ async function handleHireModal(interaction: DiscordInteraction, ctx: ViewCtx): P
 
   const amountField =
     isRobux && nativeRobuxAmount != null
-      ? heroNumber(fmtRobux(nativeRobuxAmount), `≈ ${fmtCompactUsd(storedAmountUsd)} USD`, ANSI.BOLD_GREEN)
-      : heroNumber(fmtCompactUsd(storedAmountUsd), "committed", ANSI.BOLD_GREEN);
+      ? heroNumber(fmtRobux(nativeRobuxAmount), `≈ ${formatUsd(amountToUsd(storedAmountNative, currency, await getRobuxToUsdRate()))} USD`, ANSI.BOLD_GREEN)
+      : heroNumber(fmtCompactUsd(storedAmountNative), "committed", ANSI.BOLD_GREEN);
 
   return {
     embeds: [
@@ -5479,7 +5468,7 @@ async function syncPendingPaymentsBoard(): Promise<void> {
 /* ---------- public announcements ---------- */
 
 function formatAnnouncementAmount(amount: number, currency: string): string {
-  if (currency === "ROBUX") return fmtRobux(amount);
+  if (isRobuxCurrency(currency)) return fmtRobux(amount);
   return formatUsd(amount);
 }
 
@@ -5903,7 +5892,7 @@ export async function POST(request: Request) {
         if (ctx.userId !== initiation.hireDiscordUserId) {
           return ephemeralMessageResponse(errorPayload(ctx, "Not your button", "Only the hire on this commitment can enter payment details.", COLOR_GOLD));
         }
-        return ephemeralMessageResponse(paymentInitiationMethodPrompt(initiation.id, ctx, item.currency === "ROBUX"));
+        return ephemeralMessageResponse(paymentInitiationMethodPrompt(initiation.id, ctx, isRobuxCurrency(item.currency)));
       }
 
       if (action === "method") {
@@ -5914,7 +5903,7 @@ export async function POST(request: Request) {
         if (!method) {
           return ephemeralMessageResponse(errorPayload(ctx, "Invalid method", "Pick PayPal, Wise, crypto via Solana, or Other.", COLOR_GOLD));
         }
-        if (method === "robux" && item.currency !== "ROBUX") {
+        if (method === "robux" && !isRobuxCurrency(item.currency)) {
           return ephemeralMessageResponse(errorPayload(ctx, "Robux unavailable", "Robux via Roblox Group is only available for Robux commitments.", COLOR_GOLD));
         }
         return modalResponse(paymentInitiationStructuredModal(initiation.id, method));
