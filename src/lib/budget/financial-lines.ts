@@ -5,6 +5,8 @@ import { cents, lineBalance } from "./money";
 
 export type FinancialLine = {
   id: string;
+  notes?:string|null;
+  public_code?:string|null;
   project_id: string;
   project_name: string;
   studio_slug: string;
@@ -23,7 +25,7 @@ export type FinancialLine = {
  * One statement gives all projections a consistent ledger snapshot. Archive affects navigation, never financial history. */
 export async function getFinancialLines(db: Db = getDb()): Promise<FinancialLine[]> {
   const result = await db
-    .execute(sql`SELECT c.id,c.project_id,p.name AS project_name,s.slug AS studio_slug,
+    .execute(sql`SELECT c.id,c.notes,c.public_code,c.project_id,p.name AS project_name,s.slug AS studio_slug,
     p.is_overhead,p.counts_against_studio_cap,c.person_label AS label,
     (${amountToUsdSql(sql`c.amount`, sql`c.currency`)})::text AS amount,c.status,c.due_date::text,
     c.currency,(p.archived_at IS NOT NULL) AS archived,

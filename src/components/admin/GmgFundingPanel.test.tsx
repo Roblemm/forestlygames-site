@@ -16,7 +16,7 @@ test("overview replaces summary cards and percentages with one flow and keeps bu
  const props={...base,funding:{...sample,fundingReceivedTotal:"7584.06"},hideDetails:true};
  const html=render(<><GmgKpiVisualBoard {...props}/><GmgBudgetFooter {...props}/></>);
  for(const amount of ['1,204.07','730.00','395.00','79.07'])assert.equal(html.split(amount).length-1,1);
- assert.match(html,/Low cash buffer/);assert.match(html,/From Coffee/);assert.match(html,/Edit total budget/);assert.match(html,/Funded total/);assert.match(html,/Used \/ total funded/);assert.match(html,/\$7,504\.99/);
+ assert.match(html,/Low cash buffer/);assert.match(html,/From Coffee/);assert.match(html,/Edit total budget/);assert.match(html,/Allocated \/ total budget/);assert.match(html,/\$7,504\.99/);
  assert.doesNotMatch(html,/finance-spending|finance-cash-breakdown|finance-allocation-visual|%|<details[^>]* open/);
 });
 test("unreceived promise cannot raise cash and current funding metadata overrides stale cap",()=>{
@@ -39,8 +39,15 @@ test("overcommitment shows shortfall instead of positive leftover",()=>{
 test("historical difference stays separate in collapsed history",()=>{
  const funding:GmgFunding={...sample,fundingReceivedTotal:"7584.06",reconciliation:{previousBudget:"11210.00",unpaidPromiseAtBaseline:"1590.00",fundedBaseline:"7584.06",difference:"2035.94",asOfDate:"2026-10-20",status:"unresolved",notes:"No additional Coffee debt has been established."}};
  const html=render(<GmgKpiVisualBoard {...base} funding={funding}/>);
- assert.match(html,/<strong>History<\/strong>/);assert.match(html,/Historical funding review · \$2,035\.94/);assert.match(html,/not confirmed additional debt from Coffee/);assert.doesNotMatch(html,/<details[^>]* open/);
+ assert.match(html,/<strong>History<\/strong>/);assert.match(html,/Reset comparison/);assert.match(html,/\$2,035\.94/);assert.match(html,/not an additional bill/);assert.doesNotMatch(html,/<details[^>]* open/);
 });
 test("Truboo remains interactive in the sparse header",()=>{
  const html=render(<FinancePageHeader preview/>);assert.match(html,/Say hi to Truboo/);assert.match(html,/Overview/);assert.match(html,/Get Mad Games/);assert.match(html,/Record payment/);assert.doesNotMatch(html,/Know what you can spend/);
+});
+
+test("released allocations and newly received funds update the headline while the reset snapshot stays fixed",()=>{
+ const funding:GmgFunding={...sample,promisedAmount:"2090.00",receivedAmount:"500.00",outstandingAmount:"1590.00",fundingReceivedTotal:"8084.06",reconciliation:{previousBudget:"11210.00",unpaidPromiseAtBaseline:"1590.00",fundedBaseline:"7584.06",difference:"2035.94",asOfDate:"2026-10-20",status:"unresolved",notes:"Original reset evidence"}};
+ const props={...base,remainingGameReservations:0,funding};
+ const html=render(<><GmgKpiVisualBoard {...props}/><GmgBudgetFooter {...props}/></>);
+ assert.match(html,/Left after bills &amp; plans/);assert.equal(html.split('$749.07').length-1,1);assert.match(html,/\$1,704\.07/);assert.match(html,/\$7,334\.99/);assert.match(html,/\$8,084\.06/);assert.match(html,/\$7,584\.06/);assert.match(html,/Historical snapshot/);assert.match(html,/Cash-reconciled baseline/);
 });
