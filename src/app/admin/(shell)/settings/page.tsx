@@ -1,3 +1,5 @@
+import {studioOverviewTotals} from "@/lib/budget/studio-overview";
+import {cents} from "@/lib/budget/money";
 import { redirect } from "next/navigation";
 
 import { createFundingSourceAction, updateCoffeePaidSourceAction } from "@/app/admin/actions/settings";
@@ -29,6 +31,8 @@ export default async function AdminSettingsPage() {
     getGmgFunding(),
   ]);
 
+  const budgetTotals=gmg?studioOverviewTotals(gmg.categories,gmg.remainingGameReservations):null;
+  const allocated=budgetTotals?(cents(budgetTotals.paid)+cents(budgetTotals.owed)+cents(budgetTotals.future))/100:undefined;
   const coffeePaidSource = gmg?.coffeePaidSourceAccount ?? "";
   const accountOptions = ledgerAccounts.map((a) => a.accountName);
 
@@ -45,16 +49,7 @@ export default async function AdminSettingsPage() {
       <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
         <h2 className="text-lg font-semibold text-white">PartnerStudio studio budget</h2>
         <p className="mt-1 text-sm text-zinc-400">Received funding sets the studio budget. Coffee’s unpaid promise stays separate.</p>
-        {gmg ? (
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <p className="text-sm text-zinc-400">
-              {funding.fundingReceivedTotal === null ? "Historical limit" : "Funded budget"}: <span className="font-medium tabular-nums text-zinc-200">{formatUsd(gmg.cap)}</span>
-            </p>
-          </div>
-        ) : (
-          <p className="mt-4 text-sm text-zinc-500">PartnerStudio studio not configured.</p>
-        )}
-        <div className="mt-5"><GmgFundingPanel funding={funding}/></div>
+        <div className="mt-5"><GmgFundingPanel funding={funding} budgetUsed={allocated}/></div>
       </section>
 
       <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">

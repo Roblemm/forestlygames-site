@@ -15,7 +15,7 @@ const revalidate = ADMIN_CACHE_SECONDS;
 
 export const getCachedGmgKpis = unstable_cache(
   async () => getGmgKpis(),
-  ["admin-gmg-kpis","flow-breakdown-v1"],
+  ["admin-gmg-kpis","flow-breakdown-evidence-v2"],
   { tags: [adminCacheTags.overview, adminCacheTags.settings], revalidate },
 );
 
