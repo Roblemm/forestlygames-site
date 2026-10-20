@@ -3,7 +3,7 @@ import { beforeEach, after, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Db } from "@/db";
-import { GMG_FUNDING_SETTING_KEY, getGmgFunding, normalizeFundingEdit, normalizeFundingReconciliation, runGmgFundingMutation, runGmgFundingFormAction, type FundingClient, type FundingMutation, type FundingReconciliation } from "./funding";
+import { GMG_FUNDING_SETTING_KEY, getGmgFunding, normalizeFundingEdit, normalizeFundingReconciliation, normalizePromiseFundingItems, runGmgFundingMutation, runGmgFundingFormAction, type FundingClient, type FundingMutation, type FundingReconciliation, type PromiseFundingItem } from "./funding";
 
 const pg = new PGlite(), db = drizzle(pg) as unknown as Db, client = pg as unknown as FundingClient;
 const input: FundingMutation = { promisedAmount: "1590", receivedAmount: "0", fundingReceivedTotal: null, notes: "Owner confirms unreceived1590; older total not yet verified", expectedRevision: null, actorLabel: "Jath", actorUserId: "237742030980251650" };
@@ -25,6 +25,7 @@ test("reading defaults does not create metadata, verify old funding or add the o
   assert.equal(result.promisedAmount, "1590.00"); assert.equal(result.receivedAmount, "0.00"); assert.equal(result.outstandingAmount, "1590.00");
   assert.equal(result.fundingReceivedTotal, null); assert.equal(result.revision, null);
   assert.equal(result.reconciliation, null);
+  assert.equal(result.promiseItems.length, 1); assert.equal(result.promiseItems[0].id, "legacy-promise"); assert.equal(result.promiseItems[0].promisedAmount, "1590.00");
   assert.equal((await pg.query("SELECT * FROM budget_settings")).rows.length, 0); assert.equal(await cap(), "11210.00");
 });
 
@@ -140,4 +141,76 @@ test("malformed stored reconciliation cannot become a silent null or permit a pa
     assert.equal(await cap(), "11210.00"); assert.equal(await audits(), 1);
     assert.equal((await pg.query<{ value: string }>("SELECT value FROM budget_settings")).rows[0].value, raw);
   }
+});
+
+const promiseItems: PromiseFundingItem[] = [
+  { id: "reset-carry-forward", label: "Reset carry-forward", promisedAmount: "1590.00", receivedAmount: "0.00", notes: "Owner-confirmed prior unpaid funding" },
+  { id: "bonus-pool", label: "Bonus pool", promisedAmount: "500.00", receivedAmount: "0.00", notes: "Owner confirms500bonus is also owed" },
+];
+
+test("itemized rows validate shape, identities, bounds, receipt limits and sum overflow before writing", async () => {
+  const row = promiseItems[0];
+  const invalid: unknown[] = [null, [], Array.from({ length: 21 }, (_, i) => ({ ...row, id: String(i) })), [null], [{ ...row, label: "" }], [{ ...row, label: "x".repeat(121) }], [{ ...row, notes: "x".repeat(2001) }], [{ ...row, promisedAmount: "-1" }], [{ ...row, promisedAmount: "1.001" }], [{ ...row, receivedAmount: "1590.01" }], [row, { ...row, id: " " + row.id + " " }], [{ ...row, receivedAmount: 1 }]];
+  for (const value of invalid) assert.throws(() => normalizePromiseFundingItems(value));
+  assert.throws(() => normalizePromiseFundingItems([{ ...row, promisedAmount: "999999999999.99" }, { ...row, id: "other", promisedAmount: "0.01" }]), /exceeds/);
+  await assert.rejects(runGmgFundingMutation({ ...input, promiseItems: [row, row] }, client), /unique/);
+  assert.equal(await audits(), 0); assert.equal(await cap(), "11210.00");
+});
+
+test("items determine totals and adding the500bonus does not increase funded budget or change historical gap", async () => {
+  const first = await runGmgFundingMutation({ ...input, fundingReceivedTotal: "7584.06" }, client), stored = JSON.parse(first.revision!);
+  stored.reconciliation = baseline;
+  const raw = JSON.stringify(stored); await pg.query("UPDATE budget_settings SET value=$1", [raw]);
+  const normalized = normalizeFundingEdit({ ...input, promisedAmount: "ignored", receivedAmount: "ignored", promiseItems });
+  assert.equal(normalized.promisedAmount, "2090.00"); assert.equal(normalized.receivedAmount, "0.00");
+  const current = await runGmgFundingMutation({ ...input, promisedAmount: "ignored", receivedAmount: "ignored", promiseItems, fundingReceivedTotal: "7584.06", expectedRevision: raw }, client);
+  assert.equal(current.outstandingAmount, "2090.00"); assert.deepEqual(current.promiseItems, promiseItems);
+  assert.equal(current.fundingReceivedTotal, "7584.06"); assert.equal(await cap(), "7584.06");
+  assert.deepEqual(JSON.parse(current.revision!).reconciliation, baseline);
+});
+
+test("stored item totals must agree with stored aggregates; corrupt metadata blocks both reads and saves", async () => {
+  const first = await runGmgFundingMutation({ ...input, promiseItems }, client);
+  for (const patch of [{ promisedAmount: "9999.00" }, { receivedAmount: "1.00" }, { promisedAmount: "NaN" }]) {
+    const raw = JSON.stringify({ ...JSON.parse(first.revision!), ...patch });
+    await pg.query("UPDATE budget_settings SET value=$1", [raw]);
+    await assert.rejects(getGmgFunding(db), /needs review/);
+    await assert.rejects(runGmgFundingMutation({ ...input, promiseItems, fundingReceivedTotal: "8000", expectedRevision: raw }, client), /needs review/);
+    assert.equal((await pg.query<{ value: string }>("SELECT value FROM budget_settings")).rows[0].value, raw);
+    assert.equal(await cap(), "11210.00"); assert.equal(await audits(), 1);
+  }
+});
+
+test("metadata-only edits retain itemized rows and legacy aggregate edits cannot flatten them", async () => {
+  const first = await runGmgFundingMutation({ ...input, promiseItems }, client);
+  const retained = await runGmgFundingMutation({ ...input, promisedAmount: "2090", notes: "Updated current source note", expectedRevision: first.revision }, client);
+  assert.deepEqual(retained.promiseItems, promiseItems); assert.deepEqual(JSON.parse(retained.revision!).promiseItems, promiseItems);
+  await assert.rejects(runGmgFundingMutation({ ...input, expectedRevision: retained.revision }, client), /itemized/);
+  await assert.rejects(runGmgFundingMutation({ ...input, promisedAmount: "2090", receivedAmount: "1", expectedRevision: retained.revision }, client), /itemized/);
+  assert.equal((await getGmgFunding(db)).outstandingAmount, "2090.00"); assert.equal(await audits(), 2);
+  const explicitRemoval = await runGmgFundingMutation({ ...input, promiseItems: [promiseItems[0]], expectedRevision: retained.revision }, client);
+  assert.equal(explicitRemoval.outstandingAmount, "1590.00"); assert.equal(explicitRemoval.promiseItems.length, 1);
+});
+
+test("itemized changes use exact CAS and audit failure rolls back both rows and optional funded cap", async () => {
+  const first = await runGmgFundingMutation({ ...input, promiseItems }, client);
+  await assert.rejects(runGmgFundingMutation({ ...input, promiseItems }, client), /changed/);
+  await pg.exec("ALTER TABLE admin_activity_log ADD CONSTRAINT reject_audit CHECK(false) NOT VALID");
+  const changed = [promiseItems[0], { ...promiseItems[1], promisedAmount: "600.00" }];
+  await assert.rejects(runGmgFundingMutation({ ...input, promiseItems: changed, fundingReceivedTotal: "8000", expectedRevision: first.revision }, client));
+  const current = await getGmgFunding(db);
+  assert.deepEqual(current.promiseItems, promiseItems); assert.equal(current.revision, first.revision); assert.equal(await cap(), "11210.00"); assert.equal(await audits(), 1);
+});
+
+test("row-only action ignores absent aggregate fields, authorizes before JSON parsing and returns safe item errors", async () => {
+  const form = new FormData(); form.set("promiseItems", "not JSON"); form.set("notes", "Owner confirmed itemized promise");
+  let saves = 0, invalidations = 0;
+  const deps = { authorize: async () => ({ actorLabel: "Jath", actorUserId: "owner" }), save: async (edit: FundingMutation) => { saves++; await runGmgFundingMutation(edit, client); }, invalidate: () => { invalidations++; } };
+  assert.deepEqual(await runGmgFundingFormAction(form, { ...deps, authorize: async () => { throw Error("Owner access required"); } }), { ok: false, error: "Owner access required" });
+  assert.equal(saves, 0);
+  const bad = await runGmgFundingFormAction(form, deps); assert.equal(bad.ok, false); if (!bad.ok) assert.match(bad.error, /valid Coffee promise items/);
+  assert.equal(saves, 0);
+  form.set("promiseItems", JSON.stringify(promiseItems));
+  assert.deepEqual(await runGmgFundingFormAction(form, deps), { ok: true });
+  assert.equal((await getGmgFunding(db)).outstandingAmount, "2090.00"); assert.equal(await cap(), "11210.00"); assert.equal(saves, 1); assert.equal(invalidations, 1);
 });
