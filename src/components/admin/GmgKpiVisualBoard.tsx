@@ -40,6 +40,7 @@ export function GmgKpiVisualBoard(p: GmgKpiVisualProps) {
   const rows = (items:Array<[string,number]>) => <dl className="mt-4 space-y-3 text-sm">{items.map(([label,amount]) => <div key={label} className="flex flex-wrap justify-between gap-3"><dt className="text-zinc-400">{label}</dt><dd className="font-medium tabular-nums text-zinc-100">{formatUsd(amount)}</dd></div>)}</dl>;
 
   return <div className="space-y-4">
+    {p.funding && <GmgFundingPanel funding={p.funding} variant="budget-summary"/>}
     <div className={`grid gap-4 ${p.funding ? "xl:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]" : ""}`}>
       <section aria-label="Spending decision" className={`min-w-0 rounded-xl border p-5 sm:p-7 ${unknown ? "border-amber-300/40 bg-amber-300/[0.04]" : available < 0 ? "border-red-400/60 bg-red-400/[0.06]" : "border-emerald-400/50 bg-emerald-400/[0.05]"}`}>
         <h3 className={`text-sm font-semibold ${unknown ? "text-amber-200" : available < 0 ? "text-red-200" : "text-emerald-200"}`}>{unknown ? "Confirm cash before planning new spending" : available < 0 ? "More funding needed for existing plans" : "Available for new spending"}</h3>
@@ -52,6 +53,13 @@ export function GmgKpiVisualBoard(p: GmgKpiVisualProps) {
           <p className="mt-4 text-xs leading-relaxed text-zinc-500">Cash remaining is calculated from our records. Compare it with Bluevine when reconciling.</p>
           {state.billsOutsideBudget > 0 && <p className="mt-3 text-sm text-red-200">{formatUsd(state.billsOutsideBudget)} of unpaid bills is already unfunded.</p>}
         </>}
+        {!p.preview && <nav aria-label="Manage budget records" className="mt-5 flex flex-wrap gap-x-5 gap-y-3 border-t border-zinc-700/70 pt-4 text-xs text-zinc-300">
+          <Link className="underline underline-offset-4 hover:text-white" href="/admin/payments">Manage payments</Link>
+          <Link className="underline underline-offset-4 hover:text-white" href="/admin/commitments">Manage work & bills</Link>
+          <Link className="underline underline-offset-4 hover:text-white" href="/admin/overhead">Manage overhead & plans</Link>
+          <Link className="underline underline-offset-4 hover:text-white" href="/admin/projects">Edit game budgets</Link>
+          <Link className="underline underline-offset-4 hover:text-white" href="/admin/reconciliation">Reconcile bank balance</Link>
+        </nav>}
       </section>
       {p.funding && <GmgFundingPanel funding={p.funding} variant="dashboard"/>}
     </div>

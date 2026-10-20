@@ -27,6 +27,15 @@ test("dashboard has one spending decision and no competing budget-used cards",()
   assert.match(html,/role="status">\$79\.07/);
   assert.match(html,/\$1,204\.07/);assert.match(html,/\$730\.00/);assert.match(html,/\$395\.00/);
   assert.match(html,/Coffee still needs to send/);
+  assert.match(html,/aria-label="Total funded budget"/);
+  assert.match(html,/\$7,584\.06/);
+  assert.match(html,/Edit total budget/);
+  assert.ok(html.indexOf('aria-label="Total funded budget"') < html.indexOf('aria-label="Spending decision"'));
+  assert.match(html,/href="\/admin\/payments"[^>]*>Manage payments/);
+  assert.match(html,/href="\/admin\/commitments"[^>]*>Manage work &amp; bills/);
+  assert.match(html,/href="\/admin\/overhead"[^>]*>Manage overhead &amp; plans/);
+  assert.match(html,/href="\/admin\/projects"[^>]*>Edit game budgets/);
+  assert.match(html,/href="\/admin\/reconciliation"[^>]*>Reconcile bank balance/);
   assert.doesNotMatch(html,/ALL PLANS FIT|STUDIO BUDGET|FUNDED BUDGET · ALL PLANS INCLUDED|\$7,504\.99|\$7,109\.99|\$474\.07/);
 });
 
