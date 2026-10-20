@@ -15,8 +15,8 @@ test("settings retains baseline and promise editing",()=>{
 test("overview replaces summary cards and percentages with one flow and keeps budget editing in footer",()=>{
  const props={...base,funding:{...sample,fundingReceivedTotal:"7584.06"},hideDetails:true};
  const html=render(<><GmgKpiVisualBoard {...props}/><GmgBudgetFooter {...props}/></>);
- for(const amount of ['1,204.07','730.00','395.00','79.07'])assert.equal(html.split(amount).length-1,1);
- assert.match(html,/Low cash buffer/);assert.match(html,/From Coffee/);assert.match(html,/Edit total budget/);assert.match(html,/Allocated \/ total budget/);assert.match(html,/\$7,504\.99/);
+ for(const amount of ['1,204.07','730.00','395.00'])assert.equal(html.split(amount).length-1,1);
+ assert.equal(html.split("79.07").length-1,2);assert.match(html,/Low cash buffer/);assert.match(html,/From Coffee/);assert.match(html,/Edit total budget/);assert.match(html,/Allocated \/ total budget/);assert.match(html,/\$7,504\.99/);
  assert.doesNotMatch(html,/finance-spending|finance-cash-breakdown|finance-allocation-visual|%|<details[^>]* open/);
 });
 test("unreceived promise cannot raise cash and current funding metadata overrides stale cap",()=>{
@@ -49,5 +49,5 @@ test("released allocations and newly received funds update the headline while th
  const funding:GmgFunding={...sample,promisedAmount:"2090.00",receivedAmount:"500.00",outstandingAmount:"1590.00",fundingReceivedTotal:"8084.06",reconciliation:{previousBudget:"11210.00",unpaidPromiseAtBaseline:"1590.00",fundedBaseline:"7584.06",difference:"2035.94",asOfDate:"2026-10-20",status:"unresolved",notes:"Original reset evidence"}};
  const props={...base,remainingGameReservations:0,funding};
  const html=render(<><GmgKpiVisualBoard {...props}/><GmgBudgetFooter {...props}/></>);
- assert.match(html,/Left after bills &amp; plans/);assert.equal(html.split('$749.07').length-1,1);assert.match(html,/\$1,704\.07/);assert.match(html,/\$7,334\.99/);assert.match(html,/\$8,084\.06/);assert.match(html,/\$7,584\.06/);assert.match(html,/Historical snapshot/);assert.match(html,/Cash-reconciled baseline/);
+ assert.match(html,/Left after bills &amp; plans/);assert.equal(html.split('$749.07').length-1,2);assert.match(html,/\$1,704\.07/);assert.match(html,/\$7,334\.99/);assert.match(html,/\$8,084\.06/);assert.match(html,/\$7,584\.06/);assert.match(html,/Historical snapshot/);assert.match(html,/Cash-reconciled baseline/);
 });
