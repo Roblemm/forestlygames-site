@@ -7,7 +7,7 @@ import { GmgKpiVisualBoard, type GmgKpiVisualProps } from "./GmgKpiVisualBoard";
 import type { GmgFunding } from "@/lib/budget/funding";
 
 function render(child:React.ReactNode){return renderToStaticMarkup(<AppRouterContext.Provider value={{refresh(){}} as AppRouterInstance}>{child}</AppRouterContext.Provider>);}
-const sample:GmgFunding={promisedAmount:"1590.00",receivedAmount:"0.00",outstandingAmount:"1590.00",notes:"Carry-forward confirmed by owner",source:"Owner",fundingReceivedTotal:null,fundingReceivedVerifiedAt:null,reconciliation:null,revision:null};
+const sample:GmgFunding={promisedAmount:"1590.00",receivedAmount:"0.00",outstandingAmount:"1590.00",promiseItems:[{id:"reset",label:"Agreed reset carry-forward",promisedAmount:"1590.00",receivedAmount:"0.00",notes:"Historical funding position confirmed by owner"}],notes:"Carry-forward confirmed by owner",source:"Owner",fundingReceivedTotal:null,fundingReceivedVerifiedAt:null,reconciliation:null,revision:null};
 const base:GmgKpiVisualProps={fundingReceivedVerified:true,cap:7584.06,categories:[{label:"Work",paid:6379.99,approved:730,planned:225,total:7334.99}],remainingGameReservations:170,coffeePaidSoFar:0,budgetedGamesUsd:0,unallocatedToGames:0,leftAfterCoffeePayouts:0,leftAfterProjectBudgets:0,leftAfterDetailedCommitments:0,paidAllSourcesSoFar:6379.99,coffeePaidSourceConfigured:false,approvedUnpaid:730,plannedUnpaid:225,overpaid:0};
 
 test("settings distinguishes accounting baseline and an unreceived promise",()=>{
@@ -31,10 +31,17 @@ test("dashboard has one spending decision and no competing budget-used cards",()
 });
 
 test("promise is excluded from available money and current funding metadata overrides a stale cached cap",()=>{
-  const html=render(<GmgKpiVisualBoard {...base} cap={11210} funding={{...sample,promisedAmount:"9999.00",outstandingAmount:"9999.00",fundingReceivedTotal:"7584.06"}}/>);
+  const html=render(<GmgKpiVisualBoard {...base} cap={11210} funding={{...sample,promisedAmount:"9999.00",outstandingAmount:"9999.00",promiseItems:[{...sample.promiseItems[0],promisedAmount:"9999.00"}],fundingReceivedTotal:"7584.06"}}/>);
   assert.match(html,/role="status">\$79\.07/);
   assert.match(html,/\$9,999\.00/);
   assert.doesNotMatch(html,/\$4,830\.01|\$3,705\.01/);
+});
+
+test("itemized Coffee funding displays both owed categories without increasing available money",()=>{
+  const funding:GmgFunding={...sample,promisedAmount:"2090.00",outstandingAmount:"2090.00",fundingReceivedTotal:"7584.06",promiseItems:[sample.promiseItems[0],{id:"bonuses",label:"Bonus funding",promisedAmount:"500.00",receivedAmount:"0.00",notes:"Owner confirmed still owed; separate from the received $3,000"}]};
+  const html=render(<GmgKpiVisualBoard {...base} funding={funding}/>);
+  assert.match(html,/\$2,090\.00/);assert.match(html,/Agreed reset carry-forward/);assert.match(html,/Bonus funding/);assert.match(html,/\$500\.00/);
+  assert.match(html,/Download breakdown/);assert.match(html,/role="status">\$79\.07/);
 });
 
 test("unconfirmed cash does not advertise spendable money or an all-clear state",()=>{
