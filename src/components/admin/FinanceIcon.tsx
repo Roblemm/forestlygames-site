@@ -16,6 +16,8 @@ export function FinanceIcon({name,className=""}:{name:string;className?:string})
     arrow:<path d="M4 12h16m-6-6 6 6-6 6"/>,
     menu:<path d="M4 6h16M4 12h16M4 18h16"/>,
     close:<path d="m5 5 14 14M5 19 19 5"/>,
+    pause:<><path d="M8 5v14M16 5v14"/></>,
+    play:<path d="m8 4 12 8-12 8Z"/>,
   };
   return <svg className={className} width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]??paths.agreements}</svg>;
 }

@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { FinancePreview } from "./preview";
 
-export default function FinancePreviewPage() {
+export default async function FinancePreviewPage({searchParams}:{searchParams:Promise<{scenario?:string}>}) {
   if (process.env.NODE_ENV !== "development") notFound();
-  return <FinancePreview />;
+  const {scenario}=await searchParams;
+  return <FinancePreview scenario={scenario}/>;
 }
