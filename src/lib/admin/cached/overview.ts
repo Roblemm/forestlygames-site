@@ -33,7 +33,7 @@ export const getCachedAgreementNeedsReview = unstable_cache(
 
 export const getCachedProjectBudgetPressure = unstable_cache(
   async () => getProjectBudgetPressure(),
-  ["admin-budget-pressure"],
+  ["admin-budget-pressure", "ads-columns-v2"],
   { tags: [adminCacheTags.overview, adminCacheTags.projects], revalidate },
 );
 
@@ -45,7 +45,7 @@ export const getCachedOverheadBudgetPressure = unstable_cache(
 
 export const getCachedStudioProjectGrid = unstable_cache(
   async () => getStudioProjectGrid(),
-  ["admin-studio-grid"],
+  ["admin-studio-grid", "ads-columns-v2"],
   { tags: [adminCacheTags.overview, adminCacheTags.projects], revalidate },
 );
 
