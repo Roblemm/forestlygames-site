@@ -1,9 +1,7 @@
-import { GmgFundingPanel } from "./GmgFundingPanel";
 import { getGmgFunding } from "@/lib/budget/funding";
 import { GmgKpiVisualBoard } from "./GmgKpiVisualBoard";
 import { OverviewDueSoonView, OverviewAgreementsView, OverviewBudgetPressureView, OverviewGmgGridView } from "./OverviewDetailViews";
 import { getCachedGmgKpis, getCachedDueSoon, getCachedAgreementNeedsReview, getCachedProjectBudgetPressure, getCachedOverheadBudgetPressure, getCachedStudioProjectGrid } from "@/lib/admin/cached/overview";
-import { formatUsd } from "@/lib/format-money";
 
 export async function OverviewGmgSection() {
   const [gmg, funding] = await Promise.all([getCachedGmgKpis(), getGmgFunding()]);
@@ -11,15 +9,8 @@ export async function OverviewGmgSection() {
     <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
         <h2 className="text-lg font-semibold text-white">Get Mad Games</h2>
-        {gmg ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-sm text-zinc-400">
-              {funding.fundingReceivedTotal === null ? "Historical limit" : "Funded budget"}: <span className="font-medium tabular-nums text-zinc-200">{formatUsd(gmg.cap)}</span>
-            </p>
-          </div>
-        ) : null}
+        <p className="text-xs text-zinc-500">Cash & commitments</p>
       </div>
-      <GmgFundingPanel funding={funding}/>
       {gmg ? (
         <GmgKpiVisualBoard
           remainingGameReservations={gmg.remainingGameReservations}
@@ -29,6 +20,7 @@ export async function OverviewGmgSection() {
           overpaid={gmg.overpaid}
           categories={gmg.categories}
           cap={gmg.cap}
+          funding={funding}
           fundingReceivedVerified={funding.fundingReceivedTotal !== null}
           coffeePaidSoFar={gmg.coffeePaidSoFar}
           budgetedGamesUsd={gmg.budgetedGamesUsd}

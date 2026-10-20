@@ -1,12 +1,17 @@
 "use client";
 import Link from "next/link";
 import { studioOverviewTotals, studioBudgetState } from "@/lib/budget/studio-overview";
+import { cents } from "@/lib/budget/money";
+import type { GmgFunding } from "@/lib/budget/funding";
 import { formatUsd } from "@/lib/format-money";
+import { GmgFundingPanel } from "./GmgFundingPanel";
 import { OpsShowDetails } from "./ops-ui/OpsShowDetails";
+
 export type GmgKpiVisualProps = {
   remainingGameReservations: number;
   preview?: boolean;
   cap: number;
+  funding?: GmgFunding;
   fundingReceivedVerified?: boolean;
   coffeePaidSoFar: number;
   budgetedGamesUsd: number;
@@ -20,106 +25,71 @@ export type GmgKpiVisualProps = {
   plannedUnpaid: number;
   overpaid: number;
   excessPayments?: Array<{id:string;projectId:string;projectName:string;person:string;agreed:number;paid:number;excess:number}>;
-  categories: Array<{
-    label: string;
-    paid: number;
-    approved: number;
-    planned: number;
-    total: number;
-  }>;
+  categories: Array<{label:string;paid:number;approved:number;planned:number;total:number}>;
 };
-const money = (value: number) => new Intl.NumberFormat("en-US", {
-  style: "currency", currency: "USD", minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: 2,
-}).format(value);
 
 export function GmgKpiVisualBoard(p: GmgKpiVisualProps) {
-  const fundingUnknown = p.fundingReceivedVerified === false;
-  const {paid:allPaid, owed:allOwed, planned, used, future} = studioOverviewTotals(p.categories, p.remainingGameReservations);
-  const over = used - p.cap;
-  const state = studioBudgetState(allPaid, allOwed, future, p.cap);
-  const hasRoom = used + future < p.cap;
-  const cashRepresented = p.cap - allPaid;
-  const freeAfterPlans = p.cap - used - future;
-  const summaryClass = "cursor-pointer list-none rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white marker:hidden [&::-webkit-details-marker]:hidden";
-  const rows = (items: Array<[string, number]>) => <dl className="mt-5 space-y-3 border-t border-zinc-700 pt-4 text-sm">{items.map(([label,value]) => {
-    const warning = (/over budget/i.test(label) && value > 0) || (/total|paid \+ owed/i.test(label) && value > p.cap);
-    const paid = label === "Paid" && value > 0;
-    const emphasis = label.startsWith("=") || warning;
-    const tone = warning ? "text-red-300" : paid ? "text-emerald-300" : emphasis ? "text-zinc-100" : "text-zinc-300";
-    return <div key={label} className={`flex flex-wrap justify-between gap-x-3 gap-y-1 ${emphasis ? "border-t border-zinc-700 pt-3 font-medium" : ""}`}><dt className={tone}>{paid ? "✓ Paid" : label}</dt><dd className={`tabular-nums ${tone}`}>{money(value)}</dd></div>;
-  })}</dl>;
-  return <div className="space-y-5">
-    {!fundingUnknown && <section className="rounded-xl border border-zinc-700 bg-zinc-950/30 p-5" aria-label="Bank balance check">
-      <div className="flex flex-wrap items-baseline justify-between gap-3"><h3 className="text-sm font-semibold text-zinc-200">Bank balance check</h3><p className="text-3xl font-semibold tabular-nums text-white">{money(cashRepresented)}</p></div>
-      <p className="mt-2 text-sm text-zinc-400">Funded budget − recorded spending. Compare this with the cash available to GMG in Bluevine.</p>
-      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">{[["Unpaid bills",allOwed],["Unspent plans & game budgets",future],["Free after all plans",freeAfterPlans]].map(([label,value]) => <div key={String(label)}><dt className="text-zinc-400">{label}</dt><dd className={`mt-1 font-medium tabular-nums ${Number(value) < 0 ? "text-red-300" : "text-zinc-100"}`}>{money(Number(value))}</dd></div>)}</dl>
-      <p className="mt-4 text-xs leading-relaxed text-zinc-400">These three amounts add up to the bank check above. Plans are still in the bank until paid. This is a records-based estimate; the bank statement confirms actual cash.</p>
-    </section>}
-    <section className={`rounded-xl border-t-4 p-5 sm:p-7 ${state.overallOver > 0 ? "border-red-400 bg-red-400/[0.09]" : "border-emerald-400 bg-emerald-400/[0.06]"}`} aria-label="Overall studio budget">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <h3 className="text-sm font-semibold tracking-wider text-zinc-200">{fundingUnknown ? "HISTORICAL BUDGET · ALL PLANS INCLUDED" : "FUNDED BUDGET · ALL PLANS INCLUDED"}</h3>
-        <span className={`text-sm font-semibold ${fundingUnknown ? "text-amber-200" : state.overallOver > 0 ? "text-red-300" : "text-emerald-300"}`}>{fundingUnknown ? "RECEIVED TOTAL UNVERIFIED" : state.overallOver > 0 ? "! WARNING" : "✓ ALL PLANS FIT"}</span>
-      </div>
-      <div className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-2 tabular-nums">
-        <span className={`text-4xl font-semibold tracking-tight sm:text-5xl ${state.overallOver > 0 ? "text-red-300" : "text-emerald-300"}`}>{money(used + future)}</span>
-        <span className="text-2xl text-zinc-300">/ {money(p.cap)} {fundingUnknown ? "historical limit" : "funded"}</span>
-      </div>
-      <div className={`mt-4 space-y-2 text-lg font-semibold ${state.overallOver > 0 ? "text-red-300" : "text-emerald-300"}`} role="status">
-        {state.overallOver > 0 ? <>
-          <p>{future > 0 ? "Plans exceed the budget by" : "Already over budget by"} {money(state.overallOver)}.</p>
-          {state.billsOutsideBudget > 0 && <p>That includes {money(state.billsOutsideBudget)} we already owe beyond our budget.</p>}
-          {state.paidOver > 0 && <p>We already spent {money(state.paidOver)} over budget.</p>}
-        </> : <p>{money(p.cap - used - future)} {fundingUnknown ? "under the historical limit." : "left after all plans."}</p>}
-      </div>
-      <p className="mt-3 text-sm text-zinc-400">{fundingUnknown ? "This limit includes past promises. It does not establish available funds." : "The funded total includes past spending. The remainder is a budget calculation; compare the bank check above with Bluevine."}</p>
-      <details className="group mt-4">
-        <summary className={`${summaryClass} text-xs text-zinc-300 underline underline-offset-4`}>Show what’s included ＋</summary>
-        {rows([["Paid",allPaid],["+ Still owe",allOwed],["+ Planned costs",planned],["+ Unspent game budgets",p.remainingGameReservations],["= Overall total",used+future]])}
-        <p className="mt-4 text-sm text-zinc-300">Removing plans does not reduce payments owed.</p>
-      </details>
-    </section>
-    <div className="grid items-stretch gap-3 lg:grid-cols-2">
-      <details className={`group rounded-xl border-t-4 border p-5 transition-colors sm:p-7 ${over > 0 ? "border-red-400/50 border-t-red-400 bg-red-400/[0.09] hover:bg-red-400/[0.13]" : "border-zinc-700 border-t-zinc-600 bg-zinc-950/20 hover:bg-zinc-800/40"}`}>
-        <summary className={`${summaryClass} flex flex-col lg:min-h-[250px]`}>
-          <span className={`block text-sm font-semibold tracking-wider ${over > 0 ? "text-red-300" : used + future > p.cap ? "text-red-300" : hasRoom ? "text-emerald-300" : "text-zinc-300"}`}>{over > 0 ? "! OVER BUDGET INCLUDING UNPAID BILLS" : used + future > p.cap ? "! PLANS EXCEED BUDGET" : "STUDIO BUDGET"}</span>
-          <span className="mt-5 flex flex-wrap items-end gap-x-5 gap-y-3">
-            <span><span className={`block text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl ${used > p.cap ? "text-red-300" : hasRoom ? "text-emerald-300" : "text-zinc-200"}`}>{money(used)}</span><span className="mt-2 block text-sm text-zinc-300">Spent + still owe</span></span>
-            <span className="self-center text-2xl text-zinc-500" aria-hidden="true">/</span>
-            <span><span className="block text-3xl font-semibold tracking-tight tabular-nums text-zinc-200 sm:text-4xl">{money(p.cap)}</span><span className="mt-2 block text-sm text-zinc-300">{fundingUnknown ? "Historical limit" : "Funded budget"}</span></span>
-          </span>
-          <span className={`mt-5 block text-2xl font-semibold tabular-nums ${over > 0 ? "text-red-300" : hasRoom ? "text-emerald-300" : "text-zinc-200"}`}>{over > 0 ? allPaid <= p.cap ? `${money(over)} owed beyond our budget` : `${money(over)} over budget in total` : `${money(-over)} ${fundingUnknown ? "under the historical limit before plans" : "left before new plans"}`}</span>
-          <span className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-5 text-xs text-zinc-400"><span>Development + marketing + overhead</span><span className="text-zinc-200 underline underline-offset-4 group-open:hidden">Show calculation ＋</span><span className="hidden text-zinc-200 underline underline-offset-4 group-open:inline">Close −</span></span>
-        </summary>
-        {rows([["Paid",allPaid],["+ Owed",allOwed],["= Total",used],["− Budget",p.cap],[over > 0 ? "= Over budget" : "= Budget left",Math.abs(over)]])}
-      </details>
-      <details className={`group rounded-xl border border-t-4 p-5 transition-colors sm:p-7 ${allOwed > 0 && over > 0 ? "border-red-400/30 border-t-red-400 bg-red-400/[0.04] hover:bg-red-400/[0.08]" : "border-zinc-700/60 border-t-zinc-600 bg-zinc-950/20 hover:bg-zinc-800/40"}`}>
-        <summary className={`${summaryClass} flex flex-col lg:min-h-[250px]`}>
-          <span className={`block text-sm font-semibold tracking-wider ${allOwed > 0 && over > 0 ? "text-red-200" : "text-zinc-300"}`}>{allOwed > 0 ? "WE STILL OWE" : "NOTHING LEFT TO PAY"}</span>
-          <span className={`mt-5 block text-5xl font-semibold tracking-tight tabular-nums sm:text-6xl ${allOwed > 0 && over > 0 ? "text-red-200" : allOwed === 0 ? "text-emerald-300" : "text-zinc-100"}`}>{money(allOwed)}</span>
-          <span className="mt-5 block text-lg text-zinc-300"><span className="text-emerald-300">{money(allPaid)} already paid</span></span>
-          <span className="mt-auto flex flex-wrap justify-between gap-2 pt-5 text-xs text-zinc-400"><span>All GMG expenses</span><span className="text-zinc-200 underline underline-offset-4 group-open:hidden">View payments ＋</span><span className="hidden text-zinc-200 underline underline-offset-4 group-open:inline">Close −</span></span>
-        </summary>
-        {rows(p.categories.map(c=>[c.label,c.approved]))}
-      </details>
+  const unknown = p.fundingReceivedVerified === false || p.funding?.fundingReceivedTotal === null;
+  // Funding metadata is the authority even while a cached KPI result refreshes.
+  const cap = p.funding?.fundingReceivedTotal == null ? p.cap : Number(p.funding.fundingReceivedTotal);
+  const {paid,owed,planned,future} = studioOverviewTotals(p.categories,p.remainingGameReservations);
+  const cash = (cents(cap)-cents(paid))/100;
+  const available = (cents(cash)-cents(owed)-cents(future))/100;
+  const state = studioBudgetState(paid,owed,future,cap);
+  const gap = p.funding?.reconciliation;
+  const rows = (items:Array<[string,number]>) => <dl className="mt-4 space-y-3 text-sm">{items.map(([label,amount]) => <div key={label} className="flex flex-wrap justify-between gap-3"><dt className="text-zinc-400">{label}</dt><dd className="font-medium tabular-nums text-zinc-100">{formatUsd(amount)}</dd></div>)}</dl>;
+
+  return <div className="space-y-4">
+    <div className={`grid gap-4 ${p.funding ? "xl:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]" : ""}`}>
+      <section aria-label="Spending decision" className={`min-w-0 rounded-xl border p-5 sm:p-7 ${unknown ? "border-amber-300/40 bg-amber-300/[0.04]" : available < 0 ? "border-red-400/60 bg-red-400/[0.06]" : "border-emerald-400/50 bg-emerald-400/[0.05]"}`}>
+        <h3 className={`text-sm font-semibold ${unknown ? "text-amber-200" : available < 0 ? "text-red-200" : "text-emerald-200"}`}>{unknown ? "Confirm cash before planning new spending" : available < 0 ? "More funding needed for existing plans" : "Available for new spending"}</h3>
+        <p className={`mt-3 break-words text-5xl font-semibold tracking-tight tabular-nums sm:text-6xl ${unknown ? "text-amber-200" : available < 0 ? "text-red-300" : "text-emerald-300"}`} role="status">{unknown ? "Not confirmed" : formatUsd(Math.abs(available))}</p>
+        <p className="mt-3 text-sm leading-relaxed text-zinc-300">{unknown ? "The historical funding limit does not establish available cash." : available < 0 ? "Unpaid bills and reserved plans exceed the money available. Add funding or revise plans before committing more." : "After unpaid bills and all reserved plans and game budgets."}</p>
+        {!unknown && <>
+          <dl className="mt-6 grid gap-4 border-t border-zinc-700/70 pt-5 text-sm sm:grid-cols-3" aria-label="How the cash is allocated">
+            {[['Cash remaining',cash],['− Unpaid bills',owed],['− Reserved for plans',future]].map(([label,amount]) => <div key={String(label)}><dt className="text-zinc-400">{label}</dt><dd className="mt-1 text-lg font-medium tabular-nums text-zinc-100">{formatUsd(Number(amount))}</dd></div>)}
+          </dl>
+          <p className="mt-4 text-xs leading-relaxed text-zinc-500">Cash remaining is calculated from our records. Compare it with Bluevine when reconciling.</p>
+          {state.billsOutsideBudget > 0 && <p className="mt-3 text-sm text-red-200">{formatUsd(state.billsOutsideBudget)} of unpaid bills is already unfunded.</p>}
+        </>}
+      </section>
+      {p.funding && <GmgFundingPanel funding={p.funding} variant="dashboard"/>}
     </div>
-    {p.overpaid > 0 && <OpsShowDetails tone="warning" summary={`${money(p.overpaid)} paid above agreed pay · Fix this`}>
+
+    {gap && <section aria-label="Unresolved historical funding difference" className="rounded-xl border border-amber-300/25 bg-amber-300/[0.03] px-5 py-4">
+      <h3 className="text-sm font-semibold text-amber-200">Historical funding review · {formatUsd(Number(gap.difference))} difference from the old plan</h3>
+      <p className="mt-2 text-sm leading-relaxed text-zinc-300">{gap.reviewSummary ?? "The old funding plan and the cash-based starting point count different things. Their difference is not confirmed additional debt from Coffee; historical funding still needs review."}</p>
+      <details className="mt-3 text-xs text-zinc-400"><summary className="cursor-pointer underline underline-offset-4">See the difference</summary>
+        {rows([["Previous agreed funding limit",Number(gap.previousBudget)],["− Coffee promise still expected at reset",Number(gap.unpaidPromiseAtBaseline)],["− Cash-reconciled starting total",Number(gap.fundedBaseline)],["= Unresolved difference",Number(gap.difference)]])}
+        <p className="mt-4 whitespace-pre-wrap leading-relaxed">{gap.notes}</p>
+      </details>
+    </section>}
+
+    <OpsShowDetails summary="Unpaid bills and reserved plans">
+      <div className="grid gap-6 sm:grid-cols-2">
+        <section><h4 className="text-sm font-medium text-white">Unpaid bills</h4>{rows(p.categories.map(c=>[c.label,c.approved]))}<p className="mt-4 border-t border-zinc-700 pt-3 text-sm font-medium text-white">Total owed: {formatUsd(owed)}</p></section>
+        <section><h4 className="text-sm font-medium text-white">Already reserved</h4>{rows([["Planned costs",planned],["Unspent game budgets",p.remainingGameReservations]])}<p className="mt-4 border-t border-zinc-700 pt-3 text-sm font-medium text-white">Total reserved: {formatUsd(future)}</p><p className="mt-3 text-xs leading-relaxed text-zinc-400">Reserved money is still in the bank, but is already set aside. Removing a plan does not cancel an agreed unpaid bill.</p></section>
+      </div>
+    </OpsShowDetails>
+
+    {p.overpaid > 0 && <OpsShowDetails tone="warning" summary={`${formatUsd(p.overpaid)} paid above agreed pay · Fix this`}>
       <div className="space-y-5">{(p.excessPayments ?? []).map(issue => <section key={issue.id} className="border-l-2 border-amber-300 pl-4">
         <h4 className="font-medium text-white">{issue.projectName} · {issue.person}</h4>
-        <p className="mt-2 text-sm text-amber-200">Agreed {money(issue.agreed)} · Paid {money(issue.paid)} · Extra {money(issue.excess)}</p>
+        <p className="mt-2 text-sm text-amber-200">Agreed {formatUsd(issue.agreed)} · Paid {formatUsd(issue.paid)} · Extra {formatUsd(issue.excess)}</p>
         <p className="mt-3 text-sm text-zinc-300">Bonus? Update agreed pay and add a note. Wrong payment entry? Correct the payment.</p>
-        <div className="mt-3 flex flex-wrap gap-3">
-          {p.preview ? <span className="text-xs text-zinc-400">Sample record · editing is available on real records</span> : <>
-            <Link className="rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-zinc-950 hover:bg-amber-200" href={`/admin/commitments?project=${encodeURIComponent(issue.projectId)}&edit=${encodeURIComponent(issue.id)}`}>Update agreed pay →</Link>
-            <Link className="rounded-lg border border-zinc-600 px-3 py-2 text-sm text-white hover:border-zinc-300" href={`/admin/payments?project=${encodeURIComponent(issue.projectId)}`}>Review payments →</Link>
-          </>}
-        </div>
+        <div className="mt-3 flex flex-wrap gap-3">{p.preview ? <span className="text-xs text-zinc-400">Sample record · editing is available on real records</span> : <>
+          <Link className="rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-zinc-950" href={`/admin/commitments?project=${encodeURIComponent(issue.projectId)}&edit=${encodeURIComponent(issue.id)}`}>Update agreed pay →</Link>
+          <Link className="rounded-lg border border-zinc-600 px-3 py-2 text-sm text-white" href={`/admin/payments?project=${encodeURIComponent(issue.projectId)}`}>Review payments →</Link>
+        </>}</div>
       </section>)}</div>
-      <p className="mt-4 text-xs text-zinc-400">Changing the project budget won’t fix this. If the extra payment really happened by mistake, keep the record until it’s resolved.</p>
     </OpsShowDetails>}
-    <OpsShowDetails summary="All expenses">
-      <dl className="divide-y divide-zinc-800 sm:hidden">{[...p.categories,{label:"Total",paid:allPaid,approved:allOwed}].map(c => <div key={c.label} className="py-3"><dt className="flex flex-wrap justify-between gap-2 text-sm text-white"><span>{c.label}</span><span className={`tabular-nums ${c.label === "Total" && used > p.cap ? "text-red-300" : ""}`}>{money(c.paid+c.approved)}</span></dt><dd className="mt-1 text-xs"><span className={c.paid > 0 ? "text-emerald-300" : "text-zinc-400"}>{c.paid > 0 ? "✓ Paid" : "Paid"} {money(c.paid)}</span><span className="text-zinc-400"> · Owed {money(c.approved)}</span></dd></div>)}</dl>
-      <table className="hidden w-full text-left text-sm sm:table"><caption className="pb-3 text-left text-xs text-zinc-400">GMG · Includes overhead and inactive games</caption><thead className="border-b border-zinc-700 text-xs text-zinc-400"><tr><th className="py-3 font-normal">Expense</th><th className="text-right font-normal">Paid</th><th className="text-right font-normal">Owed</th><th className="text-right font-normal">Total</th></tr></thead><tbody className="divide-y divide-zinc-800">{[...p.categories,{label:"Total",paid:allPaid,approved:allOwed}].map(c=><tr key={c.label} className={c.label==="Total"?"font-semibold text-white":"text-zinc-300"}><th className="py-4 font-normal">{c.label}</th>{[c.paid,c.approved,c.paid+c.approved].map((n,i)=><td key={i} className={`text-right tabular-nums ${c.label === "Total" && i === 2 && n > p.cap ? "text-red-300" : i === 0 && n > 0 ? "text-emerald-300" : ""}`}>{formatUsd(n)}</td>)}</tr>)}</tbody></table>
+
+    <OpsShowDetails summary="Accounting history and recorded expenses">
+      {rows([[unknown ? "Historical funding limit (cash unconfirmed)" : "Cash-reconciled accounting total",cap],["− All recorded payments",paid],[unknown ? "= Historical limit less payments (cash unconfirmed)" : "= Cash remaining in records",cash]])}
+      <p className="mt-4 text-xs leading-relaxed text-zinc-400">The accounting total includes past spending. It is not money still available to spend{p.funding ? ", or a reconstruction of every historical deposit" : ""}. Unentered costs are excluded.</p>
+      {p.funding?.notes && <details className="mt-4 text-xs text-zinc-400"><summary className="cursor-pointer">Reconciliation notes</summary><p className="mt-3 whitespace-pre-wrap leading-relaxed">{p.funding.notes}</p></details>}
+      {!p.preview && <Link className="mt-4 inline-block text-xs text-zinc-300 underline underline-offset-4" href="/admin/settings">Update funding or the accounting baseline →</Link>}
+      <div className="mt-6 overflow-x-auto"><table className="w-full text-left text-sm"><caption className="pb-3 text-left text-xs text-zinc-400">Recorded expenses, including overhead and inactive games</caption><thead className="border-b border-zinc-700 text-xs text-zinc-400"><tr><th className="py-3 font-normal">Expense</th><th className="text-right font-normal">Paid</th><th className="text-right font-normal">Unpaid</th></tr></thead><tbody className="divide-y divide-zinc-800">{[...p.categories,{label:"Total",paid,approved:owed}].map(c=><tr key={c.label} className="text-zinc-300"><th className="py-3 font-normal">{c.label}</th><td className="text-right tabular-nums">{formatUsd(c.paid)}</td><td className="text-right tabular-nums">{formatUsd(c.approved)}</td></tr>)}</tbody></table></div>
     </OpsShowDetails>
-    <details className="text-xs text-zinc-400"><summary className="cursor-pointer py-2 font-medium text-amber-300 underline underline-offset-4">About these totals</summary><p className="max-w-xl py-3 leading-relaxed">Unentered expenses are excluded. {fundingUnknown ? "Historical funding received is unverified. " : "Unpaid funding promises are excluded from the budget. "}For verified cash, see bank reconciliation. All GMG expense categories count toward this studio total; marketing groups records labelled “Ads”.</p></details>
   </div>;
 }
