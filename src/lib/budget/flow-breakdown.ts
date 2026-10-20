@@ -1,7 +1,7 @@
 import {cents,lineBalance} from './money';
 import type {FinancialLine} from './financial-lines';
 import {parseCommitmentPersonSlot} from '@/lib/commitment-person-slot';
-export type FlowBreakdownRow={id:string;label:string;project:string;amount:number;kind:'bill'|'plan'|'allocation'|'paid'|'forecast';dueDate?:string|null;projectId?:string;agreed?:number;paid?:number;pending?:number;status?:string;notes?:string|null;publicCode?:string|null;scheduleId?:string};
+export type FlowBreakdownRow={id:string;label:string;project:string;amount:number;kind:'bill'|'plan'|'allocation'|'paid'|'forecast';dueDate?:string|null;projectId?:string;attributedProjectId?:string;attributedProject?:string;agreed?:number;paid?:number;pending?:number;status?:string;notes?:string|null;publicCode?:string|null;scheduleId?:string};
 export type FlowBreakdown={bills:FlowBreakdownRow[];reserved:FlowBreakdownRow[];paid?:FlowBreakdownRow[]};
 export type FlowAllocation={id:string;name:string;budget:number;paid:number;approved:number;planned:number};
 /** Same USD ledger and per-project reservation rules as the overview totals. */

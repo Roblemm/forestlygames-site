@@ -2,7 +2,7 @@
 export const FIELD_HELP = {
   studio: "Which studio owns this game (e.g. Moonlit Studio or Forestly Games).",
   projectName: "The game name as you want it shown here.",
-  status: "Where the game is in its lifecycle — Planning, Active, Paused, Released, or Cancelled.",
+  status: "Active is in development. Updating is released with ongoing work. Released is finished. Paused and cancelled games are outside active work.",
   startDate: "When work on this game started.",
   originalDeadline: "First known deadline, fixed once recorded. Historical projects use the earliest audit evidence, falling back to their current target.",
   targetDeadline: "Current planned launch date. Moving it does not change Original Deadline.",

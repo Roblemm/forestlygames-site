@@ -1,3 +1,4 @@
+import {isActiveProject} from "@/lib/ops/project-status";
 /**
  * Post-join onboarding system.
  *
@@ -492,7 +493,7 @@ export function selectActiveOnboardingProjects<T extends { id: string; name: str
   projects: T[],
 ): OnboardingProjectChoice[] {
   return projects
-    .filter((project) => project.status === "Active" && !project.isOverhead)
+    .filter((project) => isActiveProject(project.status) && !project.isOverhead)
     .sort((a, b) => a.name.localeCompare(b.name) || a.studioName.localeCompare(b.studioName))
     .map((project) => ({
       id: project.id,

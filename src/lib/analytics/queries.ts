@@ -1,3 +1,4 @@
+import {isReleasedProject} from "@/lib/ops/project-status";
 import { paymentAmountUsdSql } from "@/lib/budget/currency-sql";
 import { and, asc, eq, gte, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -73,8 +74,8 @@ export async function getReleaseTimelineForYear(year: number): Promise<ReleaseTi
   const projectList: ReleaseTimelineProject[] = [];
 
   for (const row of rows) {
-    const statusNorm = row.status.trim().toLowerCase();
-    const isReleased = statusNorm === "released";
+
+    const isReleased = isReleasedProject(row.status);
 
     projectList.push({
       id: row.id,
@@ -209,7 +210,7 @@ export async function getUnreleasedActiveSpans(): Promise<UnreleasedActiveSpan[]
     .where(
       and(
         gameAnalyticsFilter(),
-        notInArray(projects.status, ["Released", "Cancelled"]),
+        notInArray(projects.status, ["Released", "Updating", "Paused", "Cancelled"]),
       ),
     )
     .orderBy(sql`greatest(0, (current_date - coalesce(${projects.startDate}, ${projects.createdAt}::date))::int) desc`);

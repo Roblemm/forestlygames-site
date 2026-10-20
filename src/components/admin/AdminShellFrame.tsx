@@ -4,6 +4,7 @@ import {usePathname} from "next/navigation";
 import Link from "next/link";
 import {FinanceIcon} from "./FinanceIcon";
 import "./admin-workspace.css";
+import "./finance-whole-budget.css";
 
 /** Shared visual shell; authentication and permissions stay in the admin layout. */
 export function AdminShellFrame({children,navigation,account,banner}: {

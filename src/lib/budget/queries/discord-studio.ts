@@ -67,7 +67,7 @@ export type WizardProjectRow = {
   openCommitmentCount?: number;
 };
 
-/** Hire-eligible projects: active games/overhead, plus released projects that still have available budget. */
+/** Hire-eligible projects: active and Updating games/overhead. */
 export async function getHireableProjectsForStudio(slug: string): Promise<WizardProjectRow[]> {
   const db = getDb();
   const [studio] = await db.select().from(studios).where(eq(studios.slug, slug)).limit(1);
@@ -84,7 +84,7 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
     .where(
       and(
         eq(projects.owningStudioId, studio.id),
-        inArray(projects.status, ["Active", "Released"]),
+        inArray(projects.status, ["Active", "Updating"]),
         notArchivedFilter(),
       ),
     )
@@ -134,7 +134,7 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
         remainingBudget,
       };
     })
-    .filter((r) => r.status === "Active" || r.remainingBudget > 0);
+    .filter((r) => r.status === "Active" || r.status === "Updating");
 }
 
 /** Projects that currently have approved, unpaid commitments, regardless of project status. */

@@ -53,6 +53,7 @@ export const COMMITMENT_STATUS_LABELS: Record<string, string> = {
 export const PROJECT_STATUS_LABELS: Record<string, string> = {
   planning: "Planning",
   active: "Active",
+  updating: "Updating",
   testing: "Testing",
   released: "Released",
   paused: "Paused",

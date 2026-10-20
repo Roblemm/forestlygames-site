@@ -1,12 +1,27 @@
 export const PROJECT_STATUSES = [
   "Planning",
   "Active",
+  "Updating",
   "Paused",
   "Released",
   "Cancelled",
 ] as const;
 
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const ACTIVE_PROJECT_STATUSES = ["Active", "Updating"] as const;
+export type ProjectWorkTab = "active" | "planning" | "paused" | "released" | "cancelled" | "all";
+export const PROJECT_WORK_VIEWS: Array<{id:ProjectWorkTab;label:string}>= [{id:"active",label:"🛠️ Active"},{id:"planning",label:"📋 Planning"},{id:"paused",label:"⏸️ Paused"},{id:"released",label:"🚀 Released"},{id:"cancelled",label:"🗄️ Cancelled"},{id:"all",label:"All games"}];
+export function parseProjectWorkTab(raw?:string):ProjectWorkTab{return PROJECT_WORK_VIEWS.some(v=>v.id===raw)?raw as ProjectWorkTab:"active";}
+export function projectWorkTab(status: string, archived = false): Exclude<ProjectWorkTab,"all"> {
+  if (archived) return "cancelled";
+  const key=status.trim().toLowerCase();
+  if(key==="active"||key==="updating")return "active";
+  if(key==="paused"||key==="released"||key==="cancelled")return key;
+  return "planning";
+}
+export function isActiveProject(status:string){return projectWorkTab(status)==="active";}
+export function isReleasedProject(status:string){return ["released","updating"].includes(status.trim().toLowerCase());}
 
 export const PROJECT_PRIORITIES = ["low", "normal", "high"] as const;
 
