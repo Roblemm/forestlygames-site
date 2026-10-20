@@ -1,6 +1,5 @@
 "use client";
 import Link from "next/link";
-import {FinanceTruboo} from "./FinanceTruboo";
 import {FinanceCashAllocation} from "./FinanceCashAllocation";
 import {cashHealth} from "@/lib/budget/cash-health";
 import type {ReactNode} from "react";
@@ -33,7 +32,7 @@ export function GmgKpiVisualBoard(p:GmgKpiVisualProps){
   {state.billsOutsideBudget>0&&<p className="finance-form-error">{formatUsd(state.billsOutsideBudget)} of unpaid bills is already unfunded.</p>}
   {!unknown&&cap>0&&<div className="finance-used-visual"><div><strong>{usedPercent.toFixed(1)}% allocated</strong><span>of received funding</span></div><div className="finance-used-track" role="progressbar" aria-label="Received funding paid, owed or reserved" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(Math.max(usedPercent,0),100)} aria-valuetext={usedPercent.toFixed(1)+"% used or reserved"}><span style={{width:Math.min(Math.max(usedPercent,0),100)+"%"}}/></div><small>Paid + unpaid bills + reserved plans. Coffee’s unpaid promise is excluded.</small></div>}
   <span className="finance-badge">🏦 Based on records · bank check needed</span>
-  {health.level!=="healthy"?<Link className="finance-button finance-button-secondary finance-cash-action" href="/admin/reconciliation">🏦 Check cash & bank records</Link>:<FinanceTruboo/>}
+
   <details className="finance-health-rule"><summary>How is this status decided?</summary><p>A low buffer means 10% or less of recorded cash remains after unpaid bills and plans. This flags attention; it does not pause spending or verify the bank.</p></details>
  </section>
  <FinanceCashAllocation cash={cash} owed={owed} reserved={future} available={available} unknown={unknown}/>
