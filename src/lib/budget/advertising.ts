@@ -16,6 +16,7 @@ export type AdvertisingGameCost = {
   studioId: string | null; studioName: string | null;
   currency: AdCurrency; amount: string; historicalAmount: string | null;
   sinceResetAmount: string | null; reportView: AdReportView; fundingLabel: string;
+  firstReportDate?: string; lastReportDate?: string;
 };
 export type AdvertisingDashboardData = {
   budgets: Array<{id: string; studioId: string; studioName: string; name: string}>;

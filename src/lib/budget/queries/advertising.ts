@@ -107,7 +107,7 @@ export async function savePaymentFundingDetails(input: {
   return { updatedAt: result[0].updatedAt.toISOString() };
 }
 
-async function groupedCosts(db: Db, projectId?: string): Promise<AdvertisingGameCost[]> {
+async function groupedCosts(db: Db, projectId?: string, studioId?: string): Promise<AdvertisingGameCost[]> {
   const m = advertisingGameMappings, c = reportedAdSpend, b = financeReconciliationBaselines;
   const rows = await db.select({
     sourceAccountId: c.sourceAccountId, universeId: c.universeId,
@@ -115,12 +115,14 @@ async function groupedCosts(db: Db, projectId?: string): Promise<AdvertisingGame
     projectId: m.projectId, projectName: projects.name, studioId: m.studioId, studioName: studios.name,
     currency: c.currency, reportView: c.reportView,
     amount: sql<string>`sum(${c.amount})::text`,
+    firstReportDate: sql<string>`min(${c.reportDate})::text`,
+    lastReportDate: sql<string>`max(${c.reportDate})::text`,
     historicalAmount: sql<string | null>`CASE WHEN ${b.key} IS NULL THEN NULL ELSE coalesce(sum(${c.amount}) FILTER(WHERE ${c.reportDate}<${b.cutoffAt}),0)::text END`,
     sinceResetAmount: sql<string | null>`CASE WHEN ${b.key} IS NULL THEN NULL ELSE coalesce(sum(${c.amount}) FILTER(WHERE ${c.reportDate}>=${b.cutoffAt}),0)::text END`,
   }).from(c).leftJoin(m, and(eq(m.sourceAccountId, c.sourceAccountId), eq(m.universeId, c.universeId)))
     .leftJoin(projects, eq(m.projectId, projects.id)).leftJoin(studios, eq(m.studioId, studios.id))
     .leftJoin(b, eq(b.key, "coffee-gmg"))
-    .where(projectId ? eq(m.projectId, projectId) : undefined)
+    .where(projectId ? eq(m.projectId, projectId) : studioId ? eq(m.studioId, studioId) : undefined)
     .groupBy(c.sourceAccountId, c.universeId, m.label, m.projectId, projects.name, m.studioId, studios.name, c.currency, c.reportView, b.key, b.cutoffAt)
     .orderBy(asc(m.label), asc(c.universeId), asc(c.reportView), asc(c.currency));
   return rows.map(row => ({ ...row, currency: row.currency as AdvertisingGameCost["currency"], reportView: adReportView(row.reportView), fundingLabel: "Unknown" }));
@@ -129,6 +131,11 @@ async function groupedCosts(db: Db, projectId?: string): Promise<AdvertisingGame
 /** The project page checks project access before invoking this scoped query. */
 export async function getProjectReportedAdvertisingCosts(projectId: string, db: Db = getDb()) {
   return groupedCosts(db, projectId);
+}
+
+/** Owner overview: include all mapped games, including inactive and report-only games. */
+export async function getStudioReportedAdvertisingCosts(studioId: string, db: Db = getDb()) {
+  return groupedCosts(db, undefined, studioId);
 }
 
 export async function getAdvertisingDashboardData(db: Db = getDb()): Promise<AdvertisingDashboardData> {
