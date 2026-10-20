@@ -10,6 +10,6 @@ export const metadata={title:"Funding"};
 export default async function FundingPage(){
  const context=await requireAdminPermissionContext();if(!canAccessOwnerArea(context))redirect("/admin/projects");
  const [funding,gmg]=await Promise.all([getGmgFunding(),getCachedGmgKpis()]);
- const totals=gmg?studioOverviewTotals(gmg.categories,gmg.remainingGameReservations):null,allocated=totals?(cents(totals.paid)+cents(totals.owed)+cents(totals.future))/100:undefined;
+ const totals=gmg?studioOverviewTotals(gmg.categories,gmg.remainingGameReservations):null,allocated=totals?(cents(totals.paid)+cents(totals.owed)+cents(totals.future)+cents(gmg?.scheduledOverhead??0))/100:undefined;
  return <><OpsPageHeader title="Funding" subtitle="Received funding and Coffee’s itemized outstanding promise."/><GmgFundingPanel funding={funding} budgetUsed={allocated}/></>;
 }

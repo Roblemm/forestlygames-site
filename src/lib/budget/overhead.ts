@@ -9,14 +9,14 @@ export type OverheadSchedule = {
 };
 export type OverheadCommitment = {
   id: string; projectId: string; projectName: string; studioName: string; label: string;
-  amount: string; currency: string; status: string; dueDate: string | null; paid: string; pending: string;
+  amount: string; currency: string; status: string; dueDate: string | null; paid: string; pending: string; notes?:string|null;
 };
 export type OverheadPayment = {
   id: string; commitmentId: string; projectId: string; label: string; projectName: string; studioName: string;
   amount: string; currency: string; paidOn: string; method: string | null;
 };
 export type OverheadDashboardData = {
-  today: string; projects: Array<{ id: string; name: string; studioName: string }>;
+  today: string; projects: Array<{ id: string; name: string; studioName: string; studioId?: string }>;
   schedules: OverheadSchedule[]; commitments: OverheadCommitment[]; payments: OverheadPayment[];
 };
 export type OverheadOccurrence = {
@@ -49,7 +49,7 @@ function monthDate(index: number, day = 1) {
 }
 export function overheadHorizon(today: string, months: number) {
   overheadDate(today);
-  if (![1, 3, 12].includes(months)) throw new Error("Choose a 1, 3, or 12 month horizon.");
+  if (![1, 2, 3, 12].includes(months)) throw new Error("Choose a 1, 2, 3, or 12 month horizon.");
   const month = monthIndex(today);
   return { startsOn: monthDate(month), endsBefore: monthDate(month + months) };
 }
@@ -58,17 +58,23 @@ export function openOverheadAmount(line: OverheadCommitment) {
 }
 
 /** Explicit commitment links deduplicate paid/open amounts within each recurrence period. No ledger writes. */
-export function forecastOverhead(data: OverheadDashboardData, months: number): OverheadOccurrence[] {
+export function overheadOccurrenceKey(scheduleId:string,dueOn:string){return `[overhead:${scheduleId}:${dueOn}]`;}
+export function forecastOverhead(data: OverheadDashboardData, months: number, includeUnpaidPast=false): OverheadOccurrence[] {
   const horizon = overheadHorizon(data.today, months), lastMonth = monthIndex(horizon.endsBefore);
   const results: OverheadOccurrence[] = [];
   for (const schedule of data.schedules) {
     if (!schedule.active) continue;
     const step = schedule.cadence === "monthly" ? 1 : schedule.cadence === "quarterly" ? 3 : 12;
     const first = monthIndex(schedule.startsOn), day = Number(schedule.startsOn.slice(8, 10));
-    const offset = Math.max(0, Math.floor((monthIndex(horizon.startsOn) - first) / step));
+    const offset = includeUnpaidPast?0:Math.max(0, Math.floor((monthIndex(horizon.startsOn) - first) / step));
     for (let index = first + offset * step; index < lastMonth; index += step) {
       const dueOn = monthDate(index, day), periodStart = monthDate(index), periodEnd = monthDate(index + step);
-      if (dueOn < data.today || dueOn < schedule.startsOn || (schedule.endsOn && dueOn > schedule.endsOn)) continue;
+      if ((!includeUnpaidPast&&dueOn < data.today) || dueOn < schedule.startsOn || (schedule.endsOn && dueOn > schedule.endsOn)) continue;
+      const key=overheadOccurrenceKey(schedule.id,dueOn), explicit=data.commitments.filter(line=>line.projectId===schedule.projectId&&line.currency.trim().toUpperCase()===schedule.currency&&line.notes?.includes(key));
+      if(explicit.length){
+        const paid=explicit.reduce((sum,line)=>sum+cents(line.paid),0),open=explicit.reduce((sum,line)=>sum+Math.round(openOverheadAmount(line)*100),0),cancelled=explicit.every(line=>line.status==='CANCELLED');
+        results.push({scheduleId:schedule.id,projectId:schedule.projectId,name:schedule.name,currency:schedule.currency,dueOn,scheduled:Number(schedule.amount),coveredByPayments:paid/100,coveredByOpenCommitment:open/100,forecast:cancelled?0:Math.max(cents(schedule.amount)-paid-open,0)/100,needsReview:false,blockedReason:null});continue;
+      }
       const linked = schedule.commitmentId ? data.commitments.find((line) => line.id === schedule.commitmentId && line.projectId === schedule.projectId && line.currency.trim().toUpperCase() === schedule.currency) : undefined;
       const paid = schedule.commitmentId ? data.payments.filter((payment) => payment.commitmentId === schedule.commitmentId && payment.projectId === schedule.projectId && payment.currency.trim().toUpperCase() === schedule.currency && payment.paidOn >= periodStart && payment.paidOn < periodEnd).reduce((sum, payment) => sum + cents(payment.amount), 0) : 0;
       const open = linked?.dueDate && linked.dueDate >= periodStart && linked.dueDate < periodEnd ? Math.round(openOverheadAmount(linked) * 100) : 0;

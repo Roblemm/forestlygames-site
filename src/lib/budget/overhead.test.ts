@@ -1,3 +1,5 @@
+import {prepareOverheadBill} from "./queries/overhead-bills";
+import {upcomingOverheadBills} from "./overhead-bills";
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -48,11 +50,11 @@ beforeEach(async () => {
   await pg.exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public;
     CREATE TABLE studios(id uuid PRIMARY KEY,name text);
     CREATE TABLE projects(id uuid PRIMARY KEY,owning_studio_id uuid REFERENCES studios(id),name text,is_overhead boolean,archived_at timestamptz,project_budget_amount numeric);
-    CREATE TABLE commitments(id uuid PRIMARY KEY,project_id uuid REFERENCES projects(id),person_label text,amount numeric,currency text,status text,due_date date);
+    CREATE TABLE commitments(id uuid PRIMARY KEY,project_id uuid REFERENCES projects(id),person_label text,amount numeric,currency text,status text,due_date date,notes text);
     CREATE TABLE payments(id uuid PRIMARY KEY,commitment_id uuid REFERENCES commitments(id),amount numeric,status text,paid_at timestamptz,method text);
     CREATE TABLE advertising_budgets(expense_project_id uuid);
     INSERT INTO studios VALUES('${id}','Forestly'); INSERT INTO projects VALUES('${project}','${id}','Overhead',true,null,null);
-    INSERT INTO commitments VALUES('${commitment}','${project}','Codex',200,'USD','PAID','2026-10-15');
+    INSERT INTO commitments VALUES('${commitment}','${project}','Codex',200,'USD','PAID','2026-10-15',null);
     INSERT INTO payments VALUES('${id}','${commitment}',200,'Recorded','2026-10-15T12:00:00Z','Bluevine');`);
   await pg.exec(readFileSync("drizzle/0030_overhead_planning.sql", "utf8"));
 });
@@ -82,4 +84,13 @@ test("configured Advertising expense buckets are excluded from management Overhe
   const dashboard = await getOverheadDashboardData(db);
   assert.equal(dashboard.projects.length, 0); assert.equal(dashboard.commitments.length, 0); assert.equal(dashboard.payments.length, 0);
   await assert.rejects(saveOverheadSchedule({ ...plan, expectedUpdatedAt: null, actorLabel: "Owner" }, db), /Overhead/);
+});
+
+test('preparing an occurrence is idempotent, preserves cash records and replaces the exact estimate',async()=>{
+ await pg.exec("ALTER TABLE commitments ADD COLUMN public_code text UNIQUE,ADD COLUMN agreement_needs_review boolean,ADD COLUMN is_locked boolean;CREATE TABLE admin_activity_log(id uuid PRIMARY KEY,actor_label text,event_type text,summary text,target_type text,target_id text,project_id uuid,after jsonb,metadata jsonb);");
+ const created=await saveOverheadSchedule({...plan,startsOn:'2026-10-15',expectedUpdatedAt:null,actorLabel:'Owner'},db);
+ assert.ok(created.updatedAt);const first=await prepareOverheadBill(id,'2026-11-15','Owner',db),again=await prepareOverheadBill(id,'2026-11-15','Owner',db);assert.deepEqual(first,again);
+ const bill=(await pg.query<{status:string;amount:string}>('SELECT * FROM commitments WHERE id=$1',[first.id])).rows[0];assert.equal(bill.status,'PLANNED');assert.equal(Number(bill.amount),200);assert.equal((await pg.query<{n:number}>('SELECT count(*)::int n FROM admin_activity_log')).rows[0].n,1);
+ const rows=upcomingOverheadBills(await getOverheadDashboardData(db));assert.equal(rows.filter(r=>r.dueDate==='2026-11-15').length,0);assert.equal((await pg.query<{total:string}>('SELECT sum(amount)::text total FROM payments')).rows[0].total,'200');
+ await assert.rejects(prepareOverheadBill(id,'2040-01-01','Owner',db),/no longer|covered/);
 });

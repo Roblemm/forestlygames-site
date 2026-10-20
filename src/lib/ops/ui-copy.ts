@@ -27,7 +27,7 @@ export const PAGE_TITLES = {
   reports: { emoji: "Trends", title: "Reports" },
   acquisition: { emoji: "Growth", title: "Acquisition" },
   games: { emoji: "Games", title: "Games" },
-  moneyOwed: { emoji: "Budget", title: "Commitments" },
+  moneyOwed: { emoji: "Budget", title: "Bills & plans" },
   payments: { emoji: "Paid", title: "Payments" },
   funds: { emoji: "Cash", title: "Funds" },
   activity: { emoji: "Log", title: "Activity" },

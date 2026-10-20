@@ -4,20 +4,20 @@ import { commitments, overheadSchedules, payments, projects, studios } from "@/d
 import { normalizeOverheadSchedule, type OverheadDashboardData, type OverheadSchedule } from "../overhead";
 import { advertisingExpenseProjectFilter } from "../query-helpers";
 
-/** Owner-only callers. Overhead planning is never part of financial aggregate queries. */
+/** Owner-only callers. Recurrences also supply the rolling cash planning window. */
 export async function getOverheadDashboardData(db: Db = getDb()): Promise<OverheadDashboardData> {
   const managementOverhead = and(eq(projects.isOverhead, true), isNull(projects.archivedAt), sql`not (${advertisingExpenseProjectFilter()})`);
-  const projectRows = await db.select({ id: projects.id, name: projects.name, studioName: studios.name }).from(projects).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(managementOverhead).orderBy(studios.name);
+  const projectRows = await db.select({ id: projects.id, name: projects.name, studioName: studios.name, studioId: studios.id }).from(projects).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(managementOverhead).orderBy(studios.name);
   const [schedules, commitmentRows, paymentRows] = await Promise.all([
-    db.select({ schedule: getTableColumns(overheadSchedules) }).from(overheadSchedules).innerJoin(projects, eq(projects.id, overheadSchedules.projectId)).where(managementOverhead).orderBy(overheadSchedules.name),
-    db.select({ id: commitments.id, projectId: projects.id, projectName: projects.name, studioName: studios.name, label: commitments.personLabel, amount: commitments.amount, currency: commitments.currency, status: commitments.status, dueDate: commitments.dueDate,
+    db.select({ schedule: {...getTableColumns(overheadSchedules),version:sql<string>`${overheadSchedules.updatedAt}::text`} }).from(overheadSchedules).innerJoin(projects, eq(projects.id, overheadSchedules.projectId)).where(managementOverhead).orderBy(overheadSchedules.name),
+    db.select({ id: commitments.id, projectId: projects.id, projectName: projects.name, studioName: studios.name, label: commitments.personLabel, notes:commitments.notes, amount: commitments.amount, currency: commitments.currency, status: commitments.status, dueDate: commitments.dueDate,
       paid: sql<string>`coalesce((select sum(p.amount) from payments p where p.commitment_id=${commitments.id} and p.status='Recorded'),0)::text`,
       pending: sql<string>`coalesce((select sum(p.amount) from payments p where p.commitment_id=${commitments.id} and p.status='Pending'),0)::text`,
     }).from(commitments).innerJoin(projects, eq(projects.id, commitments.projectId)).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(managementOverhead).orderBy(commitments.personLabel),
     db.select({ id: payments.id, commitmentId: payments.commitmentId, projectId: projects.id, projectName: projects.name, studioName: studios.name, label: commitments.personLabel, amount: payments.amount, currency: commitments.currency, method: payments.method, paidOn: sql<string>`(${payments.paidAt} AT TIME ZONE 'America/Indianapolis')::date::text` }).from(payments).innerJoin(commitments, eq(commitments.id, payments.commitmentId)).innerJoin(projects, eq(projects.id, commitments.projectId)).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(and(managementOverhead, eq(payments.status, "Recorded"))).orderBy(payments.paidAt),
   ]);
   return { today: new Intl.DateTimeFormat("en-CA", { timeZone: "America/Indianapolis", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), projects: projectRows, commitments: commitmentRows, payments: paymentRows,
-    schedules: schedules.map(({ schedule: row }) => ({ ...row, currency: row.currency as OverheadSchedule["currency"], cadence: row.cadence as OverheadSchedule["cadence"], updatedAt: row.updatedAt.toISOString() })) };
+    schedules: schedules.map(({ schedule: row }) => ({ ...row, currency: row.currency as OverheadSchedule["currency"], cadence: row.cadence as OverheadSchedule["cadence"], updatedAt: row.version })) };
 }
 
 export async function saveOverheadSchedule(input: Omit<OverheadSchedule, "updatedAt" | "updatedBy"> & { expectedUpdatedAt: string | null; actorLabel: string }, db: Db = getDb()) {

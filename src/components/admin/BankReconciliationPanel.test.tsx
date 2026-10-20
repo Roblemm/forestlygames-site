@@ -12,7 +12,7 @@ const data:BankReconciliationData={
  agreedPosition:"Preserve existing $1,590 carry-forward; not a zero reset",payments:[],
  transactions:[{id:"bank90",fingerprint:"hash",bookedDate:"2026-10-13",description:"Transfer to Bank of Ame (0885)",amount:"-90.00",sourceFilename:"statement.csv",sourceHash:"hash",reviewStatus:"needs_review",category:"transfer",reviewNotes:"Method and date mismatch; amount alone does not prove Crusty payment",reviewEvidence:"Original CSV",updatedAt:"2026-10-20T00:00:00Z",confirmedAmount:"0.00",unmatchedAmount:"90.00",matchStatus:"needs_review",matches:[{paymentId:"existing90",amount:"90.00",status:"candidate",evidence:"Amount comparison only",notes:null,updatedAt:"2026-10-20T00:00:00Z",personLabel:"Crusty",project:"Overhead",paymentAmount:"90.00"}]}],
 };
-function html(value:BankReconciliationData){return renderToStaticMarkup(<AppRouterContext.Provider value={{refresh(){}} as AppRouterInstance}><BankReconciliationPanel data={value}/></AppRouterContext.Provider>);}
+function html(value:BankReconciliationData){return renderToStaticMarkup(<AppRouterContext.Provider value={{refresh(){}} as AppRouterInstance}><BankReconciliationPanel initialStatus="all" data={value}/></AppRouterContext.Provider>);}
 
 test("bank page keeps actual cash, promises, estimates and unresolved payment candidates distinct",()=>{
  const markup=html(data);

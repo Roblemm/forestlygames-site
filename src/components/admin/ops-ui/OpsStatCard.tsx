@@ -19,7 +19,7 @@ const ACCENT_STYLES: Record<NonNullable<OpsStatCardProps["accent"]>, string> = {
 export function OpsStatCard({ emoji, title, value, hint, href, accent = "default" }: OpsStatCardProps) {
   const inner = (
     <div
-      className={`rounded-[24px] border border-white/8 bg-gradient-to-br ${ACCENT_STYLES[accent]} p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ring-1 ${
+      data-tone={accent==="attention"?"bills":accent==="info"?"plans":accent==="success"?"available":undefined} className={`hq-stat rounded-[24px] border border-white/8 bg-gradient-to-br ${ACCENT_STYLES[accent]} p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ring-1 ${
         href ? "transition hover:border-white/14 hover:bg-white/[0.05]" : ""
       }`}
     >
@@ -30,7 +30,7 @@ export function OpsStatCard({ emoji, title, value, hint, href, accent = "default
         </div>
       </div>
       <p className="mt-5 text-3xl font-semibold tracking-tight text-white">{value}</p>
-      {hint ? <p className="mt-2 text-xs leading-5 text-zinc-500">{hint}</p> : null}
+      {hint ? <details><summary>Details</summary><p>{hint}</p></details> : null}
     </div>
   );
 
