@@ -9,15 +9,21 @@ import { parseAmount } from "./money";
 neonConfig.webSocketConstructor = WebSocket;
 export const PartnerStudio_FUNDING_SETTING_KEY = "gmg_funding";
 const DEFAULT_SOURCE = "Initial owner-confirmed Coffee promise: $1,590 outstanding with $0 received against this promise. Later edits do not record a bank transfer.";
+export type FundingReconciliation = {
+  previousBudget: string; unpaidPromiseAtBaseline: string; fundedBaseline: string;
+  difference: string; asOfDate: string; status: "unresolved"; notes: string; reviewSummary?: string;
+};
 export type GmgFunding = {
   promisedAmount: string; receivedAmount: string; outstandingAmount: string;
   notes: string; source: string; fundingReceivedTotal: string | null;
   fundingReceivedVerifiedAt: string | null; revision: string | null;
+  reconciliation: FundingReconciliation | null;
 };
 type StoredFunding = {
   version: 1; promisedAmount: string; receivedAmount: string; notes: string; source: string;
   fundingReceivedTotal: string | null; fundingReceivedVerifiedAt: string | null;
   revisionId: string; updatedBy: string; updatedAt: string;
+  reconciliation?: FundingReconciliation | null;
 };
 export type FundingEdit = {
   promisedAmount: string; receivedAmount: string; notes: string;
@@ -28,6 +34,24 @@ export type FundingActionResult = { ok: true } | { ok: false; error: string };
 export type FundingClient = { query: (text: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> };
 class FundingInputError extends Error {}
 const moneyCents = (v: string) => BigInt(v.replace(".", ""));
+/** Historical comparison only: this snapshot never becomes a current debt or bank balance. */
+export function normalizeFundingReconciliation(input: unknown): FundingReconciliation {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new FundingInputError("Invalid historical funding reconciliation.");
+  const row = input as Record<string, unknown>;
+  if (row.status !== "unresolved" || typeof row.notes !== "string" || row.notes.length > 4000 || typeof row.asOfDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.asOfDate)) throw new FundingInputError("Invalid historical funding reconciliation status, date or notes.");
+  if (row.reviewSummary !== undefined && (typeof row.reviewSummary !== "string" || row.reviewSummary.length > 600)) throw new FundingInputError("Invalid historical funding review summary.");
+  const timestamp = Date.parse(`${row.asOfDate}T00:00:00Z`);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== row.asOfDate) throw new FundingInputError("Use a valid historical funding reconciliation date.");
+  const amounts: Record<string, string> = {};
+  for (const field of ["previousBudget", "unpaidPromiseAtBaseline", "fundedBaseline", "difference"] as const) {
+    if (typeof row[field] !== "string") throw new FundingInputError("Historical funding reconciliation amounts must be exact decimal strings.");
+    try { amounts[field] = parseAmount(row[field]); }
+    catch { throw new FundingInputError("Use non-negative exact-cent historical funding reconciliation amounts."); }
+  }
+  const calculated = moneyCents(amounts.previousBudget) - moneyCents(amounts.unpaidPromiseAtBaseline) - moneyCents(amounts.fundedBaseline);
+  if (calculated < BigInt(0) || calculated !== moneyCents(amounts.difference)) throw new FundingInputError("Historical funding difference must equal previous budget minus baseline unpaid promise minus funded baseline.");
+  return { previousBudget: amounts.previousBudget, unpaidPromiseAtBaseline: amounts.unpaidPromiseAtBaseline, fundedBaseline: amounts.fundedBaseline, difference: amounts.difference, asOfDate: row.asOfDate, status: "unresolved", notes: row.notes, ...(row.reviewSummary === undefined ? {} : { reviewSummary: row.reviewSummary as string }) };
+}
 function outstanding(promised: string, received: string) {
   const value = moneyCents(promised) - moneyCents(received);
   return `${value / BigInt(100)}.${(value % BigInt(100)).toString().padStart(2, "0")}`;
@@ -44,16 +68,17 @@ export function normalizeFundingEdit(input: FundingEdit): FundingEdit {
   const notes = input.notes.trim();
   if (notes.length > 4000) throw new FundingInputError("Keep funding notes under 4,000 characters.");
   if (fundingReceivedTotal !== null && !notes) throw new FundingInputError("Add a source note for the funded budget on the agreed reset basis.");
-  if (input.expectedRevision !== null && (typeof input.expectedRevision !== "string" || !input.expectedRevision || input.expectedRevision.length > 20000)) throw new FundingInputError("Refresh the funding card before saving.");
+  if (input.expectedRevision !== null && (typeof input.expectedRevision !== "string" || !input.expectedRevision || input.expectedRevision.length > 100000)) throw new FundingInputError("Refresh the funding card before saving.");
   return { promisedAmount, receivedAmount, fundingReceivedTotal, notes, expectedRevision: input.expectedRevision };
 }
 function decode(raw: string | null): GmgFunding {
-  if (raw === null) return { promisedAmount: "1590.00", receivedAmount: "0.00", outstandingAmount: "1590.00", notes: "Unreceived Coffee promise. Editing this card does not record a bank transfer. Earlier cumulative funding received has not been verified.", source: DEFAULT_SOURCE, fundingReceivedTotal: null, fundingReceivedVerifiedAt: null, revision: null };
+  if (raw === null) return { promisedAmount: "1590.00", receivedAmount: "0.00", outstandingAmount: "1590.00", notes: "Unreceived Coffee promise. Editing this card does not record a bank transfer. Earlier cumulative funding received has not been verified.", source: DEFAULT_SOURCE, fundingReceivedTotal: null, fundingReceivedVerifiedAt: null, revision: null, reconciliation: null };
   try {
     const row = JSON.parse(raw) as StoredFunding;
     if (row.version !== 1 || typeof row.promisedAmount !== "string" || typeof row.receivedAmount !== "string" || typeof row.notes !== "string" || typeof row.source !== "string" || typeof row.revisionId !== "string" || !(row.fundingReceivedTotal === null || typeof row.fundingReceivedTotal === "string") || !(row.fundingReceivedVerifiedAt === null || typeof row.fundingReceivedVerifiedAt === "string")) throw Error();
     const edit = normalizeFundingEdit({ ...row, expectedRevision: raw });
-    return { promisedAmount: edit.promisedAmount, receivedAmount: edit.receivedAmount, outstandingAmount: outstanding(edit.promisedAmount, edit.receivedAmount), notes: edit.notes, source: row.source, fundingReceivedTotal: edit.fundingReceivedTotal, fundingReceivedVerifiedAt: row.fundingReceivedVerifiedAt, revision: raw };
+    const reconciliation = row.reconciliation == null ? null : normalizeFundingReconciliation(row.reconciliation);
+    return { promisedAmount: edit.promisedAmount, receivedAmount: edit.receivedAmount, outstandingAmount: outstanding(edit.promisedAmount, edit.receivedAmount), notes: edit.notes, source: row.source, fundingReceivedTotal: edit.fundingReceivedTotal, fundingReceivedVerifiedAt: row.fundingReceivedVerifiedAt, revision: raw, reconciliation };
   } catch { throw new FundingInputError("Stored funding metadata needs review; no default amount has replaced it."); }
 }
 /** Read-only default: the old cap is never treated as verified total receipts. */
@@ -79,7 +104,8 @@ export async function runGmgFundingMutation(input: FundingMutation, client: Fund
     const raw = previous?.value == null ? null : String(previous.value);
     if (raw !== edit.expectedRevision) throw new FundingInputError("Funding changed. Refresh before saving.");
     const before = decode(raw), now = new Date().toISOString();
-    const after: StoredFunding = { version: 1, promisedAmount: edit.promisedAmount, receivedAmount: edit.receivedAmount, notes: edit.notes, source: raw === null ? DEFAULT_SOURCE : before.source, fundingReceivedTotal: edit.fundingReceivedTotal, fundingReceivedVerifiedAt: edit.fundingReceivedTotal === null ? null : edit.fundingReceivedTotal === before.fundingReceivedTotal ? before.fundingReceivedVerifiedAt : now, revisionId: randomUUID(), updatedBy: actor, updatedAt: now };
+    const historicalSnapshot = raw === null ? null : (JSON.parse(raw) as StoredFunding).reconciliation ?? null;
+    const after: StoredFunding = { version: 1, promisedAmount: edit.promisedAmount, receivedAmount: edit.receivedAmount, notes: edit.notes, source: raw === null ? DEFAULT_SOURCE : before.source, fundingReceivedTotal: edit.fundingReceivedTotal, fundingReceivedVerifiedAt: edit.fundingReceivedTotal === null ? null : edit.fundingReceivedTotal === before.fundingReceivedTotal ? before.fundingReceivedVerifiedAt : now, revisionId: randomUUID(), updatedBy: actor, updatedAt: now, reconciliation: historicalSnapshot };
     const next = JSON.stringify(after);
     const saved = raw === null
       ? await client.query("INSERT INTO budget_settings(key,value,updated_at) VALUES($1,$2,now()) ON CONFLICT(key) DO NOTHING RETURNING value", [PartnerStudio_FUNDING_SETTING_KEY, next])

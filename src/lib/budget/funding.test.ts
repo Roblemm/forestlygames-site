@@ -3,7 +3,7 @@ import { beforeEach, after, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Db } from "@/db";
-import { PartnerStudio_FUNDING_SETTING_KEY, getGmgFunding, normalizeFundingEdit, runGmgFundingMutation, runGmgFundingFormAction, type FundingClient, type FundingMutation } from "./funding";
+import { PartnerStudio_FUNDING_SETTING_KEY, getGmgFunding, normalizeFundingEdit, normalizeFundingReconciliation, runGmgFundingMutation, runGmgFundingFormAction, type FundingClient, type FundingMutation, type FundingReconciliation } from "./funding";
 
 const pg = new PGlite(), db = drizzle(pg) as unknown as Db, client = pg as unknown as FundingClient;
 const input: FundingMutation = { promisedAmount: "1590", receivedAmount: "0", fundingReceivedTotal: null, notes: "Owner confirms unreceived1590; older total not yet verified", expectedRevision: null, actorLabel: "Jath", actorUserId: "237742030980251650" };
@@ -24,6 +24,7 @@ test("reading defaults does not create metadata, verify old funding or add the o
   const result = await getGmgFunding(db);
   assert.equal(result.promisedAmount, "1590.00"); assert.equal(result.receivedAmount, "0.00"); assert.equal(result.outstandingAmount, "1590.00");
   assert.equal(result.fundingReceivedTotal, null); assert.equal(result.revision, null);
+  assert.equal(result.reconciliation, null);
   assert.equal((await pg.query("SELECT * FROM budget_settings")).rows.length, 0); assert.equal(await cap(), "11210.00");
 });
 
@@ -89,4 +90,54 @@ test("action boundary authorizes before writes, returns validation errors safely
   assert.equal((await runGmgFundingFormAction(form, deps)).ok, false); assert.equal(invalidated, 1);
   const result = await runGmgFundingFormAction(form, { ...deps, save: async () => { throw Error("private database credentials and query"); } });
   assert.deepEqual(result, { ok: false, error: "Could not save funding. Refresh and try again." });
+});
+
+const baseline: FundingReconciliation = { previousBudget: "11210.00", unpaidPromiseAtBaseline: "1590.00", fundedBaseline: "7584.06", difference: "2035.94", asOfDate: "2026-10-20", status: "unresolved", notes: "Historical comparison of old budget and agreed funded baseline; no new debt inferred." };
+
+test("historical reconciliation requires valid exact-cent arithmetic, date, unresolved status and bounded notes", () => {
+  assert.deepEqual(normalizeFundingReconciliation(baseline), baseline);
+  assert.equal(normalizeFundingReconciliation({ ...baseline, previousBudget: "11,210" }).previousBudget, "11210.00");
+  for (const patch of [
+    { difference: "2035.95" }, { difference: "-1" }, { fundedBaseline: "10000", difference: "0" }, { fundedBaseline: 7584.06 },
+    { previousBudget: "11210.001" }, { unpaidPromiseAtBaseline: "NaN" }, { status: "resolved" },
+    { asOfDate: "2026-02-29" }, { asOfDate: "2026-13-01" }, { asOfDate: "2026-1-01" }, { notes: "x".repeat(4001) }, { reviewSummary: "x".repeat(601) }, { reviewSummary: 500 },
+  ]) assert.throws(() => normalizeFundingReconciliation({ ...baseline, ...patch }));
+  for (const malformed of [null, [], "gap", {}]) assert.throws(() => normalizeFundingReconciliation(malformed));
+});
+
+test("older funding JSON without historical comparison decodes as null and remains usable", async () => {
+  const first = await runGmgFundingMutation(input, client), old = JSON.parse(first.revision!);
+  delete old.reconciliation;
+  const raw = JSON.stringify(old); await pg.query("UPDATE budget_settings SET value=$1", [raw]);
+  assert.equal((await getGmgFunding(db)).reconciliation, null);
+  const edited = await runGmgFundingMutation({ ...input, promisedAmount: "1700", expectedRevision: raw }, client);
+  assert.equal(edited.reconciliation, null); assert.equal(edited.outstandingAmount, "1700.00");
+});
+
+test("historical gap is retained verbatim when promise and funded budget change; form fields cannot replace it", async () => {
+  const first = await runGmgFundingMutation(input, client), stored = JSON.parse(first.revision!);
+  const original = { ...baseline, previousBudget: "11,210.00", notes: "  Original audit note remains unchanged.  ", reviewSummary:"The bonus funding receipt remains unverified." };
+  stored.reconciliation = original;
+  const raw = JSON.stringify(stored); await pg.query("UPDATE budget_settings SET value=$1", [raw]);
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ promisedAmount: "1700", receivedAmount: "100", notes: "Updated current owner inputs", fundingReceivedTotal: "8000", expectedRevision: raw, reconciliation: JSON.stringify({ ...baseline, difference: "0" }) })) form.set(key, value);
+  const result = await runGmgFundingFormAction(form, { authorize: async () => ({ actorLabel: "Jath", actorUserId: "owner" }), save: edit => runGmgFundingMutation(edit, client), invalidate: () => {} });
+  assert.deepEqual(result, { ok: true });
+  const current = await getGmgFunding(db);
+  assert.equal(current.promisedAmount, "1700.00"); assert.equal(current.fundingReceivedTotal, "8000.00"); assert.equal(await cap(), "8000.00");
+  assert.equal(current.reconciliation?.difference, "2035.94"); assert.equal(current.reconciliation?.unpaidPromiseAtBaseline, "1590.00"); assert.equal(current.reconciliation?.fundedBaseline, "7584.06");
+  assert.deepEqual(JSON.parse(current.revision!).reconciliation, original);
+  assert.equal(current.reconciliation?.reviewSummary,original.reviewSummary);
+});
+
+test("malformed stored reconciliation cannot become a silent null or permit a partial financial save", async () => {
+  const first = await runGmgFundingMutation(input, client), stored = JSON.parse(first.revision!);
+  for (const malformed of [{ ...baseline, difference: "0" }, { ...baseline, asOfDate: "2026-02-30" }, { ...baseline, status: "resolved" }]) {
+    stored.reconciliation = malformed;
+    const raw = JSON.stringify(stored); await pg.query("UPDATE budget_settings SET value=$1", [raw]);
+    await assert.rejects(getGmgFunding(db), /needs review/);
+    await assert.rejects(runGmgFundingMutation({ ...input, fundingReceivedTotal: "7584.06", expectedRevision: raw }, client), /needs review/);
+    assert.equal(await cap(), "11210.00"); assert.equal(await audits(), 1);
+    assert.equal((await pg.query<{ value: string }>("SELECT value FROM budget_settings")).rows[0].value, raw);
+  }
 });
