@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ProjectPill } from "./ProjectPill";
 import {FinanceBudgetTable} from "./FinanceBudgetTable";
+import {FinanceWholeBudgetFlow} from "./FinanceWholeBudgetFlow";
+import type {FlowBreakdown} from "@/lib/budget/flow-breakdown";
 import { formatAdminDate } from "@/lib/format-admin";
 import { formatUsd } from "@/lib/format-money";
 import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
@@ -108,6 +110,6 @@ export function OverviewBudgetPressureView({pressure,overheadPressure}:{pressure
  return <details className="finance-budget-subsection"><summary>Per-game budgets · all studios</summary><div className="finance-budget-section"><FinanceBudgetTable rows={pressure.map(row=>({...row,unpaidPlanned:row.detailedUsedReserved}))} showStudio caption="Per-game budgets across all studios"/>{overheadPressure.length>0&&<><h3>Overhead</h3><FinanceBudgetTable rows={overheadPressure.map(row=>({...row,unpaidPlanned:row.detailedUsedReserved}))} showStudio showAds={false} caption="Overhead budgets and commitments"/></>}</div></details>;
 }
 
-export function OverviewGmgGridView({gmgGrid}:{gmgGrid:Awaited<ReturnType<typeof getStudioProjectGrid>>}){
- return <details className="finance-budget-subsection"><summary>GMG game budgets</summary><div className="finance-budget-section"><FinanceBudgetTable rows={gmgGrid.map(row=>({...row,name:row.projectName,unpaidPlanned:row.detailed}))} caption="Get Mad Games project budgets"/></div></details>;
+export function OverviewGmgGridView({gmgGrid,funded=null,breakdown}:{gmgGrid:Awaited<ReturnType<typeof getStudioProjectGrid>>;funded?:number|null;breakdown?:FlowBreakdown}){
+ return <details className="finance-budget-subsection" id="gmg-whole-budget"><summary>GMG budget</summary><div className="finance-budget-section"><FinanceWholeBudgetFlow funded={funded} breakdown={breakdown}/><details className="finance-budget-subsection"><summary>Game budgets</summary><div className="finance-budget-section"><FinanceBudgetTable rows={gmgGrid.map(row=>({...row,name:row.projectName,unpaidPlanned:row.detailed}))} caption="Get Mad Games project budgets"/></div></details></div></details>;
 }

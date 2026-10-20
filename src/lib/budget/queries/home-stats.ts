@@ -2,7 +2,8 @@ import { getFinancialLines, summarizeLines } from "../financial-lines";
 import { cents, lineBalance } from "../money";
 import { getDb } from "@/db";
 import { projects } from "@/db/schema";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import {ACTIVE_PROJECT_STATUSES} from "@/lib/ops/project-status";
 import {studioToday} from "../finance-dates";
 export async function getHomeCommandStats() {
   const [lines, active] = await Promise.all([
@@ -13,7 +14,7 @@ export async function getHomeCommandStats() {
       .where(
         and(
           eq(projects.isOverhead, false),
-          eq(projects.status, "Active"),
+          inArray(projects.status, [...ACTIVE_PROJECT_STATUSES]),
           isNull(projects.archivedAt),
         ),
       ),

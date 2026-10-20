@@ -890,7 +890,7 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
           step: 2,
           totalSteps: 4,
           title: "🪶  Hire · No hireable projects",
-          prompt: `${studio.name} has no active projects or released projects with budget left.`,
+          prompt: `${studio.name} has no active or Updating projects.`,
           state: [
             { name: "Studio", value: `✓ ${studio.name}`, inline: true },
             { name: "Project", value: "_None available_", inline: true },
@@ -914,7 +914,7 @@ async function hireProjectStep(ctx: ViewCtx, studioSlug: string): Promise<Discor
         : `${p.status}${p.isOverhead ? " - overhead" : ""} - ${fmtCompactUsd(Math.max(p.remainingBudget, 0))} available`,
       95,
     ),
-    emoji: { name: p.isOverhead ? "🌿" : p.status === "Released" ? "🚀" : "🌳" },
+    emoji: { name: p.isOverhead ? "🌿" : p.status === "Updating" ? "🔄" : p.status === "Released" ? "🚀" : "🌳" },
   }));
 
   return {

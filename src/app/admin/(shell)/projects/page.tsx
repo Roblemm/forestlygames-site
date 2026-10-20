@@ -1,3 +1,4 @@
+import {PROJECT_WORK_VIEWS,parseProjectWorkTab,projectWorkTab,type ProjectWorkTab} from "@/lib/ops/project-status";
 import Link from "next/link";
 import { Suspense } from "react";
 
@@ -33,7 +34,7 @@ export const metadata = {
 
 type ProjectSortMode = "created" | "deadline";
 
-type PageProps = { searchParams?: Promise<{ studio?: string; includeArchived?: string; sort?: string }> };
+type PageProps = { searchParams?: Promise<{ studio?: string; includeArchived?: string; sort?: string; work?: string }> };
 
 function ProjectsList({
   projects,
@@ -202,16 +203,17 @@ function ProjectsTable({
 function projectsHref({
   studioFilter,
   includeArchived,
-  sortMode,
+  sortMode, workView,
 }: {
   studioFilter: string;
   includeArchived: boolean;
-  sortMode: ProjectSortMode;
+  sortMode: ProjectSortMode; workView:ProjectWorkTab;
 }): string {
   const params = new URLSearchParams();
   if (studioFilter) params.set("studio", studioFilter);
   if (includeArchived) params.set("includeArchived", "1");
   if (sortMode !== "created") params.set("sort", sortMode);
+  if(workView!=="active")params.set("work",workView);
   const q = params.toString();
   return q ? `/admin/projects?${q}` : "/admin/projects";
 }
@@ -219,11 +221,11 @@ function projectsHref({
 function ProjectSortControls({
   sortMode,
   studioFilter,
-  includeArchived,
+  includeArchived, workView,
 }: {
   sortMode: ProjectSortMode;
   studioFilter: string;
-  includeArchived: boolean;
+  includeArchived: boolean; workView:ProjectWorkTab;
 }) {
   const options: { mode: ProjectSortMode; label: string }[] = [
     { mode: "created", label: "Recently added" },
@@ -239,7 +241,7 @@ function ProjectSortControls({
           return (
             <Link
               key={option.mode}
-              href={projectsHref({ studioFilter, includeArchived, sortMode: option.mode })}
+              href={projectsHref({ studioFilter, includeArchived, sortMode: option.mode, workView })}
               aria-current={active ? "page" : undefined}
               className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${
                 active
@@ -259,11 +261,11 @@ function ProjectSortControls({
 async function ProjectsPageContent({
   studioFilter,
   includeArchived,
-  sortMode,
+  sortMode, workView,
 }: {
   studioFilter: string;
   includeArchived: boolean;
-  sortMode: ProjectSortMode;
+  sortMode: ProjectSortMode; workView:ProjectWorkTab;
 }) {
   const [projects, studios] = await Promise.all([
     getCachedProjectsWithStudios(includeArchived),
@@ -284,6 +286,7 @@ async function ProjectsPageContent({
 
   const archiveToggleHref = (() => {
     const params = new URLSearchParams();
+    if(workView!=="active")params.set("work",workView);
     if (studioFilter) params.set("studio", studioFilter);
     if (!includeArchived) params.set("includeArchived", "1");
     const q = params.toString();
@@ -330,7 +333,7 @@ async function ProjectsPageContent({
             </label>
             <label className="flex flex-col gap-1 text-sm text-zinc-400">
               <ColumnHint helpKey="studio">Studio</ColumnHint>
-              <select required name="owningStudioId" className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-zinc-100">
+              <select defaultValue={studios.find(s=>s.slug==="gmg")?.id} required name="owningStudioId" className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-zinc-100">
                 {studios.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -359,13 +362,13 @@ async function ProjectsPageContent({
       </details>
       ) : null}
 
-      <ProjectSortControls sortMode={sortMode} studioFilter={studioFilter} includeArchived={includeArchived} />
+      <nav className="hq-tabs" aria-label="Game work views">{PROJECT_WORK_VIEWS.filter(v=>v.id!=="planning"||games.some(p=>projectWorkTab(p.status)==="planning")).map(v=><Link key={v.id} className="hq-work-tab" aria-current={workView===v.id?"page":undefined} href={projectsHref({studioFilter,includeArchived,sortMode,workView:v.id})}>{v.label} <span>{games.filter(p=>v.id==="all"||projectWorkTab(p.status,!!p.archivedAt)===v.id).length}</span></Link>)}</nav>
+      <ProjectSortControls sortMode={sortMode} studioFilter={studioFilter} includeArchived={includeArchived} workView={workView} />
 
-      <ProjectsList projects={games.filter(p=>p.status!=="Cancelled")} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} canManageProjects={canManageProjects} />
-      {games.some(p=>p.status==="Cancelled")&&<OpsShowDetails summary={`Cancelled games (${games.filter(p=>p.status==="Cancelled").length})`} className="mt-6"><ProjectsList projects={games.filter(p=>p.status==="Cancelled")} emptyMessage="No cancelled games." sortMode={sortMode} canManageProjects={canManageProjects}/></OpsShowDetails>}
+      <ProjectsList projects={games.filter(p=>workView==="all"||projectWorkTab(p.status,!!p.archivedAt)===workView)} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} canManageProjects={canManageProjects} />
 
       <OpsShowDetails summary="Show as table" className="mt-6">
-        <ProjectsTable projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
+        <ProjectsTable projects={games.filter(p=>workView==="all"||projectWorkTab(p.status,!!p.archivedAt)===workView)} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
       </OpsShowDetails>
 
       {overhead.length > 0 ? (
@@ -382,6 +385,7 @@ async function ProjectsPageContent({
 
 export default async function AdminProjectsPage({ searchParams }: PageProps) {
   const sp = (await searchParams) ?? {};
+  const workView=parseProjectWorkTab(sp.work);
   const studioFilter = typeof sp.studio === "string" ? sp.studio.trim().toLowerCase() : "";
   const includeArchived = sp.includeArchived === "1";
   const sortMode = normalizeProjectSortMode(typeof sp.sort === "string" ? sp.sort : undefined);
@@ -389,7 +393,7 @@ export default async function AdminProjectsPage({ searchParams }: PageProps) {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
       <Suspense fallback={<AdminSectionSkeleton rows={10} />}>
-        <ProjectsPageContent studioFilter={studioFilter} includeArchived={includeArchived} sortMode={sortMode} />
+        <ProjectsPageContent studioFilter={studioFilter} includeArchived={includeArchived} sortMode={sortMode} workView={workView} />
       </Suspense>
     </div>
   );

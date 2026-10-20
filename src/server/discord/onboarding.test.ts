@@ -115,13 +115,15 @@ describe("onboarding panel responses", () => {
     const projects = selectActiveOnboardingProjects([
       { id: "active-1", name: "Skybound", status: "Active", studioName: "Get Mad Games", isOverhead: false },
       { id: "released-1", name: "Old Release", status: "Released", studioName: "Get Mad Games", isOverhead: false },
+      { id: "updating-1", name: "ASMR", status: "Updating", studioName: "Get Mad Games", isOverhead: false },
+      { id: "paused-1", name: "Paused game", status: "Paused", studioName: "Get Mad Games", isOverhead: false },
       { id: "overhead-1", name: "Studio Overhead", status: "Active", studioName: "Get Mad Games", isOverhead: true },
       { id: "active-2", name: "Bloomfall", status: "Active", studioName: "Forestly", isOverhead: false },
     ]);
 
     assert.deepEqual(
       projects.map((project) => project.id),
-      ["active-2", "active-1"],
+      ["updating-1", "active-2", "active-1"],
     );
   });
 

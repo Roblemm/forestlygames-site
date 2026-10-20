@@ -13,7 +13,7 @@ import { and, eq, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
-import { advertisingBudgets, commitments, payments, projects, studios } from "@/db/schema";
+import { advertisingBudgets, advertisingCommitmentAttributions, commitments, payments, projects, studios } from "@/db/schema";
 import { getAdvertisingGameFinancials } from "./advertising";
 import { isAgreementReviewablePersonLabel } from "@/lib/commitment-person-slot";
 import { GMG_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
@@ -111,6 +111,10 @@ export async function getGmgKpis(db: Db = getDb()): Promise<GmgKpis | null> {
   const overheadData=await getOverheadDashboardData(db),scheduledRows=upcomingOverheadBills(overheadData,new Set(overheadData.projects.filter(p=>p.studioId===gmg.id).map(p=>p.id)),robuxToUsdRate(settings.robux_to_usd));
   const scheduledOverhead=scheduledRows.reduce((n,r)=>n+cents(r.amount),0)/100;
   const remainingGameReservations=remainingReservations(allocations),flowBreakdown=buildFlowBreakdown(lines,allocations);flowBreakdown.bills.push(...scheduledRows);
+  // Project charts follow recorded advertising attribution; editing still targets the original expense ledger.
+  const adAttributions=await db.select({id:advertisingCommitmentAttributions.commitmentId,projectId:projects.id,project:projects.name}).from(advertisingCommitmentAttributions).innerJoin(projects,eq(projects.id,advertisingCommitmentAttributions.gameProjectId)).where(eq(projects.owningStudioId,gmg.id));
+  const targets=new Map(adAttributions.map(row=>[row.id,row]));
+  for(const row of [...flowBreakdown.paid??[],...flowBreakdown.bills,...flowBreakdown.reserved]){const target=targets.get(row.id);if(target){row.attributedProjectId=target.projectId;row.attributedProject=target.project;}}
   const excessPayments = lines.filter(line => cents(line.paid) > cents(line.amount)).map(line => ({
     id:line.id,projectId:line.project_id,projectName:line.project_name,
     person:parseCommitmentPersonSlot(line.label).displayPrimary,

@@ -15,7 +15,7 @@ const revalidate = ADMIN_CACHE_SECONDS;
 
 export const getCachedGmgKpis = unstable_cache(
   async () => getGmgKpis(),
-  ["admin-gmg-kpis","rolling-overhead-bills-v3"],
+  ["admin-gmg-kpis","whole-budget-game-attribution-v4"],
   { tags: [adminCacheTags.overview, adminCacheTags.settings], revalidate },
 );
 

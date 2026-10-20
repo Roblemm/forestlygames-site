@@ -48,8 +48,8 @@ test("new commitments cannot advertise or accept PAID", () => {
 });
 
 
-test("official project statuses use the requested five-state lifecycle", () => {
-  assert.deepEqual(PROJECT_STATUSES, ["Planning", "Active", "Paused", "Released", "Cancelled"]);
+test("official project statuses use the requested lifecycle including ongoing updates", () => {
+  assert.deepEqual(PROJECT_STATUSES, ["Planning", "Active", "Updating", "Paused", "Released", "Cancelled"]);
   assert.equal(projectUpdateInput.shape.patch.safeParse({status:"Testing"}).success, false);
   assert.equal(projectUpdateInput.shape.patch.safeParse({originalDeadline:"2026-09-01"}).success, false);
 });
