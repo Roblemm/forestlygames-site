@@ -18,7 +18,7 @@ export async function updateGmgCapAction(_formData: FormData) {
   void _formData;
   const session = await requireAuth();
   assertOwner(session);
-  throw new Error("Reload this page and use Update funding received. The old cap editor has been replaced.");
+  throw new Error("Reload this page and use Update funded budget. The old cap editor has been replaced.");
 }
 
 export async function updateCoffeePaidSourceAction(formData: FormData) {

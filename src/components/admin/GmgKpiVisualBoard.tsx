@@ -87,7 +87,7 @@ export function GmgKpiVisualBoard(p: GmgKpiVisualProps) {
             <span className="self-center text-2xl text-zinc-500" aria-hidden="true">/</span>
             <span><span className="block text-3xl font-semibold tracking-tight tabular-nums text-zinc-200 sm:text-4xl">{money(p.cap)}</span><span className="mt-2 block text-sm text-zinc-300">{fundingUnknown ? "Historical limit" : "Funded budget"}</span></span>
           </span>
-          <span className={`mt-5 block text-2xl font-semibold tabular-nums ${over > 0 ? "text-red-300" : hasRoom ? "text-emerald-300" : "text-zinc-200"}`}>{over > 0 ? allPaid <= p.cap ? `${money(over)} owed beyond our budget` : `${money(over)} over budget in total` : `${money(-over)} left before new plans`}</span>
+          <span className={`mt-5 block text-2xl font-semibold tabular-nums ${over > 0 ? "text-red-300" : hasRoom ? "text-emerald-300" : "text-zinc-200"}`}>{over > 0 ? allPaid <= p.cap ? `${money(over)} owed beyond our budget` : `${money(over)} over budget in total` : `${money(-over)} ${fundingUnknown ? "under the historical limit before plans" : "left before new plans"}`}</span>
           <span className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-5 text-xs text-zinc-400"><span>Development + marketing + overhead</span><span className="text-zinc-200 underline underline-offset-4 group-open:hidden">Show calculation ＋</span><span className="hidden text-zinc-200 underline underline-offset-4 group-open:inline">Close −</span></span>
         </summary>
         {rows([["Paid",allPaid],["+ Owed",allOwed],["= Total",used],["− Budget",p.cap],[over > 0 ? "= Over budget" : "= Budget left",Math.abs(over)]])}
