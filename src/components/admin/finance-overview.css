@@ -56,6 +56,9 @@
 .finance-funded-label {display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;}
 .finance-funded-label h3 {font-size:14px;font-weight:700;}
 .finance-funded-label p {font-size:28px;line-height:1.2;font-weight:750;letter-spacing:-.8px;font-variant-numeric:tabular-nums;}
+.finance-budget-divider {color:#68766e;font-size:.8em;font-weight:400;}
+.finance-budget-used {color:#245b42;}
+.finance-funded-total>div {min-width:0;}
 .finance-funded-total>.finance-button {flex-shrink:0;min-height:36px;padding:7px 15px;}
 .finance-muted {font-size:12px;color:#4c596b;line-height:1.55;}
 .finance-funded-total .finance-muted {margin-top:4px;}
@@ -153,6 +156,39 @@
 .finance-historical-note {background:#fff9ed;border:1px solid #eac17c;padding:16px;margin:20px 0;border-radius:6px;}
 .finance-historical-note>p {font-size:12px;margin-top:10px;}
 .finance-table-scroll {overflow-x:auto;margin-top:18px;}
+.finance-budget-tables {margin-top:22px;}
+.finance-budget-subsection {margin-top:12px;border:1px solid #dce3e4;border-radius:7px;background:#fff;overflow:hidden;}
+.finance-budget-subsection>summary {padding:13px 16px;cursor:pointer;color:#172434;font-size:14px;font-weight:650;}
+.finance-budget-section {padding:0 14px 14px;border-top:1px solid #e4e9e6;}
+.finance-budget-section>h3 {font-size:16px;font-weight:650;color:#172434;margin:20px 0 8px;}
+.finance-budget-table-scroll {margin-top:13px;}
+.finance-budget-table {min-width:1040px;background:#fff;color:#172434;}
+.finance-budget-table caption {font-size:13px;font-weight:600;color:#34483e;padding:0 2px;margin-bottom:10px;}
+.finance-budget-table thead {background:#f2f6f3;}
+.finance-budget-table thead th {color:#475c50;font-size:10px;line-height:1.5;padding:11px 10px;white-space:nowrap;}
+.finance-budget-table tbody tr {background:#fff;opacity:1;}
+.finance-budget-table tbody tr:nth-child(even) {background:#fafcfb;}
+.finance-budget-table tbody tr:hover {background:#f0f6f2;}
+.finance-budget-table tbody :is(td,th) {padding:13px 10px;border-color:#e2e9e4;font-size:13px;color:#172434;}
+.finance-budget-project {min-width:170px;max-width:280px;font-weight:600;}
+.finance-budget-project a {color:#1e5940;text-decoration:underline;text-underline-offset:3px;}
+.finance-budget-table small {display:block;margin-top:4px;font-size:11px;color:#52675b;line-height:1.5;}
+.finance-budget-table td:not(:first-child) {font-variant-numeric:tabular-nums;}
+.finance-budget-usage {white-space:nowrap;}
+.finance-budget-usage>span {color:#52675b;font-size:12px;}
+.finance-budget-table .finance-budget-over {color:#a13a19;font-weight:650;white-space:nowrap;}
+.finance-budget-table .finance-budget-remaining {color:#245b42;white-space:nowrap;}
+.finance-budget-ads {min-width:125px;}
+.finance-budget-studio {background:#edf3ef;color:#345441;}
+.finance-project-status {display:inline-block;border:1px solid #d7e2db;border-radius:5px;background:#f0f4f1;color:#46604f;padding:3px 8px;font-size:11px;font-weight:600;white-space:nowrap;}
+.finance-project-status.status-active {background:#eaf6ed;border-color:#cce6d3;color:#25613b;}
+.finance-project-status.status-paused,.finance-project-status.status-testing {background:#fff5e6;border-color:#f0d8ae;color:#885a1f;}
+.finance-project-status.status-released {background:#edf4fa;border-color:#d1e2f0;color:#315b7b;}
+.finance-project-status.status-cancelled {background:#f1f3f2;border-color:#dce2de;color:#58665f;}
+.finance-budget-table .finance-button {font-size:11px;min-height:34px;white-space:nowrap;padding:7px 10px;}
+.finance-budget-explanation {font-size:12px;line-height:1.6;color:#52675b;margin:12px 2px 0;max-width:1050px;}
+.finance-budget-explanation a {text-decoration:underline;color:#1e5940;text-underline-offset:3px;}
+@media(max-width:730px){.finance-funded-total{flex-wrap:wrap;}.finance-funded-total>div{width:100%;}.finance-funded-total>.finance-button{margin-left:auto;}.finance-funded-label p{font-size:24px;white-space:nowrap;}.finance-budget-section{padding:0 10px 12px;}}
 .finance-table caption {text-align:left;color:#536176;font-size:12px;margin-bottom:10px;}
 .finance-legacy-details {margin-top:20px;}
 .finance-legacy-details :is(section,details,thead) {background:transparent;border-color:#dce3e4;box-shadow:none;}

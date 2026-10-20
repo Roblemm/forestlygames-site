@@ -241,6 +241,8 @@ export type ProjectPressure = {
   remaining: number;
   studioSlug: string;
   studioName: string;
+  reportedAdsUsd?:number|null;
+  budgetedAdsUsd?:number;
 };
 
 async function computeProjectPressure(whereCond: SQL): Promise<ProjectPressure[]> {
@@ -305,6 +307,8 @@ async function computeProjectPressure(whereCond: SQL): Promise<ProjectPressure[]
       remaining: budget - paidN - detailedN,
       studioSlug: p.studioSlug,
       studioName: p.studioName,
+      reportedAdsUsd:advertising[p.id]?.hasUsdReport?advertising[p.id].adReportedUsd:null,
+      budgetedAdsUsd:(advertising[p.id]?.adPaidUsd??0)+(advertising[p.id]?.adApprovedUsd??0)+(advertising[p.id]?.adPlannedUsd??0),
     };
   });
 }
@@ -327,6 +331,8 @@ export type StudioProjectRow = {
   detailed: number;
   capReserve: number;
   budgetRule: "normal" | "paid_only";
+  reportedAdsUsd?:number|null;
+  budgetedAdsUsd?:number;
 };
 
 export async function getStudioProjectGrid(): Promise<StudioProjectRow[]> {
@@ -382,5 +388,7 @@ export async function getStudioProjectGrid(): Promise<StudioProjectRow[]> {
     detailed: (detailedMap[p.id] ?? 0) + (advertising[p.id]?.adApprovedUsd ?? 0) + (advertising[p.id]?.adPlannedUsd ?? 0),
     capReserve: toNumber(p.capReserve),
     budgetRule: p.budgetRule,
+    reportedAdsUsd:advertising[p.id]?.hasUsdReport?advertising[p.id].adReportedUsd:null,
+    budgetedAdsUsd:(advertising[p.id]?.adPaidUsd??0)+(advertising[p.id]?.adApprovedUsd??0)+(advertising[p.id]?.adPlannedUsd??0),
   }));
 }

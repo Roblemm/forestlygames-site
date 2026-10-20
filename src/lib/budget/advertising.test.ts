@@ -76,6 +76,7 @@ test("centralizing real advertising preserves paid amounts and game allocation c
   await mapping(); await imported([row("1000")]); await imported([row("999")], "AllUsers"); await imported([row("500", { currency: "Ad Credit" })]);
   const after = await getAdvertisingGameFinancials(db);
   assert.equal(after[project].adPaidUsd, 50); assert.equal(after[project].adApprovedUsd, 150); assert.equal(after[project].adUntrackedUsd, 950);
+  assert.equal(after[project].hasUsdReport,true);assert.equal(after[project].adReportedUsd,1000);
   assert.equal((await getGmgKpis(db))?.leftAfterDetailedCommitments, afterMove?.leftAfterDetailedCommitments);
   await assert.rejects(pg.query("update advertising_commitment_attributions set game_project_id=$1 where commitment_id=$2", [otherProject, commitment]), /studio/);
   await assert.rejects(pg.query("update projects set owning_studio_id=$1 where id=$2", [otherStudio, project]), /studio/);
