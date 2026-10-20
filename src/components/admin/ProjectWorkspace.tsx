@@ -26,6 +26,8 @@ import { EditPaymentModal, type EditablePaymentRow } from "@/components/admin/Ed
 import { ProjectOpsFields } from "@/components/admin/ProjectOpsFields";
 import { RecordPaymentModal } from "@/components/admin/RecordPaymentModal";
 import { StudioBadge } from "@/components/admin/StudioBadge";
+import { ProjectAdvertisingCosts } from "@/components/admin/ProjectAdvertisingCosts";
+import type { AdvertisingGameCost } from "@/lib/budget/advertising";
 import {
   commitmentStatusAllowsPay,
   compareWorkspaceCommitmentRows,
@@ -866,6 +868,8 @@ export function ProjectWorkspace({
   studios,
   canManageSettings,
   canManageBudgetLocks,
+  reportedAdvertising = [],
+  canViewAdvertisingLedger = false,
 }: {
   projectId: string;
   studioSlug: string;
@@ -881,6 +885,8 @@ export function ProjectWorkspace({
   studios: ProjectStudioOption[];
   canManageSettings: boolean;
   canManageBudgetLocks: boolean;
+  reportedAdvertising?: AdvertisingGameCost[];
+  canViewAdvertisingLedger?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1028,6 +1034,7 @@ export function ProjectWorkspace({
             <div className="space-y-6">
               <OpsSummaryPanel project={project} overview={overview} />
               {!isOverhead ? <BudgetOverviewPanel project={project} overview={overview} /> : null}
+              <ProjectAdvertisingCosts rows={reportedAdvertising} canViewLedger={canViewAdvertisingLedger} />
             </div>
           ) : null}
           {activeTab === "commitments" ? (
