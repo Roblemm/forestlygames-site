@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 
 import { projects, studios } from "@/db/schema";
 
@@ -20,6 +20,11 @@ export function gmgPaymentProjectFilter() {
   return and(
     eq(studios.slug, "gmg"),
     eq(projects.countsAgainstStudioCap, true),
-    eq(projects.isOverhead, false),
+    or(eq(projects.isOverhead, false), advertisingExpenseProjectFilter()),
   );
+}
+
+/** Explicit studio Advertising bucket, independent of names or generic management Overhead. */
+export function advertisingExpenseProjectFilter() {
+  return sql`exists(select 1 from advertising_budgets advertising_category where advertising_category.expense_project_id=${projects.id})`;
 }

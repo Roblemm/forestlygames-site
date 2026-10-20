@@ -7,12 +7,13 @@ import { getFinancialLines, summarizeLines } from "@/lib/budget/financial-lines"
 import { and, eq, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
-import { getDb } from "@/db";
-import { commitments, payments, projects, studios } from "@/db/schema";
+import { getDb, type Db } from "@/db";
+import { advertisingBudgets, commitments, payments, projects, studios } from "@/db/schema";
+import { getAdvertisingGameFinancials } from "./advertising";
 import { isAgreementReviewablePersonLabel } from "@/lib/commitment-person-slot";
 import { PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { toNumber } from "@/lib/budget/numbers";
-import { gmgPaymentProjectFilter, notArchivedFilter } from "@/lib/budget/query-helpers";
+import { advertisingExpenseProjectFilter, gmgPaymentProjectFilter, notArchivedFilter } from "@/lib/budget/query-helpers";
 import { getBudgetSettingsMap } from "@/lib/budget/queries/reference";
 
 export type GmgKpis = {
@@ -34,20 +35,18 @@ export type GmgKpis = {
   leftAfterDetailedCommitments: number;
 };
 
-async function getStudioBySlug(slug: string) {
-  const db = getDb();
-  const [row] = await db.select().from(studios).where(eq(studios.slug, slug)).limit(1);
+async function getStudioBySlug(slug: string, db: Db = getDb()) {
+  const [row] = await db.select({ id: studios.id, budgetPolicy: studios.budgetPolicy, overallCapAmount: studios.overallCapAmount }).from(studios).where(eq(studios.slug, slug)).limit(1);
   return row ?? null;
 }
 
-export async function getGmgKpis(): Promise<GmgKpis | null> {
-  const db = getDb();
-  const gmg = await getStudioBySlug("gmg");
+export async function getGmgKpis(db: Db = getDb()): Promise<GmgKpis | null> {
+  const gmg = await getStudioBySlug("gmg", db);
   if (!gmg || gmg.budgetPolicy !== "hard_cap") {
     return null;
   }
   const cap = toNumber(gmg.overallCapAmount);
-  const settings = await getBudgetSettingsMap();
+  const settings = await getBudgetSettingsMap(db);
   const coffeeAccount = (settings[PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY] ?? "").trim();
   const coffeePaidSourceConfigured = coffeeAccount.length > 0;
 
@@ -83,22 +82,24 @@ export async function getGmgKpis(): Promise<GmgKpis | null> {
       ),
     );
 
-  const lines = (await getFinancialLines()).filter(line => line.studio_slug === 'gmg');
-  const gameLines = lines.filter(line => !line.is_overhead && line.counts_against_studio_cap);
+  const lines = (await getFinancialLines(db)).filter(line => line.studio_slug === 'gmg');
+  const adProjects = new Set((await db.select({ id: advertisingBudgets.expenseProjectId }).from(advertisingBudgets)).map(row => row.id));
+  const gameLines = lines.filter(line => (!line.is_overhead || adProjects.has(line.project_id)) && line.counts_against_studio_cap);
   const totals = summarizeLines(gameLines);
   const categories = [
-    {label:'Game work', ...summarizeLines(lines.filter(line => !line.is_overhead && !/\bads\b/i.test(line.label)))},
-    {label:'Marketing', ...summarizeLines(lines.filter(line => !line.is_overhead && /\bads\b/i.test(line.label)))},
-    {label:'Overhead', ...summarizeLines(lines.filter(line => line.is_overhead))},
+    {label:'Game work', ...summarizeLines(lines.filter(line => !line.is_overhead && !adProjects.has(line.project_id)))},
+    {label:'Marketing', ...summarizeLines(lines.filter(line => adProjects.has(line.project_id)))},
+    {label:'Overhead', ...summarizeLines(lines.filter(line => line.is_overhead && !adProjects.has(line.project_id)))},
   ];
   const allocationProjects = await db.select({id: projects.id, budget: projects.projectBudgetAmount})
     .from(projects).where(and(eq(projects.owningStudioId, gmg.id),
       eq(projects.countsAgainstStudioCap, true), eq(projects.isOverhead, false),
       ne(projects.budgetRule, "paid_only"), ne(projects.status, "Cancelled")));
-  const remainingGameReservations = remainingReservations(allocationProjects.map(project => ({
-    budget: toNumber(project.budget),
-    ...summarizeLines(gameLines.filter(line => line.project_id === project.id)),
-  })));
+  const advertising = await getAdvertisingGameFinancials(db);
+  const remainingGameReservations = remainingReservations(allocationProjects.map(project => {
+    const own = summarizeLines(gameLines.filter(line => line.project_id === project.id)), ad = advertising[project.id];
+    return { budget: toNumber(project.budget), paid: own.paid + (ad?.adPaidUsd ?? 0), approved: own.approved + (ad?.adApprovedUsd ?? 0), planned: own.planned + (ad?.adPlannedUsd ?? 0) };
+  }));
   const excessPayments = lines.filter(line => cents(line.paid) > cents(line.amount)).map(line => ({
     id:line.id,projectId:line.project_id,projectName:line.project_name,
     person:parseCommitmentPersonSlot(line.label).displayPrimary,
@@ -278,11 +279,12 @@ async function computeProjectPressure(whereCond: SQL): Promise<ProjectPressure[]
 
   const paidMap = Object.fromEntries(paidRows.map((r) => [r.projectId, toNumber(r.paid)]));
   const detailedMap = Object.fromEntries(detailedRows.map((r) => [r.projectId, toNumber(r.detailed)]));
+  const advertising = await getAdvertisingGameFinancials(db);
 
   return prows.map((p) => {
     const budget = toNumber(p.budget);
-    const paidN = paidMap[p.id] ?? 0;
-    const detailedN = detailedMap[p.id] ?? 0;
+    const paidN = (paidMap[p.id] ?? 0) + (advertising[p.id]?.adPaidUsd ?? 0);
+    const detailedN = (detailedMap[p.id] ?? 0) + (advertising[p.id]?.adApprovedUsd ?? 0) + (advertising[p.id]?.adPlannedUsd ?? 0);
     return {
       id: p.id,
       name: p.name,
@@ -304,7 +306,7 @@ export async function getProjectBudgetPressure(): Promise<ProjectPressure[]> {
 }
 
 export async function getOverheadBudgetPressure(): Promise<ProjectPressure[]> {
-  return computeProjectPressure(eq(projects.isOverhead, true));
+  return computeProjectPressure(and(eq(projects.isOverhead, true), sql`not (${advertisingExpenseProjectFilter()})`)!);
 }
 
 export type StudioProjectRow = {
@@ -360,6 +362,7 @@ export async function getStudioProjectGrid(): Promise<StudioProjectRow[]> {
 
   const paidMap = Object.fromEntries(paidRows.map((r) => [r.projectId, toNumber(r.paid)]));
   const detailedMap = Object.fromEntries(detailedRows.map((r) => [r.projectId, toNumber(r.detailed)]));
+  const advertising = await getAdvertisingGameFinancials(db);
 
   return prows.map((p) => ({
     id: p.id,
@@ -367,8 +370,8 @@ export async function getStudioProjectGrid(): Promise<StudioProjectRow[]> {
     projectName: p.projectName,
     status: p.status,
     budget: toNumber(p.budget),
-    paid: paidMap[p.id] ?? 0,
-    detailed: detailedMap[p.id] ?? 0,
+    paid: (paidMap[p.id] ?? 0) + (advertising[p.id]?.adPaidUsd ?? 0),
+    detailed: (detailedMap[p.id] ?? 0) + (advertising[p.id]?.adApprovedUsd ?? 0) + (advertising[p.id]?.adPlannedUsd ?? 0),
     capReserve: toNumber(p.capReserve),
     budgetRule: p.budgetRule,
   }));

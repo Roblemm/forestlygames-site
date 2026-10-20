@@ -868,6 +868,7 @@ export const advertisingBudgets = pgTable("advertising_budgets", {
   id: uuid("id").defaultRandom().primaryKey(),
   studioId: uuid("studio_id").notNull().unique().references(() => studios.id, { onDelete: "restrict" }),
   name: text("name").notNull().default("Advertising"), notes: text("notes"),
+  expenseProjectId: uuid("expense_project_id").unique().references(() => projects.id, { onDelete: "restrict" }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export const advertisingGameMappings = pgTable("advertising_game_mappings", {
@@ -910,3 +911,58 @@ export const paymentFundingDetails = pgTable("payment_funding_details", {
   paidBy: text("paid_by").notNull(), accountLabel: text("account_label"), evidence: text("evidence"), notes: text("notes"), updatedBy: text("updated_by").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`date_trunc('milliseconds',clock_timestamp())`),
 }, t => ({ paidBy: check("payment_funding_details_paid_by_check", sql`${t.paidBy} IN ('business','coffee','loddy','other','unknown')`) }));
+
+/** Planning only: a schedule never creates a commitment, payment, or budget allocation. */
+export const overheadSchedules = pgTable("overhead_schedules", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "restrict" }),
+  commitmentId: uuid("commitment_id").references(() => commitments.id, { onDelete: "set null" }),
+  name: text("name").notNull(), amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  currency: text("currency").notNull(), cadence: text("cadence").notNull(),
+  startsOn: date("starts_on").notNull(), endsOn: date("ends_on"), active: boolean("active").notNull().default(true),
+  sourceEvidence: text("source_evidence").notNull(), notes: text("notes"), updatedBy: text("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`date_trunc('milliseconds',clock_timestamp())`),
+}, t => ({
+  amount: check("overhead_schedule_amount", sql`${t.amount} > 0`),
+  currency: check("overhead_schedule_currency", sql`${t.currency} IN ('USD','ROBUX')`),
+  cadence: check("overhead_schedule_cadence", sql`${t.cadence} IN ('monthly','quarterly','yearly')`),
+  dates: check("overhead_schedule_dates", sql`${t.endsOn} IS NULL OR ${t.endsOn} >= ${t.startsOn}`),
+  activeCommitment: uniqueIndex("overhead_schedule_active_commitment").on(t.commitmentId).where(sql`${t.active} AND ${t.commitmentId} IS NOT NULL`),
+  activeName: uniqueIndex("overhead_schedule_active_name").on(t.projectId, sql`lower(trim(${t.name}))`).where(sql`${t.active}`),
+}));
+
+/** Original game attribution survives moving the real expense into the studio Advertising ledger. */
+export const advertisingCommitmentAttributions = pgTable("advertising_commitment_attributions", {
+  commitmentId: uuid("commitment_id").primaryKey().references(() => commitments.id, { onDelete: "cascade" }),
+  gameProjectId: uuid("game_project_id").references(() => projects.id, { onDelete: "restrict" }),
+  universeId: text("universe_id"), sourceAccountId: text("source_account_id"), evidence: text("evidence").notNull(),
+  createdBy: text("created_by").notNull(), updatedBy: text("updated_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => ({ universe: check("advertising_attribution_universe", sql`${t.universeId} IS NULL OR ${t.universeId} ~ '^[0-9]+$'`), evidence: check("advertising_attribution_evidence", sql`length(trim(${t.evidence})) > 0`) }));
+
+/** Statement evidence only; no automatic financial payment creation. */
+export const bankReconciliationAccounts = pgTable("bank_reconciliation_accounts", {
+  key: text("key").primaryKey(), label: text("label").notNull(), currency: text("currency").notNull().default("USD"),
+  cutoffDate: date("cutoff_date").notNull(), openingBalance: numeric("opening_balance", {precision:14,scale:2}).notNull(),
+  verifiedBalance: numeric("verified_balance", {precision:14,scale:2}).notNull(), asOfDate: date("as_of_date").notNull(),
+  balanceEvidence: text("balance_evidence").notNull(), openingEvidence: text("opening_evidence").notNull(), notes: text("notes"),
+  updatedBy: text("updated_by").notNull(), updatedAt: timestamp("updated_at",{withTimezone:true}).notNull().default(sql`date_trunc('milliseconds',clock_timestamp())`),
+});
+export const bankTransactions = pgTable("bank_transactions", {
+  id: uuid("id").defaultRandom().primaryKey(), accountKey: text("account_key").notNull().references(()=>bankReconciliationAccounts.key,{onDelete:"restrict"}),
+  fingerprint: text("fingerprint").notNull(), bookedDate: date("booked_date").notNull(), description: text("description").notNull(),
+  amount: numeric("amount",{precision:14,scale:2}).notNull(), bankReference: text("bank_reference"),
+  sourceFilename: text("source_filename").notNull(), sourceHash: text("source_hash").notNull(),
+  reviewStatus: text("review_status").notNull().default("unreviewed"), category: text("category").notNull().default("unclassified"),
+  reviewNotes: text("review_notes"), reviewEvidence: text("review_evidence"), reviewedBy: text("reviewed_by"),
+  importedAt: timestamp("imported_at",{withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at",{withTimezone:true}).notNull().default(sql`date_trunc('milliseconds',clock_timestamp())`),
+},t=>({identity:uniqueIndex("bank_transactions_identity").on(t.accountKey,t.fingerprint),accountDate:index("bank_transactions_account_date").on(t.accountKey,t.bookedDate)}));
+export const bankPaymentMatches = pgTable("bank_payment_matches", {
+  bankTransactionId: uuid("bank_transaction_id").notNull().references(()=>bankTransactions.id,{onDelete:"restrict"}),
+  paymentId: uuid("payment_id").notNull().references(()=>payments.id,{onDelete:"restrict"}),
+  allocatedAmount: numeric("allocated_amount",{precision:14,scale:2}).notNull(), status: text("status").notNull(),
+  evidence: text("evidence").notNull(), notes: text("notes"), updatedBy: text("updated_by").notNull(),
+  updatedAt: timestamp("updated_at",{withTimezone:true}).notNull().default(sql`date_trunc('milliseconds',clock_timestamp())`),
+},t=>({pk:primaryKey({columns:[t.bankTransactionId,t.paymentId]})}));

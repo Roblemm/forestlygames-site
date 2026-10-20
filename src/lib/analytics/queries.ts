@@ -1,8 +1,10 @@
 import { paymentAmountUsdSql } from "@/lib/budget/currency-sql";
-import { and, asc, eq, gte, isNull, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { getDb } from "@/db";
-import { commitments, payments, projects } from "@/db/schema";
+import { advertisingCommitmentAttributions, commitments, payments, projects } from "@/db/schema";
+import { advertisingExpenseProjectFilter } from "@/lib/budget/query-helpers";
 import { toNumber } from "@/lib/budget/numbers";
 
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -116,19 +118,24 @@ export type MonthlySpendData = {
 
 export async function getMonthlySpendByProject(year: number): Promise<MonthlySpendData> {
   const db = getDb();
+  const originalGame = alias(projects, "advertising_chart_game");
+  const attributedProjectId = sql<string>`coalesce(${advertisingCommitmentAttributions.gameProjectId},${commitments.projectId})`;
+  const attributedProjectName = sql<string>`coalesce(${originalGame.name},${projects.name})`;
   const rows = await db
     .select({
       monthKey: sql<string>`to_char(date_trunc('month', ${payments.paidAt}), 'YYYY-MM')`,
-      projectId: commitments.projectId,
-      projectName: projects.name,
+      projectId: attributedProjectId,
+      projectName: attributedProjectName,
       total: sql<string>`coalesce(sum(${paymentAmountUsdSql})::numeric, 0)`,
     })
     .from(payments)
     .innerJoin(commitments, eq(payments.commitmentId, commitments.id))
     .innerJoin(projects, eq(commitments.projectId, projects.id))
+    .leftJoin(advertisingCommitmentAttributions, eq(advertisingCommitmentAttributions.commitmentId, commitments.id))
+    .leftJoin(originalGame, eq(originalGame.id, advertisingCommitmentAttributions.gameProjectId))
     .where(
       and(
-        eq(projects.isOverhead, false),
+        or(eq(projects.isOverhead, false), advertisingExpenseProjectFilter()),
         eq(payments.status, "Recorded"),
         gte(payments.paidAt, yearStart(year)),
         lt(payments.paidAt, yearEndExclusive(year)),
@@ -136,10 +143,10 @@ export async function getMonthlySpendByProject(year: number): Promise<MonthlySpe
     )
     .groupBy(
       sql`date_trunc('month', ${payments.paidAt})`,
-      commitments.projectId,
-      projects.name,
+      attributedProjectId,
+      attributedProjectName,
     )
-    .orderBy(asc(projects.name));
+    .orderBy(asc(attributedProjectName));
 
   const byProject = new Map<string, MonthlySpendSeries>();
 

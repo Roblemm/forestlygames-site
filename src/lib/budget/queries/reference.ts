@@ -1,4 +1,4 @@
-import { getDb } from "@/db";
+import { getDb, type Db } from "@/db";
 import { budgetSettings, fundingSources, ledgerAccounts, projects, resourceLines, studios } from "@/db/schema";
 
 export async function getStudios() {
@@ -21,9 +21,8 @@ export async function getLedgerAccounts() {
   return db.select().from(ledgerAccounts).orderBy(ledgerAccounts.sortOrder, ledgerAccounts.accountName);
 }
 
-export async function getBudgetSettingsMap(): Promise<Record<string, string>> {
-  const db = getDb();
-  const rows = await db.select().from(budgetSettings);
+export async function getBudgetSettingsMap(db: Db = getDb()): Promise<Record<string, string>> {
+  const rows = await db.select({ key: budgetSettings.key, value: budgetSettings.value }).from(budgetSettings);
   return Object.fromEntries(rows.map((r) => [r.key, r.value]));
 }
 

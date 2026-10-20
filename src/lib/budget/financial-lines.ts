@@ -1,5 +1,5 @@
 import { amountToUsdSql } from "./currency-sql";
-import { getDb } from "@/db";
+import { getDb, type Db } from "@/db";
 import { sql } from "drizzle-orm";
 import { cents, lineBalance } from "./money";
 
@@ -21,8 +21,8 @@ export type FinancialLine = {
 };
 /** Amount, paid, and pending are USD equivalents; currency identifies the source.
  * One statement gives all projections a consistent ledger snapshot. Archive affects navigation, never financial history. */
-export async function getFinancialLines(): Promise<FinancialLine[]> {
-  const result = await getDb()
+export async function getFinancialLines(db: Db = getDb()): Promise<FinancialLine[]> {
+  const result = await db
     .execute(sql`SELECT c.id,c.project_id,p.name AS project_name,s.slug AS studio_slug,
     p.is_overhead,p.counts_against_studio_cap,c.person_label AS label,
     (${amountToUsdSql(sql`c.amount`, sql`c.currency`)})::text AS amount,c.status,c.due_date::text,

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { actorLabel, requireAuth } from "@/lib/admin/action-utils";
 import { assertOwner } from "@/lib/admin/permissions";
+import { revalidateAllAdminProjectData } from "@/lib/admin/cache";
 import { savePaymentFundingDetails, setAdvertisingGameMapping } from "@/lib/budget/queries/advertising";
 
 const optionalText = (form: FormData, key: string) => String(form.get(key) ?? "").trim() || null;
@@ -21,6 +22,8 @@ export async function saveAdvertisingMappingAction(form: FormData) {
     actorLabel: actorLabel(context),
   });
   revalidatePath("/admin/advertising");
+  revalidateAllAdminProjectData();
+  revalidatePath("/admin/projects/[id]", "page");
   revalidatePath("/admin/projects");
   if (projectId) revalidatePath(`/admin/projects/${projectId}`);
 }

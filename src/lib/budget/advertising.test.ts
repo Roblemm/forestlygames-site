@@ -5,12 +5,16 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import { commitments, payments } from "@/db/schema";
+import { commitments, payments, projects, studios } from "@/db/schema";
+import { gmgPaymentProjectFilter } from "./query-helpers";
+import { getGmgKpis } from "./queries/overview";
+import { PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY } from "./coffee-gmg-fund";
 import { paymentAmountUsdSql } from "./currency-sql";
 import { remainingCommitmentSql } from "./remaining-sql";
 import { remainingReservations } from "./reservations";
 import { normalizeAdSpendRows, type ReportedAdSpendInput } from "./advertising";
 import { getAdvertisingDashboardData, getProjectReportedAdvertisingCosts, importReportedAdSpendRows, savePaymentFundingDetails, setAdvertisingGameMapping } from "./queries/advertising";
+import { getAdvertisingFinancialLedger, getAdvertisingGameFinancials } from "./queries/advertising";
 
 const pg = new PGlite();
 const db = drizzle(pg) as unknown as Db;
@@ -20,9 +24,9 @@ const commitment = "55555555-5555-4555-8555-555555555555", payment = "66666666-6
 const migration = readFileSync("drizzle/0029_advertising_reconciliation.sql", "utf8");
 beforeEach(async () => {
   await pg.exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public;
-    CREATE TABLE studios(id uuid PRIMARY KEY,name text,slug text,overall_cap_amount numeric);
-    CREATE TABLE projects(id uuid PRIMARY KEY,name text,owning_studio_id uuid REFERENCES studios(id),project_budget_amount numeric,counts_against_studio_cap boolean,is_overhead boolean);
-    CREATE TABLE commitments(id uuid PRIMARY KEY,project_id uuid REFERENCES projects(id),amount numeric,currency text,status text,person_label text DEFAULT 'Test contractor');
+    CREATE TABLE studios(id uuid PRIMARY KEY,name text,slug text,overall_cap_amount numeric,budget_policy text DEFAULT 'hard_cap');
+    CREATE TABLE projects(id uuid PRIMARY KEY,name text,owning_studio_id uuid REFERENCES studios(id),project_budget_amount numeric,counts_against_studio_cap boolean,is_overhead boolean,budget_rule text DEFAULT 'normal',status text DEFAULT 'Active',archived_at timestamptz);
+    CREATE TABLE commitments(id uuid PRIMARY KEY,project_id uuid REFERENCES projects(id),amount numeric,currency text,status text,person_label text DEFAULT 'Test contractor',due_date date);
     CREATE TABLE payments(id uuid PRIMARY KEY,commitment_id uuid REFERENCES commitments(id),amount numeric,status text,method text,paid_at timestamptz);
     CREATE TABLE budget_settings(key text,value text);
     INSERT INTO budget_settings VALUES('robux_to_usd','0.0035');
@@ -32,6 +36,8 @@ beforeEach(async () => {
     INSERT INTO payments VALUES('${payment}','${commitment}',50,'Recorded','Coffee''s PartnerStudio Fund','2026-09-21T04:00:00Z');
   `);
   await pg.exec(migration);
+  await pg.exec(readFileSync("drizzle/0032_advertising_expenses.sql", "utf8"));
+  await pg.exec(readFileSync("drizzle/0033_advertising_project_boundary.sql", "utf8"));
 });
 after(() => pg.close());
 const row = (amount = "10.00", extra: Partial<ReportedAdSpendInput> = {}): ReportedAdSpendInput => ({ campaignId: "campaign-1", universeId: "123", reportDate: "2026-09-21", currency: "USD", amount, ...extra });
@@ -50,6 +56,42 @@ test("strict dates, exact amounts, units and conflicting duplicates are checked 
   assert.equal(normalizeAdSpendRows([row("0"), row("0.00")]).length, 1);
   await assert.rejects(imported([row()], "NewUsers"));
   assert.equal((await pg.query("select * from reported_ad_spend")).rows.length, 0);
+});
+
+test("centralizing real advertising preserves paid amounts and game allocation consumption; report-only spend and other currencies stay separate", async () => {
+  const adProject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  await pg.query("insert into budget_settings values($1,$2)", [PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY, "Coffee's PartnerStudio Fund"]);
+  const beforeKpis = await getGmgKpis(db);
+  const before = await pg.query<{ paid: string }>("select sum(amount)::text paid from payments where status='Recorded'");
+  await pg.query("insert into projects values($1,'Advertising',$2,null,true,true)", [adProject, studio]);
+  await pg.query("insert into advertising_budgets(studio_id,expense_project_id) values($1,$2)", [studio, adProject]);
+  await pg.query("update commitments set project_id=$1 where id=$2", [adProject, commitment]);
+  await pg.query("insert into advertising_commitment_attributions(commitment_id,game_project_id,evidence,created_by,updated_by) values($1,$2,'Original game agreement','Owner','Owner')", [commitment, project]);
+  const totals = await getAdvertisingGameFinancials(db);
+  assert.equal(totals[project].adPaidUsd, 50); assert.equal(totals[project].adApprovedUsd, 150);
+  assert.equal(remainingReservations([{ budget: 500, paid: totals[project].adPaidUsd, approved: totals[project].adApprovedUsd, planned: totals[project].adPlannedUsd }]), 300);
+  assert.equal((await pg.query<{paid:string}>("select sum(amount)::text paid from payments where status='Recorded'")).rows[0].paid, before.rows[0].paid);
+  const afterMove = await getGmgKpis(db);
+  for (const field of ["remainingGameReservations", "paidAllSourcesSoFar", "coffeePaidSoFar", "approvedUnpaid", "plannedUnpaid", "budgetedGamesUsd", "leftAfterDetailedCommitments"] as const) assert.equal(afterMove?.[field], beforeKpis?.[field], field);
+  await mapping(); await imported([row("1000")]); await imported([row("999")], "AllUsers"); await imported([row("500", { currency: "Ad Credit" })]);
+  const after = await getAdvertisingGameFinancials(db);
+  assert.equal(after[project].adPaidUsd, 50); assert.equal(after[project].adApprovedUsd, 150); assert.equal(after[project].adUntrackedUsd, 950);
+  assert.equal((await getGmgKpis(db))?.leftAfterDetailedCommitments, afterMove?.leftAfterDetailedCommitments);
+  await assert.rejects(pg.query("update advertising_commitment_attributions set game_project_id=$1 where commitment_id=$2", [otherProject, commitment]), /studio/);
+  await assert.rejects(pg.query("update projects set owning_studio_id=$1 where id=$2", [otherStudio, project]), /studio/);
+  await assert.rejects(pg.query("update projects set counts_against_studio_cap=false where id=$1", [adProject]), /cap/);
+  for (const amount of ["97.70", "100.00", "100.00"]) {
+    const created = await pg.query<{id:string}>("insert into commitments(id,project_id,amount,currency,status) values(gen_random_uuid(),$1,$2,'USD','PAID') returning id", [adProject, amount]);
+    await pg.query("insert into payments values(gen_random_uuid(),$1,$2,'Recorded','Bluevine','2026-10-02T12:00:00Z')", [created.rows[0].id, amount]);
+  }
+  const ledger = await getAdvertisingFinancialLedger(db);
+  assert.equal(Math.round(ledger.filter(row => !row.gameProjectId).reduce((sum,row) => sum + row.paidUsd,0) * 100), 29770);
+  assert.equal(Math.round(ledger.reduce((sum,row) => sum + row.paidUsd,0) * 100), 34770);
+  assert.equal((await getAdvertisingGameFinancials(db))[project].adPaidUsd, 50);
+  const [capPaid] = await db.select({ paid: sql<string>`sum(${paymentAmountUsdSql})::text` }).from(payments).innerJoin(commitments, eq(commitments.id, payments.commitmentId)).innerJoin(projects, eq(projects.id, commitments.projectId)).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(and(gmgPaymentProjectFilter(), eq(payments.status, "Recorded")));
+  assert.equal(Number(capPaid.paid), 347.7); // explicit Advertising project stays inside cap accounting
+  const [coffeePaid] = await db.select({ paid: sql<string>`sum(${paymentAmountUsdSql})::text` }).from(payments).innerJoin(commitments, eq(commitments.id, payments.commitmentId)).innerJoin(projects, eq(projects.id, commitments.projectId)).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(and(gmgPaymentProjectFilter(), eq(payments.status, "Recorded"), eq(payments.method, "Coffee's PartnerStudio Fund")));
+  assert.equal(Number(coffeePaid.paid), 50); // bank charges do not invent additional Coffee funding
 });
 
 test("repeat and overlap imports update stable keys, retain mappings, and never combine views or units", async () => {

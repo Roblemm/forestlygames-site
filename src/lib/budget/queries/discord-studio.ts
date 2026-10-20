@@ -10,6 +10,7 @@ import { toNumber } from "@/lib/budget/numbers";
 import { notArchivedFilter } from "@/lib/budget/query-helpers";
 import { getBudgetSettingsMap } from "@/lib/budget/queries/reference";
 import { getGmgKpis } from "@/lib/budget/queries/overview";
+import { getAdvertisingGameFinancials } from "./advertising";
 
 export async function getCommitmentsForProject(projectId: string) {
   const db = getDb();
@@ -118,11 +119,13 @@ export async function getHireableProjectsForStudio(slug: string): Promise<Wizard
 
   const paidMap = Object.fromEntries(paidRows.map((r) => [r.projectId, toNumber(r.paid)]));
   const detailedMap = Object.fromEntries(detailedRows.map((r) => [r.projectId, toNumber(r.detailed)]));
+  const advertising = await getAdvertisingGameFinancials(db);
 
   return rows
     .map((r) => {
       const budget = toNumber(r.budget);
-      const remainingBudget = budget - (paidMap[r.id] ?? 0) - (detailedMap[r.id] ?? 0);
+      const ad = advertising[r.id];
+      const remainingBudget = budget - (paidMap[r.id] ?? 0) - (detailedMap[r.id] ?? 0) - (ad?.adPaidUsd ?? 0) - (ad?.adApprovedUsd ?? 0) - (ad?.adPlannedUsd ?? 0);
       return {
         id: r.id,
         name: r.name,
@@ -434,13 +437,14 @@ export async function getStudioDetail(slug: string): Promise<StudioDetail | null
     for (const r of detailedRows) detailedMap[r.projectId] = toNumber(r.detailed);
   }
 
+  const advertising = await getAdvertisingGameFinancials(db);
   const projectsOut: StudioProjectDetail[] = projectRows.map((p) => ({
     id: p.id,
     name: p.name,
     status: p.status,
     budget: toNumber(p.budget),
-    paid: paidMap[p.id] ?? 0,
-    detailed: detailedMap[p.id] ?? 0,
+    paid: (paidMap[p.id] ?? 0) + (advertising[p.id]?.adPaidUsd ?? 0),
+    detailed: (detailedMap[p.id] ?? 0) + (advertising[p.id]?.adApprovedUsd ?? 0) + (advertising[p.id]?.adPlannedUsd ?? 0),
     fundingSourceName: p.fundingSourceName,
   }));
 
@@ -619,6 +623,7 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
     openMap[row.projectId] = (openMap[row.projectId] ?? 0) + remaining;
   }
   const pendingMap = Object.fromEntries(pendingRows.map((row) => [row.projectId, toNumber(row.pending)]));
+  const advertising = await getAdvertisingGameFinancials(db);
 
   return rows.map((row) => {
     const budget = toNumber(row.budget);
@@ -637,7 +642,7 @@ export async function getDiscordBudgetProjects(): Promise<DiscordBudgetProjectRo
       paid,
       openCommitments,
       pendingPayments: pendingMap[row.id] ?? 0,
-      remaining: budget - paid - openCommitments,
+      remaining: budget - paid - openCommitments - (advertising[row.id]?.adPaidUsd ?? 0) - (advertising[row.id]?.adApprovedUsd ?? 0) - (advertising[row.id]?.adPlannedUsd ?? 0),
     };
   });
 }

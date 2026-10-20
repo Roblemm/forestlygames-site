@@ -4,7 +4,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { commitments, payments, projects, studios } from "@/db/schema";
 import { toNumber } from "@/lib/budget/numbers";
-import { addDaysIso, notArchivedFilter, todayIso } from "@/lib/budget/query-helpers";
+import { addDaysIso, advertisingExpenseProjectFilter, notArchivedFilter, todayIso } from "@/lib/budget/query-helpers";
+import { getAdvertisingGameFinancials } from "./advertising";
 
 export async function getProjectsWithStudios(opts?: { includeArchived?: boolean }) {
   const db = getDb();
@@ -23,6 +24,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
       budgetsTotalUsdSheet: projects.budgetsTotalUsdSheet,
       budgetSourceSheet: projects.budgetSourceSheet,
       isOverhead: projects.isOverhead,
+      isAdvertising: sql<boolean>`${advertisingExpenseProjectFilter()}`,
       startDate: projects.startDate,
       originalDeadline: projects.originalDeadline,
       targetDeadline: projects.targetDeadline,
@@ -87,6 +89,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
   const today = todayIso();
   const due30 = addDaysIso(30);
   const due60 = addDaysIso(60);
+  const advertising = await getAdvertisingGameFinancials(db);
 
   const liveByProject: Record<
     string,
@@ -140,6 +143,7 @@ export async function getProjectsWithStudios(opts?: { includeArchived?: boolean 
     return {
       ...p,
       ...live,
+      ...advertising[p.id],
       liveTrackedTotalUsd: live.livePaidUsd + live.liveOpenObligationsUsd,
     };
   });

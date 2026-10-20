@@ -13,7 +13,7 @@ test("advertising uses one report view and keeps ad credits separate from USD", 
     studioId: null, studioName: null, historicalAmount: null, sinceResetAmount: null, fundingLabel: "Unknown",
   };
   const data: AdvertisingDashboardData = {
-    budgets: [], baseline: null, studios: [], projects: [], postResetPayments: [], sourceVarianceNote: "Views overlap.",
+    budgets: [], baseline: null, studios: [], projects: [], postResetPayments: [], expenses: [], sourceVarianceNote: "Views overlap.",
     games: [
       { ...game, reportView: "Default", amount: "20.00", currency: "USD" },
       { ...game, reportView: "Default", amount: "7.00", currency: "Ad Credit" },

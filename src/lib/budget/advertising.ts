@@ -30,6 +30,17 @@ export type AdvertisingDashboardData = {
   projects: Array<{id: string; name: string; studioId: string}>;
   studios: Array<{id: string; name: string}>;
   sourceVarianceNote: string;
+  expenses: AdvertisingExpense[];
+};
+
+export type AdvertisingExpense = {
+  commitmentId: string; expenseProjectId: string; gameProjectId: string | null; gameProjectName: string | null;
+  studioName: string; label: string; currency: string; amount: string; status: string;
+  paid: string; approved: number; planned: number; paidUsd: number; approvedUsd: number; plannedUsd: number;
+  evidence: string | null;
+};
+export type AdvertisingGameFinancials = {
+  adPaidUsd: number; adApprovedUsd: number; adPlannedUsd: number; adReportedUsd: number; adRecordedNativeUsd: number; adUntrackedUsd: number;
 };
 
 export function requiredAdText(value: unknown, label: string, max = 250): string {
