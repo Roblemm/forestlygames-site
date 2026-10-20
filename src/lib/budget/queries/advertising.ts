@@ -27,7 +27,7 @@ export async function getAdvertisingGameFinancials(db: Db = getDb()): Promise<Re
   const result: Record<string, AdvertisingGameFinancials> = {};
   const entry = (id: string) => result[id] ??= { adPaidUsd: 0, adApprovedUsd: 0, adPlannedUsd: 0, adReportedUsd: 0, adUntrackedUsd: 0, adRecordedNativeUsd: 0 };
   for (const row of expenses) if (row.gameProjectId) { const value = entry(row.gameProjectId); value.adPaidUsd += row.paidUsd; value.adApprovedUsd += row.approvedUsd; value.adPlannedUsd += row.plannedUsd; if (row.currency.trim().toUpperCase() === "USD") value.adRecordedNativeUsd += Number(row.paid); }
-  for (const row of reports) if (row.projectId && row.reportView === "Default" && row.currency === "USD") entry(row.projectId).adReportedUsd += Number(row.amount);
+  for (const row of reports) if (row.projectId && row.reportView === "Default" && row.currency === "USD") { const value=entry(row.projectId);value.adReportedUsd += Number(row.amount);value.hasUsdReport=true; }
   for (const value of Object.values(result)) value.adUntrackedUsd = Math.max(value.adReportedUsd - value.adRecordedNativeUsd, 0);
   return result;
 }

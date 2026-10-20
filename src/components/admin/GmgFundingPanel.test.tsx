@@ -29,14 +29,17 @@ test("dashboard has one spending decision and no competing budget-used cards",()
   assert.match(html,/Funding expected from Coffee/);
   assert.match(html,/aria-label="Total funded budget"/);
   assert.match(html,/\$7,584\.06/);
-  assert.match(html,/Edit total/);
+  assert.match(html,/Edit total budget/);
+  assert.match(html,/Budget used \/ total funded/);
+  assert.match(html,/\$7,504\.99/);
+  assert.match(html,/Used = paid costs \+ unpaid bills \+ reserved plans/);
   assert.ok(html.indexOf('aria-label="Total funded budget"') < html.indexOf('aria-label="Spending decision"'));
   assert.match(html,/href="\/admin\/payments"[^>]*>Manage payments/);
   assert.match(html,/href="\/admin\/commitments"[^>]*>Manage work &amp; bills/);
   assert.match(html,/href="\/admin\/overhead"[^>]*>Manage overhead &amp; plans/);
   assert.match(html,/href="\/admin\/projects"[^>]*>Edit game budgets/);
   assert.match(html,/href="\/admin\/reconciliation"[^>]*>Reconcile bank balance/);
-  assert.doesNotMatch(html,/ALL PLANS FIT|STUDIO BUDGET|FUNDED BUDGET · ALL PLANS INCLUDED|\$7,504\.99|\$7,109\.99|\$474\.07/);
+  assert.doesNotMatch(html,/ALL PLANS FIT|STUDIO BUDGET|FUNDED BUDGET · ALL PLANS INCLUDED|\$7,109\.99|\$474\.07/);
 });
 
 test("promise is excluded from available money and current funding metadata overrides a stale cached cap",()=>{

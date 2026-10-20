@@ -41,6 +41,7 @@ export type AdvertisingExpense = {
 };
 export type AdvertisingGameFinancials = {
   adPaidUsd: number; adApprovedUsd: number; adPlannedUsd: number; adReportedUsd: number; adRecordedNativeUsd: number; adUntrackedUsd: number;
+  hasUsdReport?: boolean;
 };
 
 export function requiredAdText(value: unknown, label: string, max = 250): string {
