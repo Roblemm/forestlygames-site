@@ -7,7 +7,7 @@ import {getCachedGmgKpis,getCachedHomeCommandStats,getCachedDueSoon,getCachedAgr
 import {getCachedCommitmentsAdminList} from "@/lib/admin/cached/commitments";
 import {FinancePageHeader} from "./FinancePageHeader";
 import {FinanceAttention} from "./FinanceAttention";
-import {GmgKpiVisualBoard,GmgBudgetDetails,type GmgKpiVisualProps} from "./GmgKpiVisualBoard";
+import {GmgKpiVisualBoard,GmgBudgetDetails,GmgBudgetFooter,type GmgKpiVisualProps} from "./GmgKpiVisualBoard";
 import {OverviewBudgetPressureView,OverviewGmgGridView} from "./OverviewDetailViews";
 
 export async function FinanceOverview(){
@@ -17,8 +17,7 @@ export async function FinanceOverview(){
   getCachedProjectBudgetPressure(),getCachedOverheadBudgetPressure(),getCachedStudioProjectGrid(),
  ]);
  const today=studioToday();
- const dateLabel=new Intl.DateTimeFormat("en-GB",{timeZone:"America/Indiana/Indianapolis",day:"numeric",month:"short",year:"numeric"}).format(new Date());
  const paymentChoices=bills.filter(row=>row.status==="APPROVED"&&cents(row.amount)>cents(row.totalPaid)).map(row=>({id:row.id,projectId:row.projectId,projectName:row.projectName,personLabel:row.personLabel,remaining:(cents(row.amount)-cents(row.totalPaid))/100,currency:row.currency??"USD",studioName:row.studioName}));
  const data:GmgKpiVisualProps|null=gmg?{...gmg,funding,fundingReceivedVerified:funding.fundingReceivedTotal!==null,bankStatementDate:bankAccounts.filter(account=>/bluevine/i.test(account.label)).sort((a,b)=>b.asOfDate.localeCompare(a.asOfDate))[0]?.asOfDate??null,hideDetails:true}:null;
- return <div className="finance-overview"><FinancePageHeader bills={paymentChoices}/><section className="finance-studio-section" aria-labelledby="gmg-finance-heading"><div className="finance-section-heading"><div><h2 id="gmg-finance-heading">Get Mad Games finances</h2><span className="finance-studio">GMG</span></div><time dateTime={today}>{dateLabel}</time></div>{data?<GmgKpiVisualBoard {...data}/>:<p>Configure the GMG studio budget in settings to show the finance summary.</p>}</section><FinanceAttention payments={payments} reviews={reviews} owed={stats.stillOweTotalUsd} today={today}/>{data&&<GmgBudgetDetails {...data}><OverviewBudgetPressureView pressure={pressure} overheadPressure={overheadPressure}/><OverviewGmgGridView gmgGrid={grid}/></GmgBudgetDetails>}</div>;
+ return <div className="finance-overview"><FinancePageHeader bills={paymentChoices}/><section className="finance-studio-section" aria-label="Get Mad Games finances">{data?<GmgKpiVisualBoard {...data}/>:<p>Configure the GMG studio budget in settings to show the finance summary.</p>}</section><FinanceAttention payments={payments} reviews={reviews} owed={stats.stillOweTotalUsd} today={today}/>{data&&<GmgBudgetFooter {...data}/>}{data&&<GmgBudgetDetails {...data}><OverviewBudgetPressureView pressure={pressure} overheadPressure={overheadPressure}/><OverviewGmgGridView gmgGrid={grid}/></GmgBudgetDetails>}</div>;
 }

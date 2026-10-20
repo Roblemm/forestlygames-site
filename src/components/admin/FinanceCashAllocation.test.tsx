@@ -2,23 +2,25 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {renderToStaticMarkup} from "react-dom/server";
 import {FinanceCashAllocation} from "./FinanceCashAllocation";
-test("cash chart allocates only cash on record, with explicit bill, plan and free amounts",()=>{
- const html=renderToStaticMarkup(<FinanceCashAllocation cash={1204.07} owed={730} reserved={395} available={79.07} unknown={false}/>);
- assert.match(html,/6\.6%/);assert.match(html,/93\.4% of recorded cash is already committed/);
- for(const value of ["1,204.07","730.00","395.00","79.07"])assert.ok(html.includes(value));
- assert.doesNotMatch(html,/2,090|1,590/);assert.match(html,/aria-pressed="false"/);
+const render=(props:React.ComponentProps<typeof FinanceCashAllocation>)=>renderToStaticMarkup(<FinanceCashAllocation {...props}/>);
+const base={cash:1204.07,owed:730,reserved:395,available:79.07,unknown:false};
+test("money flow displays each balance once without percentages or default explanations",()=>{
+ const html=render(base);
+ for(const value of ["1,204.07","730.00","395.00","79.07"])assert.equal(html.split(value).length-1,1);
+ assert.match(html,/Low cash buffer/);assert.match(html,/Bank check needed/);assert.match(html,/Bills details/);assert.match(html,/Reserved details/);assert.match(html,/Left details/);
+ assert.doesNotMatch(html,/free cash|already committed|%|role="dialog"|finance-allocation-visual|2,090|1,590/);
 });
-test("unfunded demands use a shortfall comparison, never an allocation donut pretending those demands are cash",()=>{
- const html=renderToStaticMarkup(<FinanceCashAllocation cash={100} owed={150} reserved={50} available={-100} unknown={false}/>);
- assert.match(html,/\$100\.00 more needed/);assert.match(html,/Commitments exceed recorded cash/);assert.doesNotMatch(html,/<svg/);
+test("shortfall is labelled as a deficit and does not draw unfunded cash flows",()=>{
+ const html=render({...base,cash:100,owed:150,reserved:50,available:-100});
+ assert.match(html,/Funding shortfall/);assert.match(html,/Shortfall details/);assert.doesNotMatch(html,/Left details|finance-flow-ribbons" aria-hidden="true"><svg/);
 });
-test("unknown cash is not graphed as zero or as money available",()=>{
- const html=renderToStaticMarkup(<FinanceCashAllocation cash={0} owed={730} reserved={395} available={-1125} unknown/>);
- assert.match(html,/Unconfirmed/);assert.doesNotMatch(html,/<svg|\$0\.00|aria-pressed/);
+test("unknown cash never displays a computed spendable balance or cash flow",()=>{
+ const html=render({...base,cash:0,available:-1125,unknown:true});
+ assert.match(html,/Unconfirmed/);assert.match(html,/Cash needs confirmation/);assert.doesNotMatch(html,/\$0\.00|\$1,125\.00|finance-flow-ribbons" aria-hidden="true"><svg/);
 });
-test("zero cash with no commitments has no invented shortfall and sub-dollar cash uses its actual denominator",()=>{
- const zero=renderToStaticMarkup(<FinanceCashAllocation cash={0} owed={0} reserved={0} available={0} unknown={false}/>);
- assert.match(zero,/No cash is currently available/);assert.doesNotMatch(zero,/Commitments exceed|more needed/);
- const cents=renderToStaticMarkup(<FinanceCashAllocation cash={0.5} owed={0.3} reserved={0} available={0.2} unknown={false}/>);
- assert.match(cents,/60\.0% of recorded cash is already committed/);
+test("zero and sub-dollar cash remain accurate",()=>{
+ const zero=render({cash:0,owed:0,reserved:0,available:0,unknown:false});
+ assert.match(zero,/No free cash/);assert.doesNotMatch(zero,/Shortfall details|Funding shortfall/);
+ const small=render({cash:0.5,owed:0.3,reserved:0,available:0.2,unknown:false});
+ assert.equal(small.split('$0.50').length-1,1);assert.equal(small.split('$0.30').length-1,1);assert.equal(small.split('$0.20').length-1,1);
 });
