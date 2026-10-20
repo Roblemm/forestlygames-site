@@ -862,3 +862,51 @@ export const discordHiringApplicants=pgTable("discord_hiring_applicants",{
 export const discordApplicantNotes=pgTable("discord_applicant_notes",{
  id:uuid("id").primaryKey(),threadId:text("thread_id").notNull().references(()=>discordHiringApplicants.threadId),note:text("note").notNull(),reason:text("reason").notNull(),authorLabel:text("author_label").notNull().default("Forestly MCP owner"),createdAt:timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
 },t=>({thread:index("hiring_notes_thread_idx").on(t.threadId,t.createdAt,t.id)}));
+
+/** Advertising delivery attribution is deliberately separate from commitments, payments and caps. */
+export const advertisingBudgets = pgTable("advertising_budgets", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  studioId: uuid("studio_id").notNull().unique().references(() => studios.id, { onDelete: "restrict" }),
+  name: text("name").notNull().default("Advertising"), notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const advertisingGameMappings = pgTable("advertising_game_mappings", {
+  sourceAccountId: text("source_account_id").notNull(), universeId: text("universe_id").notNull(),
+  studioId: uuid("studio_id").references(() => studios.id, { onDelete: "restrict" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  label: text("label").notNull(), updatedBy: text("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => ({
+  pk: primaryKey({ columns: [t.sourceAccountId, t.universeId] }),
+  projectStudio: check("advertising_mapping_project_studio", sql`${t.projectId} IS NULL OR ${t.studioId} IS NOT NULL`),
+  universe: check("advertising_mapping_universe", sql`${t.universeId} ~ '^[0-9]+$'`),
+}));
+export const reportedAdSpend = pgTable("reported_ad_spend", {
+  id: uuid("id").defaultRandom().primaryKey(), sourceAccountId: text("source_account_id").notNull(),
+  campaignId: text("campaign_id").notNull(), campaignName: text("campaign_name").notNull().default(""), universeId: text("universe_id").notNull(),
+  reportDate: date("report_date").notNull(), amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  currency: text("currency").notNull(), reportView: text("report_view").notNull(), fundingLabel: text("funding_label").notNull().default("Unknown"),
+  sourceFilename: text("source_filename").notNull(), importedBy: text("imported_by").notNull(), revision: integer("revision").notNull().default(1),
+  importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(), updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => ({
+  identity: uniqueIndex("reported_ad_spend_identity").on(t.sourceAccountId, t.campaignId, t.reportDate, t.currency, t.reportView),
+  gameDate: index("reported_ad_spend_game_date_idx").on(t.sourceAccountId, t.universeId, t.reportDate),
+  amount: check("reported_ad_spend_amount_check", sql`${t.amount} >= 0`),
+  currency: check("reported_ad_spend_currency_check", sql`${t.currency} IN ('USD','Ad Credit')`),
+  view: check("reported_ad_spend_report_view_check", sql`${t.reportView} IN ('Default','AllUsers')`),
+  funding: check("reported_ad_spend_funding_label_check", sql`${t.fundingLabel} = 'Unknown'`),
+  revision: check("reported_ad_spend_revision_check", sql`${t.revision} > 0`),
+  universe: check("reported_ad_spend_universe", sql`${t.universeId} ~ '^[0-9]+$'`),
+}));
+export const financeReconciliationBaselines = pgTable("finance_reconciliation_baselines", {
+  key: text("key").primaryKey(), studioId: uuid("studio_id").notNull().references(() => studios.id, { onDelete: "restrict" }),
+  cutoffAt: date("cutoff_date").notNull(), agreedPosition: text("agreed_position").notNull(), sourceUrl: text("source_url"),
+  sourceMessages: jsonb("source_messages").$type<Array<Record<string, unknown>>>().notNull().default([]),
+  openingBankBalance: numeric("opening_bank_balance", { precision: 14, scale: 2 }), notes: text("notes"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const paymentFundingDetails = pgTable("payment_funding_details", {
+  paymentId: uuid("payment_id").primaryKey().references(() => payments.id, { onDelete: "cascade" }),
+  paidBy: text("paid_by").notNull(), accountLabel: text("account_label"), evidence: text("evidence"), notes: text("notes"), updatedBy: text("updated_by").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().default(sql`date_trunc('milliseconds',clock_timestamp())`),
+}, t => ({ paidBy: check("payment_funding_details_paid_by_check", sql`${t.paidBy} IN ('business','coffee','loddy','other','unknown')`) }));
