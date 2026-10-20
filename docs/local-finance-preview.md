@@ -1,4 +1,14 @@
-# Preview finance changes locally
+# Use the real local website
+
+Run `npm run dev:local` and open http://localhost:3000/admin. This runs the actual admin pages with normal Discord sign-in and the database in `.env.local`. Saved edits affect that database, including live records when the live connection is configured.
+
+The launcher binds to this machine's loopback interface, keeps both Auth.js URL variables on `http://localhost:3000`, and checks that the database, signing secret, and Discord OAuth credentials exist. Keep using `localhost` in the browser so the OAuth callback and session cookies use the same host. It does not grant new roles or bypass login.
+
+The Discord application must have `http://localhost:3000/api/auth/callback/discord` among its OAuth redirects. Keep the existing production redirects and interaction endpoint. Secrets stay in the ignored `.env.local` file.
+
+Leave the terminal running while using the local site; Ctrl+C stops it. Restart it after changing environment variables.
+
+## Sample design preview
 
 Run `npm run dev:preview`, then open http://127.0.0.1:3011/dev/finance.
 
