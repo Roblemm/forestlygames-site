@@ -7,6 +7,6 @@ const revalidate = ADMIN_CACHE_SECONDS;
 
 export const getCachedCommitmentsAdminList = unstable_cache(
   async (projectId: string | null) => getCommitmentsAdminList(projectId),
-  ["admin-commitments-list"],
+  ["admin-commitments-list","settled-v2"],
   { tags: [adminCacheTags.commitments, adminCacheTags.overview], revalidate },
 );

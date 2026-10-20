@@ -1,4 +1,5 @@
 "use client";
+import {needsAgreementReview} from "@/lib/budget/agreement-review";
 
 import { amountToUsd } from "@/lib/budget/currency";
 
@@ -127,7 +128,7 @@ function workspaceRowToEditTarget(row: WorkspaceCommitmentRow, projectId: string
     currency: c.currency,
     dueDate: c.dueDate,
     status: c.status,
-    agreementNeedsReview: c.agreementNeedsReview,
+    agreementNeedsReview: needsAgreementReview({...c,paid:row.paid}),
     isLocked: c.isLocked,
     notes: c.notes,
     totalPaid: row.paid,
@@ -556,7 +557,7 @@ function CommitmentsTabContent({
                     paid {formatNativeMoney(paid, c.currency)} · remaining <span className="tabular-nums text-emerald-300/90">{formatNativeMoney(remaining, c.currency)}</span>
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                    <span>Due {formatAdminDate(c.dueDate)}{c.agreementNeedsReview ? " · agreement flagged" : ""}</span>
+                    <span>Due {formatAdminDate(c.dueDate)}{needsAgreementReview({...c,paid}) ? " · agreement flagged" : ""}</span>
                     {overdue ? <CommitmentOverdueNotice /> : null}
                   </div>
                 </div>
