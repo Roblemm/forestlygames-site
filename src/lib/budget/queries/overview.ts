@@ -1,3 +1,5 @@
+import {needsAgreementReview} from "../agreement-review";
+import {buildFlowBreakdown,type FlowBreakdown} from "../flow-breakdown";
 import { paymentAmountUsdSql, amountToUsdSql } from "@/lib/budget/currency-sql";
 import { cents } from "@/lib/budget/money";
 import { parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
@@ -19,6 +21,7 @@ import {studioToday,calendarDaysAfter} from "../finance-dates";
 
 export type GmgKpis = {
   remainingGameReservations: number;
+  flowBreakdown: FlowBreakdown;
   approvedUnpaid: number;
   plannedUnpaid: number;
   overpaid: number;
@@ -92,15 +95,16 @@ export async function getGmgKpis(db: Db = getDb()): Promise<GmgKpis | null> {
     {label:'Marketing', ...summarizeLines(lines.filter(line => adProjects.has(line.project_id)))},
     {label:'Overhead', ...summarizeLines(lines.filter(line => line.is_overhead && !adProjects.has(line.project_id)))},
   ];
-  const allocationProjects = await db.select({id: projects.id, budget: projects.projectBudgetAmount})
+  const allocationProjects = await db.select({id: projects.id, name:projects.name, budget: projects.projectBudgetAmount})
     .from(projects).where(and(eq(projects.owningStudioId, gmg.id),
       eq(projects.countsAgainstStudioCap, true), eq(projects.isOverhead, false),
       ne(projects.budgetRule, "paid_only"), ne(projects.status, "Cancelled")));
   const advertising = await getAdvertisingGameFinancials(db);
-  const remainingGameReservations = remainingReservations(allocationProjects.map(project => {
+  const allocations = allocationProjects.map(project => {
     const own = summarizeLines(gameLines.filter(line => line.project_id === project.id)), ad = advertising[project.id];
-    return { budget: toNumber(project.budget), paid: own.paid + (ad?.adPaidUsd ?? 0), approved: own.approved + (ad?.adApprovedUsd ?? 0), planned: own.planned + (ad?.adPlannedUsd ?? 0) };
-  }));
+    return { id:project.id,name:project.name,budget: toNumber(project.budget), paid: own.paid + (ad?.adPaidUsd ?? 0), approved: own.approved + (ad?.adApprovedUsd ?? 0), planned: own.planned + (ad?.adPlannedUsd ?? 0) };
+  });
+  const remainingGameReservations=remainingReservations(allocations),flowBreakdown=buildFlowBreakdown(lines,allocations);
   const excessPayments = lines.filter(line => cents(line.paid) > cents(line.amount)).map(line => ({
     id:line.id,projectId:line.project_id,projectName:line.project_name,
     person:parseCommitmentPersonSlot(line.label).displayPrimary,
@@ -114,7 +118,7 @@ export async function getGmgKpis(db: Db = getDb()): Promise<GmgKpis | null> {
 
   return {
     cap,
-    remainingGameReservations,
+    remainingGameReservations,flowBreakdown,
     approvedUnpaid: totals.approved, plannedUnpaid: totals.planned, overpaid: excessPayments.reduce((sum,row)=>sum+cents(row.excess),0)/100, excessPayments, categories,
     paidAllSourcesSoFar: paid,
     coffeePaidSoFar: coffeePaid,
@@ -199,7 +203,7 @@ export async function getDueSoon(days: number, includeOverdue = false): Promise<
       amountRemaining: remaining,
       dueDate: r.dueDate,
       publicCode: r.publicCode,
-      agreementNeedsReview: r.agreementNeedsReview,
+      agreementNeedsReview: needsAgreementReview({agreementNeedsReview:r.agreementNeedsReview,status:"APPROVED",amount:r.amount,paid}),
       studioSlug:r.studioSlug,
       studioName:r.studioName,
     });
@@ -207,13 +211,14 @@ export async function getDueSoon(days: number, includeOverdue = false): Promise<
   return results;
 }
 
-export async function getAgreementNeedsReview() {
-  const db = getDb();
+export async function getAgreementNeedsReview(db:Db=getDb()) {
   const rows = await db
     .select({
       projectId: projects.id,
       projectName: projects.name,
       projectIsOverhead: projects.isOverhead,
+      status:commitments.status,amount:commitments.amount,agreementNeedsReview:commitments.agreementNeedsReview,
+      paid:sql<string>`coalesce((select sum(p.amount) from payments p where p.commitment_id=${commitments.id} and p.status='Recorded'),0)::text`,
       personLabel: commitments.personLabel,
       publicCode: commitments.publicCode,
       studioSlug:studios.slug,
@@ -226,7 +231,7 @@ export async function getAgreementNeedsReview() {
     .innerJoin(studios,eq(projects.owningStudioId,studios.id))
     .where(and(eq(commitments.agreementNeedsReview, true), notArchivedFilter()))
     .orderBy(projects.name);
-  return rows.filter((row) => isAgreementReviewablePersonLabel(row.personLabel));
+  return rows.filter((row) => isAgreementReviewablePersonLabel(row.personLabel)&&needsAgreementReview(row));
 }
 
 export type ProjectPressure = {

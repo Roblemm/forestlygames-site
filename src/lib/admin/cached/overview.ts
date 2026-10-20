@@ -15,7 +15,7 @@ const revalidate = ADMIN_CACHE_SECONDS;
 
 export const getCachedGmgKpis = unstable_cache(
   async () => getGmgKpis(),
-  ["admin-gmg-kpis"],
+  ["admin-gmg-kpis","flow-breakdown-v1"],
   { tags: [adminCacheTags.overview, adminCacheTags.settings], revalidate },
 );
 
@@ -27,7 +27,7 @@ export const getCachedDueSoon = unstable_cache(
 
 export const getCachedAgreementNeedsReview = unstable_cache(
   async () => getAgreementNeedsReview(),
-  ["admin-agreement-review"],
+  ["admin-agreement-review","settled-v2"],
   { tags: [adminCacheTags.overview, adminCacheTags.commitments], revalidate },
 );
 

@@ -1,3 +1,4 @@
+import {needsAgreementReview} from "../agreement-review";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
@@ -61,6 +62,7 @@ export async function getCommitmentsAdminList(projectId?: string | null) {
     const p = payMap.get(r.id);
     return {
       ...r,
+      agreementNeedsReview:needsAgreementReview({...r,paid:p?.totalPaid??0}),
       paymentCount: p?.paymentCount ?? 0,
       totalPaid: p?.totalPaid ?? 0,
       lastPaidAtIso: p?.lastPaidAtIso ?? null,

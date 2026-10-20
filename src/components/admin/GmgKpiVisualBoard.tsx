@@ -1,4 +1,5 @@
 "use client";
+import type {FlowBreakdown} from "@/lib/budget/flow-breakdown";
 import Link from "next/link";
 import {FinanceCashAllocation} from "./FinanceCashAllocation";
 import type {ReactNode} from "react";
@@ -10,7 +11,7 @@ import {GmgFundingPanel} from "./GmgFundingPanel";
 import {FinanceIcon} from "./FinanceIcon";
 
 export type GmgKpiVisualProps={
- remainingGameReservations:number;preview?:boolean;cap:number;funding?:GmgFunding;fundingReceivedVerified?:boolean;coffeePaidSoFar:number;budgetedGamesUsd:number;unallocatedToGames:number;leftAfterCoffeePayouts:number;leftAfterProjectBudgets:number;leftAfterDetailedCommitments:number;paidAllSourcesSoFar:number;coffeePaidSourceConfigured:boolean;approvedUnpaid:number;plannedUnpaid:number;overpaid:number;
+ flowBreakdown?:FlowBreakdown;remainingGameReservations:number;preview?:boolean;cap:number;funding?:GmgFunding;fundingReceivedVerified?:boolean;coffeePaidSoFar:number;budgetedGamesUsd:number;unallocatedToGames:number;leftAfterCoffeePayouts:number;leftAfterProjectBudgets:number;leftAfterDetailedCommitments:number;paidAllSourcesSoFar:number;coffeePaidSourceConfigured:boolean;approvedUnpaid:number;plannedUnpaid:number;overpaid:number;
  excessPayments?:Array<{id:string;projectId:string;projectName:string;person:string;agreed:number;paid:number;excess:number}>;
  categories:Array<{label:string;paid:number;approved:number;planned:number;total:number}>;
  bankStatementDate?:string|null;hideDetails?:boolean;
@@ -22,7 +23,7 @@ function totals(p:GmgKpiVisualProps){
 function MoneyRows({items}:{items:Array<[string,number]>}){return <dl className="finance-money-rows">{items.map(([label,amount])=><div key={label}><dt>{label}</dt><dd>{formatUsd(amount)}</dd></div>)}</dl>;}
 export function GmgKpiVisualBoard(p:GmgKpiVisualProps){
  const {unknown,cash,owed,future,available}=totals(p);
- return <><div className="finance-money-layout"><FinanceCashAllocation cash={cash} owed={owed} reserved={future} available={available} unknown={unknown} bankStatementDate={p.bankStatementDate}/>{p.funding&&<div className="finance-coffee-card"><GmgFundingPanel funding={p.funding} variant="dashboard" preview={p.preview}/></div>}</div>
+ return <><div className="finance-money-layout"><FinanceCashAllocation cash={cash} owed={owed} reserved={future} available={available} unknown={unknown} bankStatementDate={p.bankStatementDate} breakdown={p.flowBreakdown} fallbackCategories={p.categories} remainingReservations={p.remainingGameReservations}/>{p.funding&&<div className="finance-coffee-card"><GmgFundingPanel funding={p.funding} variant="dashboard" preview={p.preview}/></div>}</div>
  {p.overpaid>0&&<details className="finance-disclosure finance-overpayment-review"><summary><FinanceIcon name="alert"/><strong>Payment review needed</strong><FinanceIcon name="chevron"/></summary><div className="finance-disclosure-body"><h3>{formatUsd(p.overpaid)} paid above agreed pay</h3>{p.excessPayments?.map(issue=><p key={issue.id}>{issue.projectName} · {issue.person}: agreed {formatUsd(issue.agreed)}, paid {formatUsd(issue.paid)}. <Link className="finance-text-link" href={`/admin/commitments?project=${encodeURIComponent(issue.projectId)}&edit=${encodeURIComponent(issue.id)}`}>Review agreed pay</Link></p>)}</div></details>}
  {!p.hideDetails&&<GmgBudgetDetails {...p}/>}</>;
 }
