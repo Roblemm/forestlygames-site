@@ -76,6 +76,7 @@ export function CommitmentsPanel({
   accountNames,
   canManageBudgetLocks = true,
   initialEditId,
+  initialPayId,
 }: {
   rows: CommitmentAdminListRow[];
   projectOptions: ProjectOption[];
@@ -83,10 +84,11 @@ export function CommitmentsPanel({
   accountNames: string[];
   canManageBudgetLocks?: boolean;
   initialEditId?: string;
+  initialPayId?: string;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<CommitmentAdminListRow | null>(() => rows.find(row=>row.id===initialEditId) ?? null);
-  const [payTarget, setPayTarget] = useState<CommitmentAdminListRow | null>(null);
+  const [payTarget, setPayTarget] = useState<CommitmentAdminListRow | null>(() => rows.find(row=>row.id===initialPayId&&commitmentStatusAllowsPay(row.status)&&toNum(row.amount)>row.totalPaid)??null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [owedFilter, setOwedFilter] = useState<OwedFilter>("all");

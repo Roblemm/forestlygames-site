@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Commitments" };
 
-type PageProps = { searchParams?: Promise<{ project?: string; edit?: string }> };
+type PageProps = { searchParams?: Promise<{ project?: string; edit?: string; pay?:string }> };
 
 export default async function AdminCommitmentsPage({ searchParams }: PageProps) {
   const context = await requireAdminPermissionContext();
@@ -78,7 +78,7 @@ export default async function AdminCommitmentsPage({ searchParams }: PageProps) 
         ) : null}
       </form>
 
-      <CommitmentsPanel key={sp.edit ?? "list"} initialEditId={sp.edit} rows={rows} projectOptions={projectOptions} robuxToUsd={robuxToUsd} accountNames={accountNames} />
+      <CommitmentsPanel key={sp.pay??sp.edit??"list"} initialEditId={sp.edit} initialPayId={sp.pay} rows={rows} projectOptions={projectOptions} robuxToUsd={robuxToUsd} accountNames={accountNames} />
     </div>
   );
 }

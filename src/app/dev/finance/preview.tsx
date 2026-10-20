@@ -1,40 +1,14 @@
 "use client";
-import { AdminShellFrame } from "@/components/admin/AdminShellFrame";
-import { AdminNavLink } from "@/components/admin/AdminNavLink";
-import { FinancePageHeader } from "@/components/admin/FinancePageHeader";
-import { OverviewDueSoonView, OverviewAgreementsView, OverviewBudgetPressureView, OverviewGmgGridView } from "@/components/admin/OverviewDetailViews";
-import { NAV_ITEMS } from "@/lib/ops/ui-copy";
-import { useState } from "react";
-import { GmgKpiVisualBoard, type GmgKpiVisualProps } from "@/components/admin/GmgKpiVisualBoard";
-
-const sample: GmgKpiVisualProps = {
-  preview:true, cap:5000, paidAllSourcesSoFar:4245, approvedUnpaid:1565,
-  plannedUnpaid:50, remainingGameReservations:0, overpaid:0,
-  coffeePaidSoFar:3180, coffeePaidSourceConfigured:true, budgetedGamesUsd:5130,
-  unallocatedToGames:-130, leftAfterCoffeePayouts:1820, leftAfterProjectBudgets:-130,
-  leftAfterDetailedCommitments:-860,
-  categories:[{label:"Game work",paid:3495,approved:1565,planned:50,total:5110},
-    {label:"Marketing",paid:750,approved:0,planned:0,total:750},
-    {label:"Overhead",paid:225,approved:0,planned:0,total:225}],
-};
-export function FinancePreview() {
-  const [scenario,setScenario]=useState("current");
-  const data={...sample,cap:scenario==="zero"?0:scenario==="funded"?8000:scenario==="plans"?7000:5000,
-    remainingGameReservations:(scenario==="reserved" || scenario==="plans")?2000:0,
-    excessPayments:scenario==="excess"?[{id:"sample",projectId:"sample",projectName:"Sample game",person:"Builder",agreed:50,paid:105,excess:55}]:[],
-    overpaid:scenario==="excess"?55:0};
-  return <AdminShellFrame navigation={NAV_ITEMS.map(item=><AdminNavLink key={item.href} href={item.href} emoji={item.emoji} activeOverride={item.href === "/admin"}>{item.label}</AdminNavLink>)} account={<span className="text-xs text-zinc-400">Sample preview · no account</span>}>
-    <div className="space-y-8 pb-16">
-    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-700 pb-5">
-      <div><p className="text-sm text-zinc-300">Local design preview · sample data</p><p className="mt-1 text-xs text-zinc-400">No login, database access, or Discord connection.</p></div>
-      <label className="text-sm text-zinc-300">Scenario <select aria-label="Scenario" value={scenario} onChange={e=>setScenario(e.target.value)} className="ml-2 rounded-lg border border-zinc-600 bg-zinc-900 p-2 text-white"><option value="current">Over budget</option><option value="reserved">Keep $2,000 reserved</option><option value="plans">Only plans exceed budget</option><option value="zero">Budget set to zero</option><option value="funded">Budget increased to $8,000</option><option value="excess">Excess payment flagged</option></select></label>
-    </div>
-    <FinancePageHeader owed={2115} overdue={0} reviews={1} />
-    <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6"><h2 className="mb-6 text-lg font-semibold text-white">Moonlit Studio</h2><GmgKpiVisualBoard {...data}/></section>
-    <OverviewDueSoonView dueSoon={[{id:"sample",projectId:"sample",projectName:"Sample game",personLabel:"Builder",amountRemaining:320,dueDate:null,publicCode:"SAMPLE",agreementNeedsReview:false}]} />
-    <OverviewAgreementsView needsReview={[{id:"sample",projectId:"sample",projectName:"Sample game",personLabel:"Builder"}]} />
-    <OverviewBudgetPressureView pressure={[{id:"sample",name:"Sample game",status:"Active",targetDeadline:null,budget:500,robuxBudgetNative:0,paid:180,detailedUsedReserved:320,remaining:0,studioSlug:"gmg",studioName:"Moonlit Studio"}]} overheadPressure={[{id:"sample-overhead",name:"Sample overhead",status:"Active",targetDeadline:null,budget:225,robuxBudgetNative:0,paid:225,detailedUsedReserved:0,remaining:0,studioSlug:"gmg",studioName:"Moonlit Studio"}]} />
-    <OverviewGmgGridView gmgGrid={[{id:"sample",studioSlug:"gmg",projectName:"Sample game",status:"Active",budget:500,paid:180,detailed:320,capReserve:0,budgetRule:"normal"}]} />
-    </div>
-  </AdminShellFrame>;
+import {AdminShellFrame} from "@/components/admin/AdminShellFrame";
+import {AdminNavLink} from "@/components/admin/AdminNavLink";
+import {FinancePageHeader} from "@/components/admin/FinancePageHeader";
+import {FinanceAttention,type AttentionItem} from "@/components/admin/FinanceAttention";
+import {GmgKpiVisualBoard,GmgBudgetDetails,type GmgKpiVisualProps} from "@/components/admin/GmgKpiVisualBoard";
+import type {GmgFunding} from "@/lib/budget/funding";
+const funding:GmgFunding={promisedAmount:"2090.00",receivedAmount:"0.00",outstandingAmount:"2090.00",notes:"Sample data for design preview only.",source:"Sample",fundingReceivedTotal:"7584.06",fundingReceivedVerifiedAt:"2026-10-20T12:00:00Z",revision:null,reconciliation:{previousBudget:"11210.00",unpaidPromiseAtBaseline:"1590.00",fundedBaseline:"7584.06",difference:"2035.94",asOfDate:"2026-10-20",status:"unresolved",notes:"Historical comparison; not another bill.",reviewSummary:"The historic comparison predates the bonus confirmation; Coffee’s current promise includes the carry-forward and bonus."},promiseItems:[{id:"reset",label:"Agreed carry-forward",promisedAmount:"1590.00",receivedAmount:"0.00",notes:"Original agreed reset funding. Sample explanation."},{id:"bonus",label:"Bonus funding",promisedAmount:"500.00",receivedAmount:"0.00",notes:"Separate bonus funding. Sample explanation."}]};
+const data:GmgKpiVisualProps={preview:true,funding,hideDetails:true,fundingReceivedVerified:true,cap:7584.06,categories:[{label:"Game work",paid:5850,approved:390,planned:200,total:6440},{label:"Marketing",paid:297.7,approved:0,planned:0,total:297.7},{label:"Overhead",paid:232.29,approved:340,planned:25,total:597.29}],remainingGameReservations:170,coffeePaidSoFar:0,budgetedGamesUsd:0,unallocatedToGames:0,leftAfterCoffeePayouts:0,leftAfterProjectBudgets:0,leftAfterDetailedCommitments:0,paidAllSourcesSoFar:6379.99,coffeePaidSourceConfigured:false,approvedUnpaid:730,plannedUnpaid:225,overpaid:0};
+const payments:AttentionItem[]=[{id:"sample-sean",projectId:"sample-satisfying",projectName:"Mad Satisfying",personLabel:"Sean - Scripting",studioSlug:"gmg",studioName:"Moonlit Studio",amountRemaining:130,dueDate:"2026-07-12",publicCode:"C052",agreementNeedsReview:false},{id:"sample-braaza",projectId:"sample-lucky",projectName:"Mad Lucky",personLabel:"Braaza - Modeling",studioSlug:"gmg",studioName:"Moonlit Studio",amountRemaining:5,dueDate:"2026-10-04",publicCode:"C084",agreementNeedsReview:true},{id:"sample-upcoming",projectId:"sample-lucky",projectName:"Mad Lucky",personLabel:"Developer - Scripting",studioSlug:"gmg",studioName:"Moonlit Studio",amountRemaining:100,dueDate:"2026-10-22",publicCode:"C087",agreementNeedsReview:false}];
+export function FinancePreview(){
+ const nav=[{href:"/admin",label:"Overview"},{href:"/admin/projects",label:"Games"},{href:"/admin/commitments",label:"Agreements"},{href:"/admin/payments",label:"Payments"},{href:"/admin/funding",label:"Funding"},{href:"/admin/analytics",label:"Reports"}];
+ return <AdminShellFrame navigation={<>{nav.map(item=><AdminNavLink key={item.href} href={item.href} emoji="icon" activeOverride={item.href==="/admin"}>{item.label}</AdminNavLink>)}<details className="admin-more-tools"><summary>More tools</summary><AdminNavLink href="/admin/reconciliation" emoji="icon">Reconciliation</AdminNavLink><AdminNavLink href="/admin/overhead" emoji="icon">Overhead</AdminNavLink></details></>} account={<div className="admin-profile"><span>J</span><div><strong>Jath</strong><small>Owner · local preview</small></div></div>}><div className="finance-overview"><FinancePageHeader preview bills={[{id:"sample-sean",projectId:"sample",projectName:"Mad Satisfying",personLabel:"Sean",studioName:"PartnerStudio",remaining:130,currency:"USD"}]}/><section className="finance-studio-section"><div className="finance-section-heading"><div><h2>Moonlit Studio finances</h2><span className="finance-studio">PartnerStudio</span></div><time dateTime="2026-10-20">20 Oct 2026</time></div><GmgKpiVisualBoard {...data}/></section><FinanceAttention payments={payments} reviews={payments.filter(row=>row.agreementNeedsReview)} owed={1280} today="2026-10-20" preview/><GmgBudgetDetails {...data}/><p className="finance-muted" style={{textAlign:"right",marginTop:12}}>Local design preview · sample data · no financial records changed</p></div></AdminShellFrame>;
 }

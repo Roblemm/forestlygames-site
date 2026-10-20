@@ -3,7 +3,7 @@ import { beforeEach, after, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Db } from "@/db";
-import { PartnerStudio_FUNDING_SETTING_KEY, getGmgFunding, normalizeFundingEdit, normalizeFundingReconciliation, normalizePromiseFundingItems, runGmgFundingMutation, runGmgFundingFormAction, type FundingClient, type FundingMutation, type FundingReconciliation, type PromiseFundingItem } from "./funding";
+import { fundingReceiptEdit, PartnerStudio_FUNDING_SETTING_KEY, getGmgFunding, normalizeFundingEdit, normalizeFundingReconciliation, normalizePromiseFundingItems, runGmgFundingMutation, runGmgFundingFormAction, type FundingClient, type FundingMutation, type FundingReconciliation, type PromiseFundingItem } from "./funding";
 
 const pg = new PGlite(), db = drizzle(pg) as unknown as Db, client = pg as unknown as FundingClient;
 const input: FundingMutation = { promisedAmount: "1590", receivedAmount: "0", fundingReceivedTotal: null, notes: "Owner confirms unreceived1590; older total not yet verified", expectedRevision: null, actorLabel: "Jath", actorUserId: "237742030980251650" };
@@ -147,6 +147,32 @@ const promiseItems: PromiseFundingItem[] = [
   { id: "reset-carry-forward", label: "Reset carry-forward", promisedAmount: "1590.00", receivedAmount: "0.00", notes: "Owner-confirmed prior unpaid funding" },
   { id: "bonus-pool", label: "Bonus pool", promisedAmount: "500.00", receivedAmount: "0.00", notes: "Owner confirms500bonus is also owed" },
 ];
+
+test("funding receipt advances only its category and funded cap together; stale replay creates no second receipt", async()=>{
+ const first=await runGmgFundingMutation({...input,promiseItems,fundingReceivedTotal:"7584.06"},client);
+ const edit=fundingReceiptEdit(first,{itemId:"bonus-pool",amount:"100.01",reference:"Bluevine transfer reference"});
+ const next=await runGmgFundingMutation({...edit,actorLabel:"Jath",actorUserId:"owner"},client);
+ assert.equal(next.fundingReceivedTotal,"7684.07");assert.equal(await cap(),"7684.07");assert.equal(next.outstandingAmount,"1989.99");
+ assert.equal(next.promiseItems[0].receivedAmount,"0.00");assert.equal(next.promiseItems[1].receivedAmount,"100.01");assert.match(next.promiseItems[1].notes,/Bluevine transfer reference/);
+ await assert.rejects(runGmgFundingMutation({...edit,actorLabel:"Jath",actorUserId:"owner"},client),/changed/);
+ assert.equal(await audits(),2);assert.deepEqual((await pg.query("SELECT * FROM payments")).rows,[{id:"existing",amount:"90"}]);
+});
+test("funding receipts reject unconfirmed budgets, bad values, missing evidence and over-receipts without writes",async()=>{
+ const unknown=await runGmgFundingMutation({...input,promiseItems},client);
+ assert.throws(()=>fundingReceiptEdit(unknown,{itemId:"bonus-pool",amount:"1",reference:"Transfer"}),/Confirm/);
+ const first=await runGmgFundingMutation({...input,promiseItems,fundingReceivedTotal:"7584.06",expectedRevision:unknown.revision},client);
+ for(const amount of ["0","-1","1.001","NaN","500.01"])assert.throws(()=>fundingReceiptEdit(first,{itemId:"bonus-pool",amount,reference:"Transfer"}));
+ assert.throws(()=>fundingReceiptEdit(first,{itemId:"absent",amount:"1",reference:"Transfer"}),/Choose/);
+ assert.throws(()=>fundingReceiptEdit(first,{itemId:"bonus-pool",amount:"1",reference:""}),/reference/);assert.equal(await cap(),"7584.06");assert.equal(await audits(),2);
+});
+test("receipt form authorizes before decoding and rolls both totals back when audit fails",async()=>{
+ const first=await runGmgFundingMutation({...input,promiseItems,fundingReceivedTotal:"7584.06"},client),form=new FormData();
+ form.set("intent","receive");form.set("expectedRevision",first.revision!);form.set("itemId","bonus-pool");form.set("receiptAmount","500");form.set("reference","Transfer 123");
+ const deps={authorize:async()=>({actorLabel:"Jath",actorUserId:"owner"}),save:async(edit:FundingMutation)=>runGmgFundingMutation(edit,client),invalidate(){}};
+ assert.deepEqual(await runGmgFundingFormAction(form,{...deps,authorize:async()=>{throw Error("Owner access required");}}),{ok:false,error:"Owner access required"});
+ await pg.exec("ALTER TABLE admin_activity_log ADD CONSTRAINT reject_receipt CHECK(false) NOT VALID");
+ assert.equal((await runGmgFundingFormAction(form,deps)).ok,false);assert.equal(await cap(),"7584.06");assert.equal((await getGmgFunding(db)).outstandingAmount,"2090.00");
+});
 
 test("itemized rows validate shape, identities, bounds, receipt limits and sum overflow before writing", async () => {
   const row = promiseItems[0];

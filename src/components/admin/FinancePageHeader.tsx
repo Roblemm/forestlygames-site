@@ -1,15 +1,12 @@
-import Link from "next/link";
-import { formatUsd } from "@/lib/format-money";
-export function FinancePageHeader({owed,overdue,reviews}: {owed:number;overdue:number;reviews:number}) {
-  return <header className="space-y-5">
-    <div className="flex flex-wrap items-center justify-between gap-4">
-      <div><p className="text-xs uppercase tracking-widest text-zinc-400">Studio overview</p><h1 className="mt-2 text-3xl font-semibold text-white">Finances</h1></div>
-      <Link href="/admin/payments" className="rounded-lg bg-zinc-100 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-white">Record a payment</Link>
-    </div>
-    <div className="flex flex-wrap gap-x-6 gap-y-3 border-y border-zinc-800 py-4 text-sm text-zinc-400">
-      <Link href="/admin/commitments" className="hover:text-white">All studios owed: <strong className="font-medium text-white">{formatUsd(owed)}</strong></Link>
-      <Link href="/admin/commitments" className={`underline underline-offset-4 ${overdue > 0 ? "text-red-300 hover:text-red-200" : "text-zinc-400 hover:text-white"}`}>{overdue} overdue {overdue === 1 ? "payment" : "payments"}</Link>
-      <Link href="/admin/commitments" className={`underline underline-offset-4 ${reviews > 0 ? "text-amber-300 hover:text-amber-200" : "text-zinc-400 hover:text-white"}`}>{reviews} {reviews === 1 ? "agreement" : "agreements"} to review</Link>
-    </div>
-  </header>;
+"use client";
+import {useState} from "react";
+import {useRouter} from "next/navigation";
+import {FinanceDialog} from "./FinanceDialog";
+import {FinanceIcon} from "./FinanceIcon";
+import {paymentActionHref} from "./FinanceAttention";
+import {formatNativeMoney} from "@/lib/format-money";
+export type PaymentChoice={id:string;projectId:string;projectName:string;personLabel:string;remaining:number;currency:string;studioName:string};
+export function FinancePageHeader({bills=[],preview=false}:{owed?:number;overdue?:number;reviews?:number;bills?:PaymentChoice[];preview?:boolean}){
+ const router=useRouter(),[open,setOpen]=useState(false),[selected,setSelected]=useState("");
+ return <><header className="finance-page-header"><div><p className="finance-eyebrow">Finances</p><h1>Overview</h1><p>Know what you can spend and what needs action.</p></div><div className="finance-primary-action"><span>USD</span><div><button className="finance-button finance-button-primary" type="button" onClick={()=>setOpen(true)}><FinanceIcon name="plus"/>Record a payment</button><small>Log money already paid.</small></div></div></header>{open&&<FinanceDialog title="Record a payment" onClose={()=>setOpen(false)}><form className="finance-form" onSubmit={event=>{event.preventDefault();const row=bills.find(b=>b.id===selected);if(row&&!preview)router.push(paymentActionHref(row));}}><p className="finance-muted">Choose the bill you already paid. You’ll enter the amount, payment date, and source on the next screen.</p>{bills.length?<><label>Bill or agreement<select required data-autofocus value={selected} onChange={event=>setSelected(event.target.value)}><option value="">Choose a bill…</option>{bills.map(bill=><option key={bill.id} value={bill.id}>{bill.personLabel} · {bill.projectName} · {bill.studioName} · {formatNativeMoney(bill.remaining,bill.currency)} remaining</option>)}</select></label><div className="finance-form-actions"><button type="submit" disabled={!selected||preview} className="finance-button finance-button-primary">Continue to payment</button><button type="button" className="finance-button finance-button-secondary" onClick={()=>setOpen(false)}>Cancel</button></div></>:<p>No approved unpaid bills are currently available to record a payment against.</p>}</form></FinanceDialog>}</>;
 }

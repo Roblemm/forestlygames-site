@@ -12,12 +12,12 @@ const base:GmgKpiVisualProps={fundingReceivedVerified:true,cap:7584.06,categorie
 
 test("settings distinguishes accounting baseline and an unreceived promise",()=>{
   const html=render(<GmgFundingPanel funding={sample}/>);
-  assert.match(html,/Accounting baseline · Includes past spending/);
+  assert.match(html,/Total funded budget/);
   assert.match(html,/Needs confirmation/);
-  assert.match(html,/recent \$3,000 was received in full/);
+  assert.match(html,/Unpaid promises are excluded/);
   assert.match(html,/\$1,590\.00/);
   assert.match(html,/Not available to spend yet/);
-  assert.match(html,/Update Coffee promise/);
+  assert.match(html,/Edit promised funding/);
 });
 
 test("dashboard has one spending decision and no competing budget-used cards",()=>{
@@ -26,10 +26,10 @@ test("dashboard has one spending decision and no competing budget-used cards",()
   assert.match(html,/Available for new spending/);
   assert.match(html,/role="status">\$79\.07/);
   assert.match(html,/\$1,204\.07/);assert.match(html,/\$730\.00/);assert.match(html,/\$395\.00/);
-  assert.match(html,/Coffee still needs to send/);
+  assert.match(html,/Funding expected from Coffee/);
   assert.match(html,/aria-label="Total funded budget"/);
   assert.match(html,/\$7,584\.06/);
-  assert.match(html,/Edit total budget/);
+  assert.match(html,/Edit total/);
   assert.ok(html.indexOf('aria-label="Total funded budget"') < html.indexOf('aria-label="Spending decision"'));
   assert.match(html,/href="\/admin\/payments"[^>]*>Manage payments/);
   assert.match(html,/href="\/admin\/commitments"[^>]*>Manage work &amp; bills/);
