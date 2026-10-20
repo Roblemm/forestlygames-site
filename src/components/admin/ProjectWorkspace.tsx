@@ -245,8 +245,8 @@ function BudgetOverviewPanel({
           {stat("Planned (incl. ads)", formatUsd(overview.plannedUsd + (advertising?.adPlannedUsd ?? 0)))}
           {stat(overBudget > 0 ? "Over budget" : "Unassigned allocation", formatUsd(overBudget > 0 ? overBudget : unallocated), overBudget > 0 ? "text-amber-200" : "text-white")}
         </div>
-        <p className="text-xs leading-5 text-zinc-500">Tracked ad expenses retain this game’s allocation usage after moving to Advertising. Untracked ad cost is report-only with unknown funding and does not reduce allocation.</p>
-        <p className="text-xs leading-5 text-zinc-500">Comparison metadata: Account Default USD delivery report {formatUsd(advertising?.adReportedUsd ?? 0)}; attributed recorded native USD payments {formatUsd(advertising?.adRecordedNativeUsd ?? 0)}. The positive difference is unverified, not an unpaid bill. Cash top-ups and delivered spend can cover different periods.</p>
+<details className="text-xs text-zinc-400"><summary>Ads & calculation notes</summary>        <p className="text-xs leading-5 text-zinc-500">Tracked ad expenses retain this game’s allocation usage after moving to Advertising. Untracked ad cost is report-only with unknown funding and does not reduce allocation.</p>
+        <p className="text-xs leading-5 text-zinc-500">Comparison metadata: Account Default USD delivery report {formatUsd(advertising?.adReportedUsd ?? 0)}; attributed recorded native USD payments {formatUsd(advertising?.adRecordedNativeUsd ?? 0)}. The positive difference is unverified, not an unpaid bill. Cash top-ups and delivered spend can cover different periods.</p></details>
         <OpsShowDetails summary={`Show ${SECTION_TITLES.budgetDetails.toLowerCase()}`}>
           <div className="space-y-4 pt-2">
             <div>
@@ -294,7 +294,7 @@ function OpsSummaryPanel({ project, overview }: { project: ProjectWorkspaceProje
       {project.notes?.trim() ? (
         <div className="mt-4 rounded-lg border border-zinc-800 bg-zinc-950/50 px-3 py-2">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500">Project notes</p>
-          <p className="mt-1 whitespace-pre-wrap text-sm text-zinc-400">{project.notes}</p>
+          <details className="mt-2"><summary className="text-xs text-zinc-400">Read notes</summary><p className="mt-3 whitespace-pre-wrap text-sm text-zinc-400">{project.notes}</p></details>
         </div>
       ) : null}
     </div>

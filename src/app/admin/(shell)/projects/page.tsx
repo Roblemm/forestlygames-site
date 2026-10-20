@@ -23,7 +23,6 @@ import {
   HELP,
   PAGE_TITLES,
   QUICK_ACTIONS,
-  SECTION_TITLES,
 } from "@/lib/ops/ui-copy";
 
 export const dynamic = "force-dynamic";
@@ -362,18 +361,19 @@ async function ProjectsPageContent({
 
       <ProjectSortControls sortMode={sortMode} studioFilter={studioFilter} includeArchived={includeArchived} />
 
-      <ProjectsList projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} canManageProjects={canManageProjects} />
+      <ProjectsList projects={games.filter(p=>p.status!=="Cancelled")} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} canManageProjects={canManageProjects} />
+      {games.some(p=>p.status==="Cancelled")&&<OpsShowDetails summary={`Cancelled games (${games.filter(p=>p.status==="Cancelled").length})`} className="mt-6"><ProjectsList projects={games.filter(p=>p.status==="Cancelled")} emptyMessage="No cancelled games." sortMode={sortMode} canManageProjects={canManageProjects}/></OpsShowDetails>}
 
       <OpsShowDetails summary="Show as table" className="mt-6">
         <ProjectsTable projects={games} emptyMessage={EMPTY_STATES.noGames} sortMode={sortMode} />
       </OpsShowDetails>
 
       {overhead.length > 0 ? (
-        <section className="mt-10">
-          <h3 className="mb-2 text-base font-semibold text-white">{SECTION_TITLES.internalCosts}</h3>
-          <p className="mb-3 text-sm text-zinc-500">Studio costs not tied to a specific game.</p>
+        <details className="hq-disclosure mt-10"><summary>🧰 Internal costs</summary><div className="hq-disclosure-body">
+
+
           <ProjectsList projects={overhead} emptyMessage="No internal cost buckets." sortMode={sortMode} canManageProjects={canManageProjects} />
-        </section>
+        </div></details>
       ) : null}
 
     </>

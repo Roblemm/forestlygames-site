@@ -8,7 +8,7 @@ export function FinanceDialog({title,onClose,children,pending=false,dark=false}:
   useEffect(()=>{close.current=onClose;busy.current=pending;},[onClose,pending]);
   useEffect(()=>{
     const previous=document.activeElement as HTMLElement|null,overflow=document.body.style.overflow;
-    const siblings=Array.from(document.body.children).filter(el=>el!==root.current) as HTMLElement[];
+    const siblings=Array.from(document.body.children).filter(el=>!root.current||!el.contains(root.current)) as HTMLElement[];
     const prior=siblings.map(el=>el.inert);siblings.forEach(el=>{el.inert=true;});document.body.style.overflow="hidden";
     const focusable=()=>Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex="0"]')??[]).filter(el=>el.getClientRects().length>0);
     (panel.current?.querySelector<HTMLElement>('[data-autofocus]')??panel.current)?.focus();

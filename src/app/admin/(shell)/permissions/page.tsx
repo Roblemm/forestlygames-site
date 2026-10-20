@@ -1,3 +1,4 @@
+import {OpsPageHeader} from "@/components/admin/ops-ui/OpsPageHeader";
 import { redirect } from "next/navigation";
 
 import {
@@ -69,16 +70,8 @@ export default async function AdminPermissionsPage() {
 
   return (
     <div className="space-y-8">
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-950/45 p-6">
-        <h1 className="text-2xl font-semibold text-white">Permissions</h1>
-        <p className="mt-2 max-w-3xl text-sm text-zinc-400">
-          Add admins by Discord ID, choose whether they are program managers or project managers, and preview the
-          dashboard from their view.
-        </p>
-        <p className="mt-2 max-w-3xl text-sm text-zinc-500">
-          Project managers automatically become the lead shown on any project you assign them here.
-        </p>
-      </section>
+      <OpsPageHeader title="Permissions" helpTitle="Access & project leads" helpBody="Add admins by Discord ID, choose their role and preview their view. Project managers become the lead on their assigned games."/>
+
 
       <section className="rounded-2xl border border-zinc-800 bg-zinc-950/35 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

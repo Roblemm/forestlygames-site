@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {FinanceEvidence} from "./FinanceEvidence";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 
@@ -138,39 +139,36 @@ export function AdvertisingPanel({ data }: { data: Dashboard }) {
   const expenses = data.expenses.filter((expense) => studio === "all" || data.projects.find((project) => project.id === expense.expenseProjectId)?.studioId === studio);
 
   return (
-    <div className="space-y-7">
-      <div className="rounded-2xl border border-amber-300/20 bg-amber-300/[0.045] px-5 py-4 text-sm leading-6 text-amber-100/85">
-        Reported advertising costs are attributed to games with <strong className="font-semibold text-amber-100">unknown funding</strong>. They are excluded from existing budget totals and do not establish a funding or repayment obligation. Confirmed payments and their funding details are tracked separately below.
-      </div>
+    <div className="space-y-7 hq-advertising">
+      <div className="hq-stat-grid"><div className="hq-stat" data-tone="plans"><span>📣 Reported delivery</span>{Object.entries(totals).map(([unit,value])=><strong key={unit}>{money(value,unit)}</strong>)}<details><summary>Report-only · funding unknown</summary><p>These delivery reports are excluded from existing budget totals. Funding and payment records are tracked separately.</p></details></div><div className="hq-stat" data-tone="bills"><span>💸 Recorded expenses</span><strong>{expenses.length}</strong><small>Expense records</small></div><div className="hq-stat"><span>🎮 Games in this view</span><strong>{rows.length}</strong></div></div>
 
-      <section className={sectionClass} aria-labelledby="advertising-budgets-title">
+      <details className="hq-disclosure"><summary>Studio advertising budgets</summary><div className="hq-disclosure-body">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div><p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300/80">Studio budgets</p><h2 id="advertising-budgets-title" className="mt-1 text-lg font-semibold text-white">Advertising</h2></div>
           <p className="text-xs text-zinc-500">Separate from Overhead</p>
         </div>
         {data.budgets.length ? <div className="mt-4 flex flex-wrap gap-2">{data.budgets.map((budget) => <span key={budget.id} className="rounded-lg border border-emerald-300/15 bg-emerald-300/5 px-3 py-2 text-sm text-emerald-100">{budget.studioName}<span className="mx-2 text-zinc-600">/</span>{budget.name}</span>)}</div> : <p className="mt-3 text-sm text-zinc-500">No Advertising budgets have been created yet.</p>}
-      </section>
+      </div></details>
 
-      <section className={sectionClass} aria-labelledby="reset-title">
+      <details className="hq-disclosure"><summary>Reset agreement</summary><div className="hq-disclosure-body">
         <h2 id="reset-title" className="text-lg font-semibold text-white">Agreed funding baseline</h2>
         {data.baseline ? <div className="mt-3 space-y-2 text-sm leading-6 text-zinc-400">
           <p>Funding-period cutoff: <strong className="text-zinc-100">{date(data.baseline.cutoffAt)}</strong></p>
-          <p className="whitespace-pre-wrap text-zinc-200">{data.baseline.agreedPosition}</p>
-          {data.baseline.notes ? <p className="whitespace-pre-wrap">{data.baseline.notes}</p> : null}
+          <FinanceEvidence text={data.baseline.agreedPosition} label="Original agreement"/>
+          {data.baseline.notes ? <FinanceEvidence text={data.baseline.notes} label="Source note"/> : null}
           {data.baseline.sourceUrl && /^https?:\/\//i.test(data.baseline.sourceUrl) ? <a href={data.baseline.sourceUrl} target="_blank" rel="noreferrer" className="inline-block text-emerald-300 underline decoration-emerald-300/30 underline-offset-4">View reset evidence ↗</a> : null}
         </div> : <p className="mt-3 text-sm text-zinc-500">No agreed funding baseline is recorded. A funding balance will not be inferred from report totals.</p>}
-      </section>
+      </div></details>
 
-      <section aria-labelledby="expense-ledger-title">
+      <details className="hq-disclosure"><summary>💸 Recorded advertising expenses · {expenses.length}</summary><div className="hq-disclosure-body">
         <h2 id="expense-ledger-title" className="text-lg font-semibold text-white">Recorded advertising expenses</h2>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-zinc-500">Actual recorded payments and existing approved or planned costs live in each studio’s Advertising ledger. Original game attribution keeps its tracked allocation usage. Delivery reports below are separate evidence with unknown funding.</p>
-        <p className="mt-3 rounded-xl border border-amber-300/15 bg-amber-300/[0.035] px-4 py-3 text-sm leading-6 text-zinc-400"><Link href="/admin/reconciliation" className="text-amber-200 underline decoration-amber-200/30 underline-offset-4">Review bank ad charges awaiting studio / game allocation</Link>. Unmatched Roblox Ads debits remain bank evidence until their allocation is confirmed. Cash charges may fund an ad-account balance; they are separate from reported ad delivery and are not automatically another expense here.</p>
+        <Link href="/admin/reconciliation" className="hq-chip">Review bank charges ↗</Link>
         <div className="mt-4 overflow-x-auto rounded-2xl border border-white/10 bg-zinc-950/40"><table className="w-full min-w-[800px] text-left text-sm"><thead className="border-b border-white/10 bg-white/[0.025] text-[10px] uppercase tracking-wider text-zinc-500"><tr>{["Cost", "Studio / game", "Status", "Recorded paid", "Approved unpaid", "Planned unpaid"].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-white/[0.06]">{expenses.map((expense) => <tr key={expense.commitmentId} className="align-top text-zinc-300"><td className="px-4 py-4"><Link className="font-medium text-white hover:text-emerald-300" href={`/admin/commitments?project=${expense.expenseProjectId}&edit=${expense.commitmentId}`}>{expense.label}</Link>{expense.evidence ? <details className="mt-2 max-w-xs"><summary className="w-fit cursor-pointer text-xs text-zinc-400 hover:text-emerald-300">Source details</summary><p className="mt-2 whitespace-pre-wrap break-words text-xs text-zinc-500">{expense.evidence}</p></details> : null}</td><td className="px-4 py-4">{expense.studioName}<p className="mt-1 text-xs text-zinc-500">{expense.gameProjectName ?? "Unallocated game"}</p></td><td className="px-4 py-4 text-xs">{expense.status}</td><td className="px-4 py-4 tabular-nums text-rose-300">{money(expense.paid, expense.currency)}</td><td className="px-4 py-4 tabular-nums">{money(expense.approved, expense.currency)}</td><td className="px-4 py-4 tabular-nums">{money(expense.planned, expense.currency)}</td></tr>)}{!expenses.length ? <tr><td colSpan={6} className="px-4 py-10 text-center text-zinc-500">No costs in the Advertising expense ledgers yet.</td></tr> : null}</tbody></table></div>
-      </section>
+      </div></details>
 
       <section aria-labelledby="game-costs-title">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
-          <div><h2 id="game-costs-title" className="text-lg font-semibold text-white">Reported game costs</h2><p className="mt-1 text-sm text-zinc-500">One report view at a time. Native currencies and ad credits stay separate.</p></div>
+          <div><h2 id="game-costs-title" className="text-lg font-semibold text-white">Reported game costs</h2></div>
           <div className="flex flex-wrap gap-3">
             <label className="text-xs text-zinc-400">Studio<select className={fieldClass} value={studio} onChange={(event) => setStudio(event.target.value)}><option value="all">All studios</option><option value="unassigned">Unassigned</option>{data.studios.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             <label className="text-xs text-zinc-400">Currency / unit<select className={fieldClass} value={currency} onChange={(event) => setCurrency(event.target.value)}><option value="all">All units</option>{currencies.map((unit) => <option key={unit}>{unit}</option>)}</select></label>
@@ -184,7 +182,7 @@ export function AdvertisingPanel({ data }: { data: Dashboard }) {
             <thead className="border-b border-white/10 bg-white/[0.025] text-[10px] uppercase tracking-wider text-zinc-500"><tr><th className="px-4 py-3">Game / report source</th><th className="px-4 py-3">Studio</th><th className="px-4 py-3">Funding</th><th className="px-4 py-3 text-right">Reported cost</th></tr></thead>
             <tbody className="divide-y divide-white/[0.06]">
               {rows.map((game) => <tr key={`${game.sourceAccountId}:${game.universeId}:${game.currency}:${game.reportView}`} className="align-top text-zinc-300">
-                <td className="px-4 py-4"><p className="font-medium text-white">{game.projectId ? <Link className="hover:text-emerald-300" href={`/admin/projects/${game.projectId}`}>{game.projectName ?? game.label}</Link> : game.label}</p><p className="mt-1 text-xs text-zinc-500">{game.label} · Universe {game.universeId}</p><p className="mt-1 max-w-sm break-all text-[11px] text-zinc-600">{game.sourceAccountId} · {game.reportView}</p><GameMapping game={game} projects={data.projects} studios={data.studios} /></td>
+                <td className="px-4 py-4"><p className="font-medium text-white">{game.projectId ? <Link className="hover:text-emerald-300" href={`/admin/projects/${game.projectId}`}>{game.projectName ?? game.label}</Link> : game.label}</p><details className="mt-2"><summary className="text-xs text-zinc-400">Source & assignment</summary><p className="mt-2 text-xs text-zinc-400">{game.label} · Universe {game.universeId}</p><p className="mt-2 max-w-sm break-all text-xs text-zinc-400">{game.sourceAccountId} · {game.reportView}</p><GameMapping game={game} projects={data.projects} studios={data.studios} /></details></td>
                 <td className="px-4 py-4">{game.studioName ?? "Unassigned"}</td><td className="px-4 py-4"><span className="rounded-md border border-amber-300/15 bg-amber-300/5 px-2 py-1 text-xs text-amber-200">{game.fundingLabel || "Unknown"}</span></td><td className="px-4 py-4 text-right font-medium tabular-nums text-emerald-200">{money(amount(game), game.currency)}</td>
               </tr>)}
               {!rows.length ? <tr><td colSpan={4} className="px-4 py-12 text-center text-zinc-500">No reported advertising costs in this view.</td></tr> : null}
@@ -192,17 +190,17 @@ export function AdvertisingPanel({ data }: { data: Dashboard }) {
           </table>
           {rows.length ? <div className="flex flex-wrap justify-end gap-x-6 gap-y-2 border-t border-white/10 px-4 py-4 text-sm"><span className="text-zinc-500">Reported totals</span>{Object.entries(totals).map(([unit, total]) => <span key={unit} className="tabular-nums text-emerald-200">{money(total, unit)}</span>)}{rows.some((game) => amount(game) == null) ? <span className="text-xs text-zinc-500">Unavailable amounts excluded</span> : null}</div> : null}
         </div>
-        <p className="mt-3 text-xs leading-5 text-zinc-500">{data.sourceVarianceNote} Period comparisons use the cutoff date as a reporting boundary; they do not imply a funding agreement for other studios. A dash means the period amount is unavailable.</p>
+        <details className="mt-3 text-xs text-zinc-400"><summary>Report comparison notes</summary><p className="mt-3">{data.sourceVarianceNote} A dash means the period amount is unavailable. Cutoff dates are reporting boundaries.</p></details>
       </section>
 
-      <section aria-labelledby="funding-title">
+      <details className="hq-disclosure"><summary>Payment funding details · {payments.length}</summary><div className="hq-disclosure-body">
         <h2 id="funding-title" className="text-lg font-semibold text-white">Payments since the cutoff</h2>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-zinc-500">Review the payer, account, and evidence for payments already recorded after the cutoff. Saving here only adds funding metadata; it never creates another payment.</p>
         <div className="mt-4 space-y-3">
           {payments.map((payment) => <article key={payment.id} className={sectionClass}><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-sm font-medium text-white">{payment.personLabel}</h3><p className="mt-1 text-xs text-zinc-500">{payment.projectName} · {payment.studioName} · {date(payment.paidAt, "America/Indianapolis")} · {payment.method ?? "Payment method unknown"}</p><p className="mt-2 text-sm text-zinc-400">Payer: <span className="capitalize text-zinc-200">{payment.paidBy ?? "unknown"}</span> · Account: {payment.accountLabel ?? "Unknown"}</p></div><p className="text-sm font-medium tabular-nums text-zinc-200">{money(payment.amount, payment.currency)}</p></div><PaymentFunding payment={payment} /></article>)}
           {!payments.length ? <p className={`${sectionClass} text-sm text-zinc-500`}>{data.baseline ? "No recorded payments since the cutoff in this studio view." : "Record an agreed funding baseline before reviewing payments since the cutoff."}</p> : null}
         </div>
-      </section>
+      </div></details>
     </div>
   );
 }

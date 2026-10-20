@@ -91,7 +91,7 @@ export function CommitmentsPanel({
   const [payTarget, setPayTarget] = useState<CommitmentAdminListRow | null>(() => rows.find(row=>row.id===initialPayId&&commitmentStatusAllowsPay(row.status)&&toNum(row.amount)>row.totalPaid)??null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [owedFilter, setOwedFilter] = useState<OwedFilter>("all");
+  const [owedFilter, setOwedFilter] = useState<OwedFilter>("owed");
   const [sortKey, setSortKey] = useState<SortKey>("openFirst");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
 
@@ -252,7 +252,7 @@ export function CommitmentsPanel({
           {FILTER_LABELS.unpaidFirst}{sortKey === "openFirst" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
         </button>
         {sortKey === "openFirst" && sortDir === "asc" ? (
-          <span className="text-xs text-zinc-600">Still owe on top; overdue rows are highlighted.</span>
+          <span className="text-xs text-zinc-600"></span>
         ) : null}
       </div>
       {deleteError ? (
@@ -448,7 +448,7 @@ export function CommitmentsPanel({
                     <td className="align-top px-2 py-2.5">
                       <CommitmentStatusPill status={r.status} />
                     </td>
-                    <td className="align-top px-2 py-2.5 text-center text-zinc-500">{r.agreementNeedsReview ? "⚠" : "—"}</td>
+                    <td className="align-top px-2 py-2.5 text-center text-zinc-500">{r.agreementNeedsReview && canPay ? "⚠" : "—"}</td>
                     <td className="align-top px-2 py-2.5 text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
                         <button

@@ -32,7 +32,7 @@ export default async function AdminSettingsPage() {
   ]);
 
   const budgetTotals=gmg?studioOverviewTotals(gmg.categories,gmg.remainingGameReservations):null;
-  const allocated=budgetTotals?(cents(budgetTotals.paid)+cents(budgetTotals.owed)+cents(budgetTotals.future))/100:undefined;
+  const allocated=budgetTotals?(cents(budgetTotals.paid)+cents(budgetTotals.owed)+cents(budgetTotals.future)+cents(gmg?.scheduledOverhead??0))/100:undefined;
   const coffeePaidSource = gmg?.coffeePaidSourceAccount ?? "";
   const accountOptions = ledgerAccounts.map((a) => a.accountName);
 
@@ -48,12 +48,11 @@ export default async function AdminSettingsPage() {
 
       <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
         <h2 className="text-lg font-semibold text-white">PartnerStudio studio budget</h2>
-        <p className="mt-1 text-sm text-zinc-400">Received funding sets the studio budget. Coffee’s unpaid promise stays separate.</p>
+
         <div className="mt-5"><GmgFundingPanel funding={funding} budgetUsed={allocated}/></div>
       </section>
 
-      <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
-        <h2 className="text-lg font-semibold text-white">Coffee payouts account</h2>
+      <details className="hq-disclosure"><summary>☕ Coffee payout account</summary><div className="hq-disclosure-body">
         <p className="mt-1 text-sm text-zinc-500">Which account name counts as Coffee paid on the PartnerStudio budget board.</p>
         <form action={updateCoffeePaidSourceAction} className="mt-4 flex max-w-xl flex-col gap-3 sm:flex-row sm:items-end">
           <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-zinc-400">
@@ -82,10 +81,9 @@ export default async function AdminSettingsPage() {
             {gmg ? ` Current cap: ${gmgBudgetTitle(formatUsd(gmg.cap))}.` : null}
           </p>
         </OpsShowDetails>
-      </section>
+      </div></details>
 
-      <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
-        <h2 className="text-lg font-semibold text-white">Funding sources</h2>
+      <details className="hq-disclosure"><summary>🏦 Funding sources</summary><div className="hq-disclosure-body">
         <p className="mt-1 text-sm text-zinc-500">Pools attributed on projects (e.g. Maple Demo Fund, internal).</p>
         {fundingSources.length > 0 ? (
           <ul className="mt-4 space-y-2 text-sm text-zinc-300">
@@ -114,7 +112,7 @@ export default async function AdminSettingsPage() {
             </button>
           </div>
         </form>
-      </section>
+      </div></details>
     </div>
   );
 }

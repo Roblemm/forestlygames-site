@@ -31,9 +31,7 @@ export async function ReleaseTimelineSection({ year }: { year: number }) {
     <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
       <div className="mb-4">
         <h2 className="text-lg font-semibold text-white">Release timeline ({year})</h2>
-        <p className="mt-1 text-sm text-zinc-500">
-          Green bars are actual releases; purple bars are planned target deadlines for unreleased projects.
-        </p>
+        <details className="mt-2 text-xs text-zinc-400"><summary>Chart key</summary><p>Green bars are actual releases; purple bars are planned target deadlines for unreleased projects.</p></details>
       </div>
       <ReleaseTimelineChart monthly={data.monthly} />
       {scheduledProjects.length > 0 ? (
@@ -77,9 +75,7 @@ export async function MonthlySpendSection({ year }: { year: number }) {
     <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
       <div className="mb-4">
         <h2 className="text-lg font-semibold text-white">Monthly spending ({year})</h2>
-        <p className="mt-1 text-sm text-zinc-500">
-          Recorded payments by project, stacked per month. Overhead projects are excluded.
-        </p>
+        <details className="mt-2 text-xs text-zinc-400"><summary>What counts?</summary><p>Recorded payments by project, stacked per month. Overhead projects are excluded.</p></details>
       </div>
       <MonthlySpendChart data={data} />
       {data.series.length > 0 ? (
@@ -134,10 +130,8 @@ export async function UnreleasedActiveSpanSection() {
     <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-6">
       <div className="mb-4">
         <h2 className="text-lg font-semibold text-white">Active time (unreleased)</h2>
-        <p className="mt-1 text-sm text-zinc-500">
-          Days since project start date, or creation date when start is not set. Excludes released and cancelled
-          projects.
-        </p>
+        <details className="mt-2 text-xs text-zinc-400"><summary>Calculation</summary><p>Days since project start date, or creation date when start is not set. Excludes released and cancelled
+          projects.</p></details>
       </div>
       <UnreleasedActiveSpanChart projects={projects} />
       {sorted.length > 0 ? (

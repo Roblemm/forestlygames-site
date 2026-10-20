@@ -9,13 +9,13 @@ import type {FlowBreakdown,FlowBreakdownRow} from "@/lib/budget/flow-breakdown";
 import {FinanceExpenseBreakdown} from "./FinanceExpenseBreakdown";
 import {FinanceIcon} from "./FinanceIcon";
 
-export function FinanceCashAllocation({cash,owed,reserved,available,unknown,bankStatementDate,breakdown,fallbackCategories=[],remainingReservations=0,funded,paidTotal}:{funded?:number;paidTotal?:number;breakdown?:FlowBreakdown;fallbackCategories?:Array<{label:string;approved:number;planned:number}>;remainingReservations?:number;cash:number;owed:number;reserved:number;available:number;unknown:boolean;bankStatementDate?:string|null}){
+export function FinanceCashAllocation({cash,owed,reserved,available,unknown,bankStatementDate,breakdown,fallbackCategories=[],remainingReservations=0,funded,paidTotal,scheduledOverhead=0}:{scheduledOverhead?:number;funded?:number;paidTotal?:number;breakdown?:FlowBreakdown;fallbackCategories?:Array<{label:string;approved:number;planned:number}>;remainingReservations?:number;cash:number;owed:number;reserved:number;available:number;unknown:boolean;bankStatementDate?:string|null}){
  const [selected,setSelected]=useState<string|null>(null),[opened,setOpened]=useState<string|null>(null),[active,setActive]=useState<string|null>(null),id=useId().replaceAll(":","");
  const nodeRefs=useRef<Record<string,HTMLButtonElement|null>>({}),openerRef=useRef<HTMLButtonElement|null>(null);
  function closeInspector(){(openerRef.current??nodeRefs.current[selected??""])?.focus();setSelected(null);}
  const health=cashHealth(cash,available,unknown),normal=!unknown&&cash>0&&available>=0,shortfall=!unknown&&available<0;
  const parts=[
-  {id:"bills",label:"Bills",icon:"agreements",amount:owed,color:"#f58177",detail:"Approved bills still to pay. This money is already committed.",action:"Review bills",href:"/admin/commitments"},
+  {id:"bills",label:scheduledOverhead>0?"Bills & upcoming":"Bills",icon:"agreements",amount:owed,color:"#f58177",detail:"Approved bills still to pay. This money is already committed.",action:"Review bills",href:"/admin/commitments"},
   {id:"plans",label:"Reserved",icon:"lock",amount:reserved,color:"#af8de9",detail:"Set aside for planned costs and unspent game budgets. This money is still in the account.",action:"View budgets & plans",href:"#budget-details"},
   {id:"left",label:shortfall?"Shortfall":"Left",icon:"wallet",amount:Math.abs(available),color:shortfall?"#ed6477":"#cdf065",detail:shortfall?"Existing bills and plans exceed recorded cash. Coffee’s unreceived funding is excluded.":"Cash left after unpaid bills and reserved plans. Coffee’s unreceived funding is excluded.",action:"Check bank records",href:"/admin/reconciliation"},
  ];

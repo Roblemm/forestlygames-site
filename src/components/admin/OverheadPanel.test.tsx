@@ -1,3 +1,4 @@
+import {AppRouterContext,type AppRouterInstance} from "next/dist/shared/lib/app-router-context.shared-runtime";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,7 +12,7 @@ const data: OverheadDashboardData = {
 };
 
 test("undated open costs remain visible while ambiguous projections are unavailable and excluded", () => {
-  const html = renderToStaticMarkup(<OverheadPanel data={data} />);
+  const html = renderToStaticMarkup(<AppRouterContext.Provider value={{push(){}} as unknown as AppRouterInstance}><OverheadPanel data={data} /></AppRouterContext.Provider>);
   assert.match(html, /200\.00 USD/);
   assert.match(html, /Included above, without a due date/);
   assert.match(html, /Unavailable/);
@@ -23,7 +24,7 @@ test("undated open costs remain visible while ambiguous projections are unavaila
 });
 
 test("native overhead currencies remain separate and missing ledger amounts are not invented", () => {
-  const html = renderToStaticMarkup(<OverheadPanel data={{ ...data, commitments: [], schedules: [{ ...data.schedules[0], currency: "ROBUX", amount: "500.00", commitmentId: null }] }} />);
+  const html = renderToStaticMarkup(<AppRouterContext.Provider value={{push(){}} as unknown as AppRouterInstance}><OverheadPanel data={{ ...data, commitments: [], schedules: [{ ...data.schedules[0], currency: "ROBUX", amount: "500.00", commitmentId: null }] }} /></AppRouterContext.Provider>);
   assert.match(html, /500\.00 ROBUX/);
   assert.match(html, /No open overhead commitments/);
   assert.match(html, /No recorded payments in this horizon/);

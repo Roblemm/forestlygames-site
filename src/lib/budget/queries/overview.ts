@@ -1,3 +1,6 @@
+import {getOverheadDashboardData} from "./overhead";
+import {upcomingOverheadBills} from "../overhead-bills";
+import {robuxToUsdRate} from "../currency";
 import {needsAgreementReview} from "../agreement-review";
 import {buildFlowBreakdown,type FlowBreakdown} from "../flow-breakdown";
 import { paymentAmountUsdSql, amountToUsdSql } from "@/lib/budget/currency-sql";
@@ -20,6 +23,7 @@ import { getBudgetSettingsMap } from "@/lib/budget/queries/reference";
 import {studioToday,calendarDaysAfter} from "../finance-dates";
 
 export type GmgKpis = {
+  scheduledOverhead:number;
   remainingGameReservations: number;
   flowBreakdown: FlowBreakdown;
   approvedUnpaid: number;
@@ -104,7 +108,9 @@ export async function getGmgKpis(db: Db = getDb()): Promise<GmgKpis | null> {
     const own = summarizeLines(gameLines.filter(line => line.project_id === project.id)), ad = advertising[project.id];
     return { id:project.id,name:project.name,budget: toNumber(project.budget), paid: own.paid + (ad?.adPaidUsd ?? 0), approved: own.approved + (ad?.adApprovedUsd ?? 0), planned: own.planned + (ad?.adPlannedUsd ?? 0) };
   });
-  const remainingGameReservations=remainingReservations(allocations),flowBreakdown=buildFlowBreakdown(lines,allocations);
+  const overheadData=await getOverheadDashboardData(db),scheduledRows=upcomingOverheadBills(overheadData,new Set(overheadData.projects.filter(p=>p.studioId===gmg.id).map(p=>p.id)),robuxToUsdRate(settings.robux_to_usd));
+  const scheduledOverhead=scheduledRows.reduce((n,r)=>n+cents(r.amount),0)/100;
+  const remainingGameReservations=remainingReservations(allocations),flowBreakdown=buildFlowBreakdown(lines,allocations);flowBreakdown.bills.push(...scheduledRows);
   const excessPayments = lines.filter(line => cents(line.paid) > cents(line.amount)).map(line => ({
     id:line.id,projectId:line.project_id,projectName:line.project_name,
     person:parseCommitmentPersonSlot(line.label).displayPrimary,
@@ -118,7 +124,7 @@ export async function getGmgKpis(db: Db = getDb()): Promise<GmgKpis | null> {
 
   return {
     cap,
-    remainingGameReservations,flowBreakdown,
+    scheduledOverhead,remainingGameReservations,flowBreakdown,
     approvedUnpaid: totals.approved, plannedUnpaid: totals.planned, overpaid: excessPayments.reduce((sum,row)=>sum+cents(row.excess),0)/100, excessPayments, categories,
     paidAllSourcesSoFar: paid,
     coffeePaidSoFar: coffeePaid,

@@ -10,7 +10,7 @@ function render(child:React.ReactNode){return renderToStaticMarkup(<AppRouterCon
 const sample:GmgFunding={promisedAmount:"1590.00",receivedAmount:"0.00",outstandingAmount:"1590.00",promiseItems:[{id:"reset",label:"Agreed reset carry-forward",promisedAmount:"1590.00",receivedAmount:"0.00",notes:"Historical funding position confirmed by owner"}],notes:"Carry-forward confirmed by owner",source:"Owner",fundingReceivedTotal:null,fundingReceivedVerifiedAt:null,reconciliation:null,revision:null};
 const base:GmgKpiVisualProps={fundingReceivedVerified:true,cap:7584.06,categories:[{label:"Work",paid:6379.99,approved:730,planned:225,total:7334.99}],remainingGameReservations:170,coffeePaidSoFar:0,budgetedGamesUsd:0,unallocatedToGames:0,leftAfterCoffeePayouts:0,leftAfterProjectBudgets:0,leftAfterDetailedCommitments:0,paidAllSourcesSoFar:6379.99,coffeePaidSourceConfigured:false,approvedUnpaid:730,plannedUnpaid:225,overpaid:0};
 test("settings retains baseline and promise editing",()=>{
- const html=render(<GmgFundingPanel funding={sample}/>);assert.match(html,/Total funded budget/);assert.match(html,/Needs confirmation/);assert.match(html,/Unpaid promises are excluded/);assert.match(html,/Not available to spend yet/);assert.match(html,/Edit promised funding/);
+ const html=render(<GmgFundingPanel funding={sample}/>);assert.match(html,/Total funded budget/);assert.match(html,/Needs confirmation/);assert.match(html,/Unpaid promises are excluded/);assert.match(html,/Not included in cash until received/);assert.match(html,/Edit promised funding/);
 });
 test("overview replaces summary cards and percentages with one flow and keeps budget editing in footer",()=>{
  const props={...base,funding:{...sample,fundingReceivedTotal:"7584.06"},hideDetails:true};
@@ -50,4 +50,10 @@ test("released allocations and newly received funds update the headline while th
  const props={...base,remainingGameReservations:0,funding};
  const html=render(<><GmgKpiVisualBoard {...props}/><GmgBudgetFooter {...props}/></>);
  assert.match(html,/Left after bills &amp; plans/);assert.equal(html.split('$749.07').length-1,2);assert.match(html,/\$1,704\.07/);assert.match(html,/\$7,334\.99/);assert.match(html,/\$8,084\.06/);assert.match(html,/\$7,584\.06/);assert.match(html,/Historical snapshot/);assert.match(html,/Cash-reconciled baseline/);
+});
+
+test("next month overhead reduces available cash without presenting unapproved estimates as debt",()=>{
+ const props={...base,cap:7784.06,funding:{...sample,fundingReceivedTotal:"7784.06"},categories:[{label:"Work",paid:6579.99,approved:780,planned:0,total:7359.99}],remainingGameReservations:0,scheduledOverhead:150};
+ const html=render(<><GmgKpiVisualBoard {...props}/><GmgBudgetFooter {...props}/></>);
+ assert.equal(html.split('$274.07').length-1,2);assert.match(html,/\$1,204\.07/);assert.match(html,/Bills &amp; upcoming/);assert.match(html,/\$930\.00/);assert.match(html,/Scheduled · not approved/);assert.match(html,/Total held/);assert.doesNotMatch(html,/Total owed: <strong>\$930/);assert.match(html,/\$7,509\.99/);assert.match(html,/\$7,784\.06/);
 });
