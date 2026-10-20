@@ -25,6 +25,8 @@ test("dashboard has one spending decision and no competing budget-used cards",()
   assert.equal((html.match(/aria-label="Spending decision"/g)??[]).length,1);
   assert.match(html,/Available for new spending/);
   assert.match(html,/role="status">\$79\.07/);
+  assert.match(html,/Low cash buffer/);assert.match(html,/6\.6% of recorded cash is free/);
+  assert.doesNotMatch(html,/Say hi to Truboo|Stay Mad\. Plan smart/);
   assert.match(html,/\$1,204\.07/);assert.match(html,/\$730\.00/);assert.match(html,/\$395\.00/);
   assert.match(html,/Funding expected from Coffee/);
   assert.match(html,/aria-label="Total funded budget"/);
