@@ -9,7 +9,7 @@ import { cents } from "@/lib/budget/money";
 import { formatUsd } from "@/lib/format-money";
 import { AdminModalPortal } from "./AdminModalPortal";
 
-export function GmgFundingPanel({ funding, variant = "settings" }: { funding: GmgFunding; variant?: "settings" | "dashboard" }) {
+export function GmgFundingPanel({ funding, variant = "settings" }: { funding: GmgFunding; variant?: "settings" | "dashboard" | "budget-summary" }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -42,7 +42,14 @@ export function GmgFundingPanel({ funding, variant = "settings" }: { funding: Gm
   }
   const inputClass = "w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-zinc-100";
   return <>
-    <div className={variant === "dashboard" ? "h-full" : "mb-6 grid gap-3 sm:grid-cols-2"}>
+    <div className={variant === "dashboard" ? "h-full" : variant === "budget-summary" ? "" : "mb-6 grid gap-3 sm:grid-cols-2"}>
+      {variant === "budget-summary" && <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-700 bg-zinc-950/30 px-5 py-4" aria-label="Total funded budget">
+        <div>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><h3 className="text-sm font-medium text-zinc-300">Total funded budget</h3><p className="text-2xl font-semibold tabular-nums text-white">{funding.fundingReceivedTotal === null ? "Needs confirmation" : formatUsd(Number(funding.fundingReceivedTotal))}</p></div>
+          <p className="mt-1 text-xs leading-relaxed text-zinc-400">Funding received, including money already spent. Excludes Coffee’s unpaid promise.</p>
+        </div>
+        <button type="button" onClick={edit} className="rounded-lg border border-zinc-600 px-4 py-2 text-sm font-medium text-zinc-100 hover:border-emerald-300 hover:text-emerald-200">Edit total budget</button>
+      </section>}
       {variant === "settings" && <section className="rounded-xl border border-zinc-700 bg-zinc-950/30 p-5" aria-label="Total funded budget">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">Accounting baseline · Includes past spending</h3>
         <p className="mt-3 text-3xl font-semibold tabular-nums text-white">{funding.fundingReceivedTotal === null ? "Needs confirmation" : formatUsd(Number(funding.fundingReceivedTotal))}</p>
@@ -50,7 +57,7 @@ export function GmgFundingPanel({ funding, variant = "settings" }: { funding: Gm
         {funding.fundingReceivedTotal === null && <p className="mt-2 text-xs leading-relaxed text-amber-200">Confirm the cash available to PartnerStudio in Bluevine to replace the historical budget total. The recent $3,000 was received in full.</p>}
         <button type="button" onClick={edit} className="mt-4 text-sm text-emerald-200 underline underline-offset-4">Update funded budget</button>
       </section>}
-      <section className="h-full rounded-xl border border-zinc-700 bg-zinc-950/30 p-5 sm:p-7" aria-label="Coffee promise to pay">
+      {variant !== "budget-summary" && <section className="h-full rounded-xl border border-zinc-700 bg-zinc-950/30 p-5 sm:p-7" aria-label="Coffee promise to pay">
         <h3 className="text-sm font-medium text-zinc-300">Coffee still needs to send</h3>
         <p className="mt-3 text-3xl font-semibold tabular-nums text-amber-200">{formatUsd(Number(funding.outstandingAmount))}</p>
         <p className="mt-3 text-sm font-medium text-amber-200">Not available to spend yet.</p>
@@ -59,7 +66,7 @@ export function GmgFundingPanel({ funding, variant = "settings" }: { funding: Gm
         <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2"><button type="button" onClick={edit} className="text-sm text-amber-200 underline underline-offset-4">Update Coffee promise</button><button type="button" onClick={downloadStatement} className="text-xs text-zinc-300 underline underline-offset-4">Download breakdown</button></div>
         {variant === "settings" && <p className="mt-3 text-xs text-zinc-400">{formatUsd(Number(funding.receivedAmount))} received of {formatUsd(Number(funding.promisedAmount))}</p>}
         {variant === "settings" && funding.notes && <details className="mt-3 text-xs text-zinc-400"><summary className="cursor-pointer">Notes</summary><p className="mt-2 whitespace-pre-wrap leading-relaxed">{funding.notes}</p></details>}
-      </section>
+      </section>}
     </div>
     {open && <AdminModalPortal><div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]" onClick={() => {if(!pending)setOpen(false);}}>
       <div role="dialog" aria-modal="true" aria-labelledby="gmg-funding-title" className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-950 p-6 shadow-2xl" onClick={event => event.stopPropagation()}>
