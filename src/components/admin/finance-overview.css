@@ -607,3 +607,4 @@
 
 @media(max-width:730px){.finance-spending:is(.health-tight,.health-shortfall,.health-unknown,.health-healthy){padding:20px 21px 10px;}.finance-condition{padding:11px 12px;}.finance-condition strong{font-size:21px;}.finance-allocation-visual{width:145px;height:145px;}}
 @media(max-width:730px){.finance-header-copy{min-height:122px;}}
+@media(min-width:731px) and (max-width:960px){.finance-primary-action>span{display:none;}}
