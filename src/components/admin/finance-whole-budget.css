@@ -1,4 +1,16 @@
 .finance-whole-budget{color:#153640;padding:8px 0 24px;}
+.finance-cost-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 24px;padding:5px;background:#e7eee8;border-radius:14px;width:fit-content;}
+.finance-cost-tabs button{padding:11px 17px;border:1px solid transparent;border-radius:10px;color:#31535c;font-weight:750;font-size:14px;cursor:pointer;transition:transform .18s,background .18s;}
+.finance-cost-tabs button:hover{transform:translateY(-2px);background:#d8e5d8;}
+.finance-cost-tabs button[aria-pressed=true]{background:#173f48;color:#fffdf4;box-shadow:0 3px 0 #0c283422;}
+.finance-cost-tabs button:focus-visible{outline:3px solid #49766e;outline-offset:3px;}
+.finance-cost-status{background:#ede4fa;border:1px solid #c4a9e5;border-radius:20px;padding:9px 13px;color:#553879;}
+.finance-cost-caption{display:block;font-size:12px;font-weight:600;color:#536b72;margin-top:6px;line-height:1.5;}
+.finance-cost-method{margin:16px 0 0;border:1px solid #c7d6d1;border-radius:12px;padding:13px 17px;color:#31535c;font-size:13px;}
+.finance-cost-method>summary{font-weight:750;cursor:pointer;}
+.finance-cost-method p{margin:12px 0;line-height:1.7;max-width:80ch;}
+.finance-cost-method a{color:#275d55;text-decoration:underline;}
+.finance-cost-credit{padding:12px 16px;border-radius:10px;background:#f0e9f9;color:#513474;font-size:13px;}
 .finance-whole-budget>header{display:flex;gap:18px;justify-content:space-between;align-items:center;margin-bottom:18px;}
 .finance-whole-budget header span{font-size:13px;font-weight:750;}
 .finance-whole-budget h3{font-size:clamp(26px,3vw,39px);font-weight:850;letter-spacing:-1px;line-height:1.25;margin-top:8px;}

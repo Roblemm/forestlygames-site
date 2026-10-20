@@ -26,7 +26,7 @@ beforeEach(async () => {
   await pg.exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public;
     CREATE TABLE studios(id uuid PRIMARY KEY,name text,slug text,overall_cap_amount numeric,budget_policy text DEFAULT 'hard_cap');
     CREATE TABLE projects(id uuid PRIMARY KEY,name text,owning_studio_id uuid REFERENCES studios(id),project_budget_amount numeric,counts_against_studio_cap boolean,is_overhead boolean,budget_rule text DEFAULT 'normal',status text DEFAULT 'Active',archived_at timestamptz);
-    CREATE TABLE commitments(id uuid PRIMARY KEY,project_id uuid REFERENCES projects(id),amount numeric,currency text,status text,person_label text DEFAULT 'Test contractor',due_date date);
+    CREATE TABLE commitments(id uuid PRIMARY KEY,project_id uuid REFERENCES projects(id),amount numeric,currency text,status text,person_label text DEFAULT 'Test contractor',due_date date,notes text,public_code text);
     CREATE TABLE payments(id uuid PRIMARY KEY,commitment_id uuid REFERENCES commitments(id),amount numeric,status text,method text,paid_at timestamptz);
     CREATE TABLE budget_settings(key text,value text);
     INSERT INTO budget_settings VALUES('robux_to_usd','0.0035');
@@ -36,6 +36,7 @@ beforeEach(async () => {
     INSERT INTO payments VALUES('${payment}','${commitment}',50,'Recorded','Coffee''s GMG Fund','2026-09-21T04:00:00Z');
   `);
   await pg.exec(migration);
+  await pg.exec(readFileSync("drizzle/0030_overhead_planning.sql", "utf8"));
   await pg.exec(readFileSync("drizzle/0032_advertising_expenses.sql", "utf8"));
   await pg.exec(readFileSync("drizzle/0033_advertising_project_boundary.sql", "utf8"));
 });
@@ -78,6 +79,11 @@ test("centralizing real advertising preserves paid amounts and game allocation c
   assert.equal(after[project].adPaidUsd, 50); assert.equal(after[project].adApprovedUsd, 150); assert.equal(after[project].adUntrackedUsd, 950);
   assert.equal(after[project].hasUsdReport,true);assert.equal(after[project].adReportedUsd,1000);
   assert.equal((await getGmgKpis(db))?.leftAfterDetailedCommitments, afterMove?.leftAfterDetailedCommitments);
+  const flow=(await getGmgKpis(db))!.flowBreakdown;
+  assert.equal(flow.reportedAds?.find(r=>r.currency==='USD'&&r.reportView==='Default')?.amount,'1000.00');
+  assert.equal(flow.reportedAds?.[0].firstReportDate,'2026-09-21');
+  assert.equal(flow.paid?.find(r=>r.id===commitment)?.costType,'advertising');
+  assert.ok(flow.reportedAds?.every(r=>r.studioId===studio));
   await assert.rejects(pg.query("update advertising_commitment_attributions set game_project_id=$1 where commitment_id=$2", [otherProject, commitment]), /studio/);
   await assert.rejects(pg.query("update projects set owning_studio_id=$1 where id=$2", [otherStudio, project]), /studio/);
   await assert.rejects(pg.query("update projects set counts_against_studio_cap=false where id=$1", [adProject]), /cap/);
@@ -119,7 +125,8 @@ test("mapping studio constraints and immutable baseline are enforced by service 
   await addBaseline();
   await assert.rejects(pg.exec("update finance_reconciliation_baselines set agreed_position='invented approval'"), /immutable/);
   await pg.exec("update finance_reconciliation_baselines set notes='Clarification only'");
-  await pg.exec(migration); // additive migration is safely repeatable
+  await pg.exec(migration);
+  await pg.exec(readFileSync("drizzle/0030_overhead_planning.sql", "utf8")); // additive migration is safely repeatable
 });
 
 test("baseline date provides account-wide comparisons and Indianapolis business dates without assigning funding", async () => {

@@ -5,6 +5,7 @@ import type {FlowBreakdown} from '@/lib/budget/flow-breakdown';
 import {formatUsd} from '@/lib/format-money';
 import {FinanceExpenseBreakdown} from './FinanceExpenseBreakdown';
 import {FinanceIcon} from './FinanceIcon';
+import {FinanceActualCostFlow} from './FinanceActualCostFlow';
 const parts=[{key:'paid',label:'Paid',color:'#69b8b0'},{key:'bills',label:'Bills',color:'#ff9388'},{key:'reserved',label:'Reserved',color:'#b49be9'},{key:'scheduled',label:'Scheduled',color:'#f6c66e'}] as const;
 function projectPaint(g:BudgetDestination&{left?:boolean}){
  if(g.left)return '#d9f575';
@@ -12,6 +13,10 @@ function projectPaint(g:BudgetDestination&{left?:boolean}){
  return `linear-gradient(90deg,${stops.join(',')})`;
 }
 export function FinanceWholeBudgetFlow({funded,breakdown}:{funded:number|null;breakdown?:FlowBreakdown}){
+ const [view,setView]=useState<'budget'|'actual'>('budget');
+ return <div className="finance-cost-browser"><div className="finance-cost-tabs" role="group" aria-label="Budget or actual costs"><button type="button" aria-pressed={view==='budget'} onClick={()=>setView('budget')}>🧭 Budget allocations</button><button type="button" aria-pressed={view==='actual'} onClick={()=>setView('actual')}>📣 Actual costs + ads</button></div>{view==='actual'&&breakdown?<FinanceActualCostFlow breakdown={breakdown}/>:<FundedBudgetFlow funded={funded} breakdown={breakdown}/>}</div>;
+}
+function FundedBudgetFlow({funded,breakdown}:{funded:number|null;breakdown?:FlowBreakdown}){
  const id=useId(),[selected,setSelected]=useState<string|null>(null),[active,setActive]=useState<string|null>(null);
  if(funded===null||!breakdown?.paid)return <p className="finance-muted">Budget history unavailable.</p>;
  const model=wholeBudget(funded,breakdown),percent=(value:number)=>funded>0?value/funded*100:0,denominator=Math.max(model.funded,model.allocated,1),share=(value:number)=>funded>0?percent(value).toFixed(1)+"%":"Percentage unavailable";

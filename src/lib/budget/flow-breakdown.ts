@@ -1,8 +1,9 @@
 import {cents,lineBalance} from './money';
 import type {FinancialLine} from './financial-lines';
+import type {AdvertisingGameCost} from './advertising';
 import {parseCommitmentPersonSlot} from '@/lib/commitment-person-slot';
-export type FlowBreakdownRow={id:string;label:string;project:string;amount:number;kind:'bill'|'plan'|'allocation'|'paid'|'forecast';dueDate?:string|null;projectId?:string;attributedProjectId?:string;attributedProject?:string;agreed?:number;paid?:number;pending?:number;status?:string;notes?:string|null;publicCode?:string|null;scheduleId?:string};
-export type FlowBreakdown={bills:FlowBreakdownRow[];reserved:FlowBreakdownRow[];paid?:FlowBreakdownRow[]};
+export type FlowBreakdownRow={id:string;label:string;project:string;amount:number;kind:'bill'|'plan'|'allocation'|'paid'|'forecast'|'reported-ad';costType?:'advertising';dueDate?:string|null;projectId?:string;attributedProjectId?:string;attributedProject?:string;agreed?:number;paid?:number;pending?:number;status?:string;notes?:string|null;publicCode?:string|null;scheduleId?:string};
+export type FlowBreakdown={bills:FlowBreakdownRow[];reserved:FlowBreakdownRow[];paid?:FlowBreakdownRow[];reportedAds?:AdvertisingGameCost[]};
 export type FlowAllocation={id:string;name:string;budget:number;paid:number;approved:number;planned:number};
 /** Same USD ledger and per-project reservation rules as the overview totals. */
 export function buildFlowBreakdown(lines:FinancialLine[],allocations:FlowAllocation[]):FlowBreakdown{

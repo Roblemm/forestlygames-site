@@ -14,7 +14,7 @@ import type { SQL } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import { advertisingBudgets, advertisingCommitmentAttributions, commitments, payments, projects, studios } from "@/db/schema";
-import { getAdvertisingGameFinancials } from "./advertising";
+import { getAdvertisingGameFinancials, getStudioReportedAdvertisingCosts } from "./advertising";
 import { isAgreementReviewablePersonLabel } from "@/lib/commitment-person-slot";
 import { GMG_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { toNumber } from "@/lib/budget/numbers";
@@ -114,7 +114,8 @@ export async function getGmgKpis(db: Db = getDb()): Promise<GmgKpis | null> {
   // Project charts follow recorded advertising attribution; editing still targets the original expense ledger.
   const adAttributions=await db.select({id:advertisingCommitmentAttributions.commitmentId,projectId:projects.id,project:projects.name}).from(advertisingCommitmentAttributions).innerJoin(projects,eq(projects.id,advertisingCommitmentAttributions.gameProjectId)).where(eq(projects.owningStudioId,gmg.id));
   const targets=new Map(adAttributions.map(row=>[row.id,row]));
-  for(const row of [...flowBreakdown.paid??[],...flowBreakdown.bills,...flowBreakdown.reserved]){const target=targets.get(row.id);if(target){row.attributedProjectId=target.projectId;row.attributedProject=target.project;}}
+  for(const row of [...flowBreakdown.paid??[],...flowBreakdown.bills,...flowBreakdown.reserved]){if(row.projectId&&adProjects.has(row.projectId))row.costType='advertising';const target=targets.get(row.id);if(target){row.attributedProjectId=target.projectId;row.attributedProject=target.project;}}
+  flowBreakdown.reportedAds=await getStudioReportedAdvertisingCosts(gmg.id,db);
   const excessPayments = lines.filter(line => cents(line.paid) > cents(line.amount)).map(line => ({
     id:line.id,projectId:line.project_id,projectName:line.project_name,
     person:parseCommitmentPersonSlot(line.label).displayPrimary,
