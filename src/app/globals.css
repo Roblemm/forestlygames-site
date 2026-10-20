@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../components/admin/finance-overview.css";
 
 :root {
   --bg-950: #162e24;
@@ -84,9 +85,8 @@ html {
   scrollbar-color: rgba(106, 206, 160, 0.78) rgba(8, 18, 14, 0.76);
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
+@layer base {
+  a { color: inherit; text-decoration: none; }
 }
 
 ::selection {

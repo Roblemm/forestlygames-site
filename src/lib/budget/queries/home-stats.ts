@@ -3,6 +3,7 @@ import { cents, lineBalance } from "../money";
 import { getDb } from "@/db";
 import { projects } from "@/db/schema";
 import { and, eq, isNull } from "drizzle-orm";
+import {studioToday} from "../finance-dates";
 export async function getHomeCommandStats() {
   const [lines, active] = await Promise.all([
     getFinancialLines(),
@@ -18,7 +19,7 @@ export async function getHomeCommandStats() {
       ),
   ]);
   const totals = summarizeLines(lines),
-    today = new Date().toISOString().slice(0, 10);
+    today = studioToday();
   const unpaid = lines.filter(
     (line) => lineBalance(line.amount, line.paid, line.status).approved > 0,
   );

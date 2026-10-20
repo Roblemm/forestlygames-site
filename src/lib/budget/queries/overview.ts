@@ -15,6 +15,7 @@ import { GMG_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { toNumber } from "@/lib/budget/numbers";
 import { advertisingExpenseProjectFilter, gmgPaymentProjectFilter, notArchivedFilter } from "@/lib/budget/query-helpers";
 import { getBudgetSettingsMap } from "@/lib/budget/queries/reference";
+import {studioToday,calendarDaysAfter} from "../finance-dates";
 
 export type GmgKpis = {
   remainingGameReservations: number;
@@ -136,15 +137,13 @@ export type DueObligation = {
   dueDate: string | null;
   publicCode: string | null;
   agreementNeedsReview: boolean;
+  studioSlug?:string;
+  studioName?:string;
 };
 
 export async function getDueSoon(days: number, includeOverdue = false): Promise<DueObligation[]> {
   const db = getDb();
-  const start = new Date();
-  const end = new Date();
-  end.setDate(end.getDate() + days);
-  const startStr = start.toISOString().slice(0, 10);
-  const endStr = end.toISOString().slice(0, 10);
+  const startStr=studioToday(),endStr=calendarDaysAfter(startStr,days);
 
   const rows = await db
     .select({
@@ -152,6 +151,8 @@ export async function getDueSoon(days: number, includeOverdue = false): Promise<
       projectName: projects.name,
       personLabel: commitments.personLabel,
       amount: sql<string>`${amountToUsdSql(sql`${commitments.amount}`, sql`${commitments.currency}`)}`,
+      studioSlug:studios.slug,
+      studioName:studios.name,
       publicCode: commitments.publicCode,
       dueDate: commitments.dueDate,
       agreementNeedsReview: commitments.agreementNeedsReview,
@@ -159,6 +160,7 @@ export async function getDueSoon(days: number, includeOverdue = false): Promise<
     })
     .from(commitments)
     .innerJoin(projects, eq(commitments.projectId, projects.id))
+    .innerJoin(studios,eq(projects.owningStudioId,studios.id))
     .where(
       and(
         eq(commitments.status, "APPROVED"),
@@ -198,6 +200,8 @@ export async function getDueSoon(days: number, includeOverdue = false): Promise<
       dueDate: r.dueDate,
       publicCode: r.publicCode,
       agreementNeedsReview: r.agreementNeedsReview,
+      studioSlug:r.studioSlug,
+      studioName:r.studioName,
     });
   }
   return results;
@@ -212,10 +216,14 @@ export async function getAgreementNeedsReview() {
       projectIsOverhead: projects.isOverhead,
       personLabel: commitments.personLabel,
       publicCode: commitments.publicCode,
+      studioSlug:studios.slug,
+      studioName:studios.name,
+      dueDate:commitments.dueDate,
       id: commitments.id,
     })
     .from(commitments)
     .innerJoin(projects, eq(commitments.projectId, projects.id))
+    .innerJoin(studios,eq(projects.owningStudioId,studios.id))
     .where(and(eq(commitments.agreementNeedsReview, true), notArchivedFilter()))
     .orderBy(projects.name);
   return rows.filter((row) => isAgreementReviewablePersonLabel(row.personLabel));

@@ -105,6 +105,27 @@ export function normalizeFundingEdit(input: FundingEdit): FundingEdit {
   if (input.expectedRevision !== null && (typeof input.expectedRevision !== "string" || !input.expectedRevision || input.expectedRevision.length > 500000)) throw new FundingInputError("Refresh the funding card before saving.");
   return { promisedAmount, receivedAmount, fundingReceivedTotal, notes, expectedRevision: input.expectedRevision, ...(promiseItems === undefined ? {} : { promiseItems }) };
 }
+/** One receipt advances its category and cumulative funding together. CAS prevents replay. */
+export function fundingReceiptEdit(before: GmgFunding, input: { itemId: string; amount: string; reference: string }): FundingEdit {
+  if (before.fundingReceivedTotal === null) throw new FundingInputError("Confirm the total funded budget before recording a receipt.");
+  let amount: string;
+  try { amount = parseAmount(input.amount); } catch { throw new FundingInputError("Enter a positive exact-cent receipt amount."); }
+  const reference = input.reference.trim();
+  if (moneyCents(amount) <= BigInt(0)) throw new FundingInputError("Enter a receipt amount greater than zero.");
+  if (!reference || reference.length > 500) throw new FundingInputError("Add a receipt reference of up to 500 characters.");
+  const selected = before.promiseItems.find(item => item.id === input.itemId);
+  if (!selected) throw new FundingInputError("Choose an existing funding category.");
+  const received = decimalFromCents(moneyCents(selected.receivedAmount) + moneyCents(amount));
+  if (moneyCents(received) > moneyCents(selected.promisedAmount)) throw new FundingInputError("Receipt exceeds the amount still owed in this category.");
+  const date = new Intl.DateTimeFormat("en-CA", {timeZone:"America/Indiana/Indianapolis",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const receiptNote = `Receipt ${date}: $${amount} received for ${selected.label}. ${reference}`;
+  return normalizeFundingEdit({
+    promisedAmount: before.promisedAmount, receivedAmount: before.receivedAmount,
+    fundingReceivedTotal: decimalFromCents(moneyCents(before.fundingReceivedTotal) + moneyCents(amount)),
+    expectedRevision: before.revision, notes: `${before.notes}\n${receiptNote}`.trim(),
+    promiseItems: before.promiseItems.map(item => item.id === selected.id ? {...item,receivedAmount:received,notes:`${item.notes}\n${receiptNote}`.trim()} : item),
+  });
+}
 function decode(raw: string | null): GmgFunding {
   if (raw === null) return { promisedAmount: "1590.00", receivedAmount: "0.00", outstandingAmount: "1590.00", notes: "Unreceived Coffee promise. Editing this card does not record a bank transfer. Earlier cumulative funding received has not been verified.", source: DEFAULT_SOURCE, fundingReceivedTotal: null, fundingReceivedVerifiedAt: null, revision: null, reconciliation: null, promiseItems: legacyPromiseItems("1590.00", "0.00") };
   try {
@@ -175,6 +196,12 @@ export async function runGmgFundingFormAction(form: FormData, dependencies: {
     const actor = await dependencies.authorize();
     const value = (key: string) => String(form.get(key) ?? "").trim();
     const rawRevision = String(form.get("expectedRevision") ?? "");
+    if (value("intent") === "receive") {
+      if (!rawRevision) throw new FundingInputError("Refresh funding before recording a receipt.");
+      const edit = fundingReceiptEdit(decode(rawRevision), {itemId:value("itemId"),amount:value("receiptAmount"),reference:value("reference")});
+      await dependencies.save({...edit,...actor});
+      saved = true; dependencies.invalidate(); return {ok:true};
+    }
     let promiseItems: PromiseFundingItem[] | undefined;
     if (form.has("promiseItems")) {
       let parsed: unknown;
