@@ -1,5 +1,8 @@
 export function FinanceIcon({name,className=""}:{name:string;className?:string}) {
   const paths:Record<string,React.ReactNode>={
+    wallet:<><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M4 5V3h13v2m0 7h4m-5 3h.01"/></>,
+    lock:<><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 3v4"/></>,
+    inbox:<><path d="m5 4-3 11v5h20v-5L19 4Z"/><path d="M2 14h6l1 3h6l1-3h6"/></>,
     home:<><path d="m3 10 9-7 9 7"/><path d="M5 9v11h5v-6h4v6h5V9"/></>,
     games:<><path d="M7 7h10c3 0 4 4 4 8s-2 5-5 1H8c-3 4-5 3-5-1s1-8 4-8Z"/><path d="M7 10v5m-2-2h4m6-1h.01m3 2h.01"/></>,
     agreements:<><path d="M6 3h9l3 3v15H6Z"/><path d="M9 10h6m-6 4h6m-6 3h4"/></>,
