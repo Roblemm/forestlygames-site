@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { GmgFundingPanel } from "./GmgFundingPanel";
 import { GmgKpiVisualBoard, type GmgKpiVisualProps } from "./GmgKpiVisualBoard";
+import {FinancePageHeader} from "./FinancePageHeader";
 import type { GmgFunding } from "@/lib/budget/funding";
 
 function render(child:React.ReactNode){return renderToStaticMarkup(<AppRouterContext.Provider value={{refresh(){}} as AppRouterInstance}>{child}</AppRouterContext.Provider>);}
@@ -26,7 +27,7 @@ test("dashboard has one spending decision and no competing budget-used cards",()
   assert.match(html,/Available for new spending/);
   assert.match(html,/role="status">\$79\.07/);
   assert.match(html,/Low cash buffer/);assert.match(html,/6\.6% of recorded cash is free/);
-  assert.doesNotMatch(html,/Say hi to Truboo|Stay Mad\. Plan smart/);
+  assert.doesNotMatch(html,/Stay Mad\. Plan smart/);
   assert.match(html,/\$1,204\.07/);assert.match(html,/\$730\.00/);assert.match(html,/\$395\.00/);
   assert.match(html,/Funding expected from Coffee/);
   assert.match(html,/aria-label="Total funded budget"/);
@@ -80,4 +81,9 @@ test("unresolved historical difference is visible separately and is never classi
   assert.match(html,/Historical funding review · \$2,035\.94 difference from the old plan/);
   assert.match(html,/not confirmed additional debt from Coffee/);
   assert.match(html,/role="status">\$79\.07/);
+});
+
+test("Truboo stays interactive in the header independently of the cash warning",()=>{
+ const html=render(<FinancePageHeader preview/>);
+ assert.match(html,/finance-header-mascot/);assert.match(html,/Say hi to Truboo/);assert.match(html,/Record a payment/);
 });
