@@ -7,40 +7,18 @@ import { revalidatePath } from "next/cache";
 import { activityActor, parseMoney, requireAuth } from "@/lib/admin/action-utils";
 import { adminCacheTags, revalidateAdminCache } from "@/lib/admin/cache";
 import { getDb } from "@/db";
-import { budgetSettings, fundingSources, resourceLines, studios } from "@/db/schema";
+import { budgetSettings, fundingSources, resourceLines } from "@/db/schema";
 import { toNumber } from "@/lib/budget/numbers";
 import { GMG_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { recordAdminActivity } from "@/lib/ops/admin-activity";
 import { formatUsd } from "@/lib/format-money";
 import { eq } from "drizzle-orm";
 
-export async function updateGmgCapAction(formData: FormData) {
+export async function updateGmgCapAction(_formData: FormData) {
+  void _formData;
   const session = await requireAuth();
   assertOwner(session);
-  const actor = activityActor(session);
-  const cap = parseMoney(String(formData.get("cap") ?? "0"));
-  const db = getDb();
-  const [gmg] = await db.select().from(studios).where(eq(studios.slug, "gmg")).limit(1);
-  if (!gmg) throw new Error("GMG studio missing");
-  const beforeCap = gmg.overallCapAmount;
-  await db
-    .update(studios)
-    .set({ overallCapAmount: cap, updatedAt: new Date() })
-    .where(eq(studios.id, gmg.id));
-  await recordAdminActivity({
-    actorLabel: actor.actorLabel,
-    actorUserId: actor.actorUserId,
-    eventType: "gmg_cap_updated",
-    summary: `Changed GMG cap from ${formatUsd(toNumber(beforeCap))} to ${formatUsd(toNumber(cap))}`,
-    targetType: "studio",
-    targetId: gmg.id,
-    before: { cap: beforeCap },
-    after: { cap },
-  });
-  revalidateAdminCache(adminCacheTags.overview, adminCacheTags.settings, adminCacheTags.activity);
-  revalidatePath("/admin");
-  revalidatePath("/admin/settings");
-  revalidatePath("/admin/activity");
+  throw new Error("Reload this page and use Update funding received. The old cap editor has been replaced.");
 }
 
 export async function updateCoffeePaidSourceAction(formData: FormData) {

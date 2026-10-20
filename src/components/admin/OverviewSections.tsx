@@ -1,11 +1,12 @@
-import { GmgCapModal } from "./GmgCapModal";
+import { GmgFundingPanel } from "./GmgFundingPanel";
+import { getGmgFunding } from "@/lib/budget/funding";
 import { GmgKpiVisualBoard } from "./GmgKpiVisualBoard";
 import { OverviewDueSoonView, OverviewAgreementsView, OverviewBudgetPressureView, OverviewGmgGridView } from "./OverviewDetailViews";
 import { getCachedGmgKpis, getCachedDueSoon, getCachedAgreementNeedsReview, getCachedProjectBudgetPressure, getCachedOverheadBudgetPressure, getCachedStudioProjectGrid } from "@/lib/admin/cached/overview";
 import { formatUsd } from "@/lib/format-money";
 
 export async function OverviewGmgSection() {
-  const gmg = await getCachedGmgKpis();
+  const [gmg, funding] = await Promise.all([getCachedGmgKpis(), getGmgFunding()]);
   return (
     <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
@@ -13,12 +14,12 @@ export async function OverviewGmgSection() {
         {gmg ? (
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-zinc-400">
-              Cap: <span className="font-medium tabular-nums text-zinc-200">{formatUsd(gmg.cap)}</span>
+              {funding.fundingReceivedTotal === null ? "Historical limit" : "Funded budget"}: <span className="font-medium tabular-nums text-zinc-200">{formatUsd(gmg.cap)}</span>
             </p>
-            <GmgCapModal defaultCap={gmg.cap.toFixed(2)} />
           </div>
         ) : null}
       </div>
+      <GmgFundingPanel funding={funding}/>
       {gmg ? (
         <GmgKpiVisualBoard
           remainingGameReservations={gmg.remainingGameReservations}
@@ -28,6 +29,7 @@ export async function OverviewGmgSection() {
           overpaid={gmg.overpaid}
           categories={gmg.categories}
           cap={gmg.cap}
+          fundingReceivedVerified={funding.fundingReceivedTotal !== null}
           coffeePaidSoFar={gmg.coffeePaidSoFar}
           budgetedGamesUsd={gmg.budgetedGamesUsd}
           unallocatedToGames={gmg.unallocatedToGames}
