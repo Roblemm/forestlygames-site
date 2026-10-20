@@ -15,6 +15,8 @@ export const NAV_ITEMS = [
   { href: "/admin/commitments", label: "Commitments", emoji: "💸" },
   { href: "/admin/payments", label: "Payments", emoji: "✅" },
   { href: "/admin/advertising", label: "Advertising", emoji: "📣" },
+  { href: "/admin/reconciliation", label: "Reconciliation", emoji: "🧾" },
+  { href: "/admin/overhead", label: "Overhead", emoji: "🗓️" },
   { href: "/admin/resources", label: "Funds", emoji: "🏦" },
   { href: "/admin/activity", label: "Activity", emoji: "📝" },
   { href: "/admin/settings", label: "Settings", emoji: "⚙️" },

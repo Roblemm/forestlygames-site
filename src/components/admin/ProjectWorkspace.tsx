@@ -27,7 +27,7 @@ import { ProjectOpsFields } from "@/components/admin/ProjectOpsFields";
 import { RecordPaymentModal } from "@/components/admin/RecordPaymentModal";
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import { ProjectAdvertisingCosts } from "@/components/admin/ProjectAdvertisingCosts";
-import type { AdvertisingGameCost } from "@/lib/budget/advertising";
+import type { AdvertisingGameCost, AdvertisingGameFinancials } from "@/lib/budget/advertising";
 import {
   commitmentStatusAllowsPay,
   compareWorkspaceCommitmentRows,
@@ -197,15 +197,19 @@ function currentProjectOverview(rows: WorkspaceCommitmentRow[], robuxToUsd: numb
 function BudgetOverviewPanel({
   project,
   overview,
+  advertising,
 }: {
   project: ProjectWorkspaceProject;
   overview: ProjectOverviewUsd;
+  advertising?: AdvertisingGameFinancials;
 }) {
   const robuxN = moneyToNumber(project.robuxBudgetAlloc);
   const budget = projectBudgetEnvelope(project);
-  const barTotal = Math.max(budget, overview.trackedTotalUsd, 1e-9);
-  const unallocated = Math.max(budget - overview.paidUsd - overview.openObligationsUsd, 0);
-  const overBudget = Math.max(overview.trackedTotalUsd - budget, 0);
+  const adPaid = advertising?.adPaidUsd ?? 0, adOpen = (advertising?.adApprovedUsd ?? 0) + (advertising?.adPlannedUsd ?? 0);
+  const combinedPaid = overview.paidUsd + adPaid, combinedOpen = overview.openObligationsUsd + adOpen;
+  const barTotal = Math.max(budget, combinedPaid + combinedOpen, 1e-9);
+  const unallocated = Math.max(budget - combinedPaid - combinedOpen, 0);
+  const overBudget = Math.max(combinedPaid + combinedOpen - budget, 0);
 
   const stat = (label: string, value: string, tone = "text-white") => (
     <div>
@@ -229,21 +233,26 @@ function BudgetOverviewPanel({
 
       <div className="mt-5 space-y-4">
         <div className="grid gap-4 border-b border-zinc-800 pb-4 sm:grid-cols-2">
-          {stat("Game budget", project.projectBudgetAmount != null ? formatUsd(moneyToNumber(project.projectBudgetAmount)) : "—")}
+          {stat("Allocation (incl. tracked ads)", project.projectBudgetAmount != null ? formatUsd(moneyToNumber(project.projectBudgetAmount)) : "—")}
           {stat("Robux budget", project.robuxBudgetAlloc != null && robuxN > 0 ? formatRobux(robuxN) : "—")}
         </div>
         <div className="grid gap-4 sm:grid-cols-4">
-          {stat(COLUMN_LABELS.paid, formatUsd(overview.paidUsd), "text-emerald-200")}
-          {stat("Agreed unpaid", formatUsd(overview.openObligationsUsd - overview.plannedUsd))}
-          {stat("Planned", formatUsd(overview.plannedUsd))}
+          {stat("Game work paid", formatUsd(overview.paidUsd), "text-emerald-200")}
+          {stat("Ad cost", formatUsd(adPaid), "text-rose-300")}
+          {stat("Untracked ad cost", formatUsd(advertising?.adUntrackedUsd ?? 0), "text-rose-300")}
+          {stat("Agreed unpaid (incl. ads)", formatUsd(overview.openObligationsUsd - overview.plannedUsd + (advertising?.adApprovedUsd ?? 0)))}
+          {stat("Planned (incl. ads)", formatUsd(overview.plannedUsd + (advertising?.adPlannedUsd ?? 0)))}
           {stat(overBudget > 0 ? "Over budget" : "Unassigned allocation", formatUsd(overBudget > 0 ? overBudget : unallocated), overBudget > 0 ? "text-amber-200" : "text-white")}
         </div>
+        <p className="text-xs leading-5 text-zinc-500">Tracked ad expenses retain this game’s allocation usage after moving to Advertising. Untracked ad cost is report-only with unknown funding and does not reduce allocation.</p>
+        <p className="text-xs leading-5 text-zinc-500">Comparison metadata: Account Default USD delivery report {formatUsd(advertising?.adReportedUsd ?? 0)}; attributed recorded native USD payments {formatUsd(advertising?.adRecordedNativeUsd ?? 0)}. The positive difference is unverified, not an unpaid bill. Cash top-ups and delivered spend can cover different periods.</p>
         <OpsShowDetails summary={`Show ${SECTION_TITLES.budgetDetails.toLowerCase()}`}>
           <div className="space-y-4 pt-2">
             <div>
               <div className="flex h-5 overflow-hidden rounded-full bg-zinc-800 ring-1 ring-zinc-700/80">
                 <div className="h-full bg-emerald-500" style={{ width: pctOf(overview.paidUsd, barTotal) }} />
-                <div className="h-full bg-violet-500" style={{ width: pctOf(overview.openObligationsUsd, barTotal) }} />
+                <div className="h-full bg-rose-500" style={{ width: pctOf(adPaid, barTotal) }} />
+                <div className="h-full bg-violet-500" style={{ width: pctOf(combinedOpen, barTotal) }} />
                 <div className="h-full bg-slate-600" style={{ width: pctOf(unallocated, barTotal) }} />
                 {overBudget > 0 ? <div className="h-full bg-amber-500" style={{ width: pctOf(overBudget, barTotal) }} /> : null}
               </div>
@@ -870,6 +879,7 @@ export function ProjectWorkspace({
   canManageBudgetLocks,
   reportedAdvertising = [],
   canViewAdvertisingLedger = false,
+  advertisingFinancials,
 }: {
   projectId: string;
   studioSlug: string;
@@ -887,6 +897,7 @@ export function ProjectWorkspace({
   canManageBudgetLocks: boolean;
   reportedAdvertising?: AdvertisingGameCost[];
   canViewAdvertisingLedger?: boolean;
+  advertisingFinancials?: AdvertisingGameFinancials;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1033,7 +1044,7 @@ export function ProjectWorkspace({
           {activeTab === "overview" ? (
             <div className="space-y-6">
               <OpsSummaryPanel project={project} overview={overview} />
-              {!isOverhead ? <BudgetOverviewPanel project={project} overview={overview} /> : null}
+              {!isOverhead ? <BudgetOverviewPanel project={project} overview={overview} advertising={advertisingFinancials} /> : null}
               <ProjectAdvertisingCosts rows={reportedAdvertising} canViewLedger={canViewAdvertisingLedger} />
             </div>
           ) : null}

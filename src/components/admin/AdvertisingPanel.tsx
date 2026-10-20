@@ -135,6 +135,7 @@ export function AdvertisingPanel({ data }: { data: Dashboard }) {
     return result;
   }, {});
   const payments = data.postResetPayments.filter((payment) => studio === "all" || data.projects.find((project) => project.id === payment.projectId)?.studioId === studio);
+  const expenses = data.expenses.filter((expense) => studio === "all" || data.projects.find((project) => project.id === expense.expenseProjectId)?.studioId === studio);
 
   return (
     <div className="space-y-7">
@@ -158,6 +159,13 @@ export function AdvertisingPanel({ data }: { data: Dashboard }) {
           {data.baseline.notes ? <p className="whitespace-pre-wrap">{data.baseline.notes}</p> : null}
           {data.baseline.sourceUrl && /^https?:\/\//i.test(data.baseline.sourceUrl) ? <a href={data.baseline.sourceUrl} target="_blank" rel="noreferrer" className="inline-block text-emerald-300 underline decoration-emerald-300/30 underline-offset-4">View reset evidence ↗</a> : null}
         </div> : <p className="mt-3 text-sm text-zinc-500">No agreed funding baseline is recorded. A funding balance will not be inferred from report totals.</p>}
+      </section>
+
+      <section aria-labelledby="expense-ledger-title">
+        <h2 id="expense-ledger-title" className="text-lg font-semibold text-white">Recorded advertising expenses</h2>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-zinc-500">Actual recorded payments and existing approved or planned costs live in each studio’s Advertising ledger. Original game attribution keeps its tracked allocation usage. Delivery reports below are separate evidence with unknown funding.</p>
+        <p className="mt-3 rounded-xl border border-amber-300/15 bg-amber-300/[0.035] px-4 py-3 text-sm leading-6 text-zinc-400"><Link href="/admin/reconciliation" className="text-amber-200 underline decoration-amber-200/30 underline-offset-4">Review bank ad charges awaiting studio / game allocation</Link>. Unmatched Roblox Ads debits remain bank evidence until their allocation is confirmed. Cash charges may fund an ad-account balance; they are separate from reported ad delivery and are not automatically another expense here.</p>
+        <div className="mt-4 overflow-x-auto rounded-2xl border border-white/10 bg-zinc-950/40"><table className="w-full min-w-[800px] text-left text-sm"><thead className="border-b border-white/10 bg-white/[0.025] text-[10px] uppercase tracking-wider text-zinc-500"><tr>{["Cost", "Studio / game", "Status", "Recorded paid", "Approved unpaid", "Planned unpaid"].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}</tr></thead><tbody className="divide-y divide-white/[0.06]">{expenses.map((expense) => <tr key={expense.commitmentId} className="align-top text-zinc-300"><td className="px-4 py-4"><Link className="font-medium text-white hover:text-emerald-300" href={`/admin/commitments?project=${expense.expenseProjectId}&edit=${expense.commitmentId}`}>{expense.label}</Link>{expense.evidence ? <p className="mt-1 max-w-xs whitespace-pre-wrap break-words text-xs text-zinc-500">{expense.evidence}</p> : null}</td><td className="px-4 py-4">{expense.studioName}<p className="mt-1 text-xs text-zinc-500">{expense.gameProjectName ?? "Unallocated game"}</p></td><td className="px-4 py-4 text-xs">{expense.status}</td><td className="px-4 py-4 tabular-nums text-rose-300">{money(expense.paid, expense.currency)}</td><td className="px-4 py-4 tabular-nums">{money(expense.approved, expense.currency)}</td><td className="px-4 py-4 tabular-nums">{money(expense.planned, expense.currency)}</td></tr>)}{!expenses.length ? <tr><td colSpan={6} className="px-4 py-10 text-center text-zinc-500">No costs in the Advertising expense ledgers yet.</td></tr> : null}</tbody></table></div>
       </section>
 
       <section aria-labelledby="game-costs-title">

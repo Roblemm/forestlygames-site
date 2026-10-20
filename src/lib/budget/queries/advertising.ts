@@ -1,7 +1,36 @@
 import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { getDb, type Db } from "@/db";
-import { advertisingBudgets, advertisingGameMappings, commitments, financeReconciliationBaselines, paymentFundingDetails, payments, projects, reportedAdSpend, studios } from "@/db/schema";
+import { advertisingBudgets, advertisingCommitmentAttributions, advertisingGameMappings, commitments, financeReconciliationBaselines, paymentFundingDetails, payments, projects, reportedAdSpend, studios } from "@/db/schema";
+import { amountToUsdSql } from "../currency-sql";
+import { lineBalance } from "../money";
 import { adReportView, normalizeAdSpendRows, requiredAdText, SOURCE_VARIANCE_NOTE, type AdvertisingDashboardData, type AdvertisingGameCost, type PaymentPaidBy, type ReportedAdSpendInput } from "../advertising";
+import type { AdvertisingExpense, AdvertisingGameFinancials } from "../advertising";
+
+export async function getAdvertisingFinancialLedger(db: Db = getDb()): Promise<AdvertisingExpense[]> {
+  const game = alias(projects, "advertising_original_game");
+  const paid = sql`coalesce((select sum(pay.amount) from payments pay where pay.commitment_id=${commitments.id} and pay.status='Recorded'),0)`;
+  const rows = await db.select({ commitmentId: commitments.id, expenseProjectId: projects.id,
+    gameProjectId: advertisingCommitmentAttributions.gameProjectId, gameProjectName: game.name,
+    studioName: studios.name, label: commitments.personLabel, currency: commitments.currency, amount: commitments.amount, status: commitments.status,
+    paid: sql<string>`${paid}::text`, amountUsd: sql<string>`(${amountToUsdSql(sql`${commitments.amount}`, sql`${commitments.currency}`)})::text`, paidUsd: sql<string>`(${amountToUsdSql(paid, sql`${commitments.currency}`)})::text`, evidence: advertisingCommitmentAttributions.evidence,
+  }).from(commitments).innerJoin(projects, eq(projects.id, commitments.projectId)).innerJoin(studios, eq(studios.id, projects.owningStudioId))
+    .innerJoin(advertisingBudgets, eq(advertisingBudgets.expenseProjectId, projects.id))
+    .leftJoin(advertisingCommitmentAttributions, eq(advertisingCommitmentAttributions.commitmentId, commitments.id))
+    .leftJoin(game, eq(game.id, advertisingCommitmentAttributions.gameProjectId)).orderBy(studios.name, commitments.personLabel);
+  return rows.map(row => { const native = lineBalance(row.amount, row.paid, row.status), usd = lineBalance(row.amountUsd, row.paidUsd, row.status); return { ...row, paidUsd: Number(row.paidUsd), approved: native.approved / 100, planned: native.planned / 100, approvedUsd: usd.approved / 100, plannedUsd: usd.planned / 100 }; });
+}
+
+/** Attribution restores original game allocation consumption; report-only costs never enter it. */
+export async function getAdvertisingGameFinancials(db: Db = getDb()): Promise<Record<string, AdvertisingGameFinancials>> {
+  const [expenses, reports] = await Promise.all([getAdvertisingFinancialLedger(db), groupedCosts(db)]);
+  const result: Record<string, AdvertisingGameFinancials> = {};
+  const entry = (id: string) => result[id] ??= { adPaidUsd: 0, adApprovedUsd: 0, adPlannedUsd: 0, adReportedUsd: 0, adUntrackedUsd: 0, adRecordedNativeUsd: 0 };
+  for (const row of expenses) if (row.gameProjectId) { const value = entry(row.gameProjectId); value.adPaidUsd += row.paidUsd; value.adApprovedUsd += row.approvedUsd; value.adPlannedUsd += row.plannedUsd; if (row.currency.trim().toUpperCase() === "USD") value.adRecordedNativeUsd += Number(row.paid); }
+  for (const row of reports) if (row.projectId && row.reportView === "Default" && row.currency === "USD") entry(row.projectId).adReportedUsd += Number(row.amount);
+  for (const value of Object.values(result)) value.adUntrackedUsd = Math.max(value.adReportedUsd - value.adRecordedNativeUsd, 0);
+  return result;
+}
 
 /** Caller must enforce owner access for account-wide reads and mutations. Never feeds financial aggregates. */
 export async function importReportedAdSpendRows(input: {
@@ -122,6 +151,7 @@ export async function getAdvertisingDashboardData(db: Db = getDb()): Promise<Adv
     .orderBy(payments.paidAt, payments.id) : [];
   return {
     budgets, games, projects: projectRows, studios: studioRows,
+    expenses: await getAdvertisingFinancialLedger(db),
     baseline: baseline ? { cutoffAt: baseline.cutoffAt, agreedPosition: baseline.agreedPosition, sourceUrl: baseline.sourceUrl, notes: baseline.notes } : null,
     postResetPayments: fundingRows.map(row => ({ ...row, paidAt: row.paidAt.toISOString(), paidBy: (row.paidBy ?? "unknown") as PaymentPaidBy, fundingUpdatedAt: row.fundingUpdatedAt?.toISOString() ?? null })),
     sourceVarianceNote: SOURCE_VARIANCE_NOTE + (baseline ? " The GMG funding-period date is also used for account-wide before/after reporting comparisons; it does not establish a funding agreement for other studios." : " No verified reporting cutoff has been stored; before/after amounts are unavailable."),

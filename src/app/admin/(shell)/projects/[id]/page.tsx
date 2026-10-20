@@ -14,7 +14,7 @@ import { assertProjectAccess, canAccessOwnerArea, requireAdminPermissionContext 
 import { parsePaymentStatus } from "@/lib/budget/payment-status";
 import { toIsoTimestamp } from "@/lib/format-admin";
 import { describeAdminActivityEntry } from "@/lib/ops/activity-display";
-import { getProjectReportedAdvertisingCosts } from "@/lib/budget/queries/advertising";
+import { getAdvertisingGameFinancials, getProjectReportedAdvertisingCosts } from "@/lib/budget/queries/advertising";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +34,13 @@ async function ProjectDetailContent({ id }: { id: string }) {
   if (!context.accessibleProjectIds?.includes(id) && context.accessibleProjectIds != null) {
     notFound();
   }
-  const [{ projectData, commitmentRows, accounts, activity, fundingSources, settings }, projectOptions, studios, reportedAdvertising] =
+  const [{ projectData, commitmentRows, accounts, activity, fundingSources, settings }, projectOptions, studios, reportedAdvertising, advertisingFinancials] =
     await Promise.all([
       getCachedProjectDetailBundle(id),
       getCachedProjectsForFilter(),
       getCachedStudios(),
       getProjectReportedAdvertisingCosts(id),
+      getAdvertisingGameFinancials(),
     ]);
   if (!projectData) notFound();
   const { project, studio } = projectData;
@@ -130,6 +131,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
       canManageBudgetLocks={canAccessOwnerArea(context)}
       reportedAdvertising={reportedAdvertising}
       canViewAdvertisingLedger={canAccessOwnerArea(context)}
+      advertisingFinancials={advertisingFinancials[id]}
     />
   );
 }

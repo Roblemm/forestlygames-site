@@ -64,12 +64,19 @@ function ProjectsList({
             studioSlug: p.studioSlug,
             studioName: p.studioName,
             isOverhead: p.isOverhead || isOverheadProjectName(p.name),
+            isAdvertising: p.isAdvertising,
             targetDeadline: p.targetDeadline,
             projectLead: p.projectLead,
             projectBudgetAmount: p.projectBudgetAmount,
             livePaidUsd: p.livePaidUsd,
             liveOpenObligationsUsd: p.liveOpenObligationsUsd,
             livePlannedUsd: p.livePlannedUsd,
+            adPaidUsd: p.adPaidUsd,
+            adApprovedUsd: p.adApprovedUsd,
+            adPlannedUsd: p.adPlannedUsd,
+            adUntrackedUsd: p.adUntrackedUsd,
+            adReportedUsd: p.adReportedUsd,
+            adRecordedNativeUsd: p.adRecordedNativeUsd,
             archivedAt: p.archivedAt,
           }}
           canEditSettings={canManageProjects}
@@ -139,6 +146,7 @@ function ProjectsTable({
   emptyMessage: string;
   sortMode: ProjectSortMode;
 }) {
+  const onlyOverhead = projects.every((project) => project.isOverhead || isOverheadProjectName(project.name));
   if (projects.length === 0) {
     return <p className="text-sm text-zinc-500">{emptyMessage}</p>;
   }
@@ -155,7 +163,7 @@ function ProjectsTable({
             <th className="px-3 py-3">{COLUMN_LABELS.lead}</th>
             <th className="px-3 py-3 text-right">{COLUMN_LABELS.paid}</th>
             <th className="px-3 py-3 text-right">Agreed + planned</th>
-            <th className="px-3 py-3 text-right">{COLUMN_LABELS.budgetLeft}</th>
+            <th className="px-3 py-3 text-right">{onlyOverhead ? "Cost planning" : COLUMN_LABELS.budgetLeft}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-800/80">
@@ -164,7 +172,7 @@ function ProjectsTable({
             .map((p) => {
               const budget = p.projectBudgetAmount != null ? toNumber(p.projectBudgetAmount) : null;
               const budgetLeft =
-                budget != null ? budget - p.livePaidUsd - p.liveOpenObligationsUsd : null;
+                budget != null ? budget - p.livePaidUsd - p.liveOpenObligationsUsd - (p.adPaidUsd ?? 0) - (p.adApprovedUsd ?? 0) - (p.adPlannedUsd ?? 0) : null;
               const createdDate = formatProjectCreatedDate(p);
               return (
                 <tr key={p.id} className={`hover:bg-zinc-800/30 ${projectRowToneClass(p.status, p.archivedAt != null)}`}>
@@ -181,7 +189,7 @@ function ProjectsTable({
                   <td className="px-3 py-3 text-right tabular-nums">{formatUsd(p.livePaidUsd)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">{formatUsd(p.liveOpenObligationsUsd)}</td>
                   <td className="px-3 py-3 text-right tabular-nums">
-                    {budgetLeft != null ? (budgetLeft < 0 ? `${formatUsd(-budgetLeft)} over` : formatUsd(budgetLeft)) : "—"}
+                    {p.isOverhead || isOverheadProjectName(p.name) ? <Link href={p.isAdvertising ? "/admin/advertising" : "/admin/overhead"} className="text-emerald-300">{p.isAdvertising ? "Advertising ledger" : "Overhead forecast"}</Link> : budgetLeft != null ? (budgetLeft < 0 ? `${formatUsd(-budgetLeft)} over` : formatUsd(budgetLeft)) : "—"}
                   </td>
                 </tr>
               );
