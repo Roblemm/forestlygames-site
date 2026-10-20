@@ -35,7 +35,7 @@ export function GmgFundingPanel({ funding }: { funding: GmgFunding }) {
         <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">Total budget · Funded</h3>
         <p className="mt-3 text-3xl font-semibold tabular-nums text-white">{funding.fundingReceivedTotal === null ? "Needs confirmation" : formatUsd(Number(funding.fundingReceivedTotal))}</p>
         <p className="mt-3 text-sm leading-relaxed text-zinc-300">Includes recorded spending and the funds available for GMG. Unpaid promises are excluded.</p>
-        {funding.fundingReceivedTotal === null && <p className="mt-2 text-xs leading-relaxed text-amber-200">The recent $3,000 was received in full. Earlier funding still needs confirmation before we can replace the historical budget total.</p>}
+        {funding.fundingReceivedTotal === null && <p className="mt-2 text-xs leading-relaxed text-amber-200">Confirm the cash available to GMG in Bluevine to replace the historical budget total. The recent $3,000 was received in full.</p>}
         <button type="button" onClick={() => {setError(null);setOpen(true);}} className="mt-4 text-sm text-emerald-200 underline underline-offset-4">Update funded budget</button>
       </section>
       <section className="rounded-xl border border-zinc-700 border-t-4 border-t-amber-300 bg-amber-300/[0.04] p-5" aria-label="Coffee promise to pay">
