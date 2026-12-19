@@ -38,37 +38,36 @@ async function main() {
   const [gmg] = await db
     .insert(schema.studios)
     .values({
-      slug: "gmg",
-      name: "Get Mad Games",
+      slug: "moonlit-studio",
+      name: "Moonlit Studio",
       budgetPolicy: "hard_cap",
-      // USD dollars (not cents). Dashboard CSV row 4 labels the cap but does not export a number there;
-      // set your real cap in /admin or update after seed. Default matches intended $5k GMG cap.
-      overallCapAmount: "5000.00",
+      // Fictional demo cap; adjust in /admin for local experiments.
+      overallCapAmount: "10000.00",
       currency: "USD",
     })
     .returning();
 
-  const [coffee] = await db.insert(schema.fundingSources).values({ name: "Coffee Funding" }).returning();
+  const [coffee] = await db.insert(schema.fundingSources).values({ name: "Maple Demo Fund" }).returning();
 
   const [p1] = await db
     .insert(schema.projects)
     .values({
       owningStudioId: gmg.id,
       fundingSourceId: coffee.id,
-      name: "Mad Chasing Head",
+      name: "Moonlight Rally",
       status: "Active",
-      projectBudgetAmount: "500.00",
+      projectBudgetAmount: "1000.00",
       countsAgainstStudioCap: true,
       budgetRule: "normal",
-      studioCapReserve: "500.00",
+      studioCapReserve: "1000.00",
     })
     .returning();
 
   await db.insert(schema.commitments).values({
     projectId: p1.id,
-    personLabel: "Juubi & Delaviga",
-    amount: "200.00",
-    dueDate: "2026-05-04",
+    personLabel: "Avery Demo",
+    amount: "250.00",
+    dueDate: "2030-06-15",
     status: "APPROVED",
     publicCode: "C001",
     agreementNeedsReview: true,
@@ -76,15 +75,15 @@ async function main() {
 
   await db.insert(schema.resourceLines).values([
     {
-      ownerLabel: "Normal",
+      ownerLabel: "Casey Sample",
       resourceType: "Robux",
-      amountNative: "626.5",
+      amountNative: "1000",
       usdEquivalent: "100.00",
       sortOrder: 0,
     },
     {
-      ownerLabel: "",
-      resourceType: "Coffee Funding",
+      ownerLabel: "Riley Sample",
+      resourceType: "Maple Demo Fund",
       amountNative: null,
       usdEquivalent: "1000.00",
       sortOrder: 1,

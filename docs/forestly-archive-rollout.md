@@ -23,7 +23,7 @@ Deletes retain the original evidence. There is no authoritative deletion flag in
 
 ## Required configuration
 
-Keep existing `DISCORD_GUILD_ID=850543329037123585` in Vercel and Cloudflare MCP. Leave `DISCORD_ARCHIVE_GUILD_IDS` unset to preserve that approved default. When the owner approves additional guilds, set the **same explicit comma-separated list** in both runtimes. Never use bot membership as the list. An explicitly blank list fails closed. Keep the default guild in the list for existing ChatGPT requests.
+Keep existing `DISCORD_GUILD_ID=000000000000000000` in Vercel and Cloudflare MCP. Leave `DISCORD_ARCHIVE_GUILD_IDS` unset to preserve that approved default. When the owner approves additional guilds, set the **same explicit comma-separated list** in both runtimes. Never use bot membership as the list. An explicitly blank list fails closed. Keep the default guild in the list for existing ChatGPT requests.
 
 Vercel requires `DATABASE_URL`, `DISCORD_BOT_TOKEN`, and `ARCHIVE_CRON_SECRET` (falls back to `CRON_SECRET` when omitted). The dedicated archive credential leaves the budget cron secret unchanged. An approved `APPLICATION_GUILD_ID` uses `APPLICATION_BOT_TOKEN`. Additional guilds using the main bot require that bot to be installed with View Channel, Read Message History, and enabled Message Content access. Private thread discovery/read access depends on Discord membership and permissions; do not broaden bot permissions without checking channel confidentiality.
 
