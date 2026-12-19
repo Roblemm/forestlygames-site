@@ -6,7 +6,7 @@ export type TrubooServer=z.infer<typeof server>;
 export function trubooServers(env:TrubooEnvironment):TrubooServer[]{
  const main=env.DISCORD_GUILD_ID?.trim();
  const defaults:TrubooServer[]=main?[server.parse({guildId:main,name:"Teams",purpose:"teams",commandSet:"teams"})]:[];
- if(env.TRUBOO_SERVER_PROFILES_JSON===undefined)return [...defaults,...(main==="000000000000000000"?[server.parse({guildId:"1456519652279586992",name:"Hiring",purpose:"hiring",commandSet:"none"}),server.parse({guildId:"1404468879534723072",name:"Testing",purpose:"testing",commandSet:"none"})]:[])];
+ if(env.TRUBOO_SERVER_PROFILES_JSON===undefined)return [...defaults,...(main==="000000000000000000"?[server.parse({guildId:"000000000000000000",name:"Hiring",purpose:"hiring",commandSet:"none"}),server.parse({guildId:"000000000000000000",name:"Testing",purpose:"testing",commandSet:"none"})]:[])];
  let parsed:unknown;try{parsed=JSON.parse(env.TRUBOO_SERVER_PROFILES_JSON);}catch{throw new Error("TRUBOO_SERVER_PROFILES_JSON must be a JSON array.");}
  const profiles=z.array(server).parse(parsed);
  if(new Set(profiles.map(p=>p.guildId)).size!==profiles.length)throw new Error("Duplicate Truboo server IDs.");

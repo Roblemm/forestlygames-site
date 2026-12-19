@@ -16,7 +16,7 @@ type RecordPaymentModalProps = {
   defaultAmount: number;
   currency: string | null;
   accountNames: string[];
-  /** Pre-select “Paid from” when this name exists in `accountNames` (e.g. Coffee's PartnerStudio Fund on PartnerStudio projects). */
+  /** Pre-select “Paid from” when this name exists in `accountNames` (e.g. Maple Demo Fund on PartnerStudio projects). */
   defaultMethod?: string;
 };
 

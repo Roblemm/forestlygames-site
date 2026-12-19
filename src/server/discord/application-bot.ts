@@ -1,4 +1,4 @@
-export const APPLICATION_THREADS_CHANNEL_ID = "1458395028568277022";
+export const APPLICATION_THREADS_CHANNEL_ID = "000000000000000000";
 
 export const APPLICATION_DECLINE_MESSAGE = `Hello,
 
@@ -13,7 +13,7 @@ Thank you again for your interest in the project, and we wish you the best movin
 - ForestlyGames Hiring Team`;
 
 const DISCORD_API = "https://discord.com/api/v10";
-const GILBERT_BOT_ID = "1325579039888511056";
+const GILBERT_BOT_ID = "000000000000000000";
 const ACCEPT_MARKER = "\u2705";
 const DECLINE_MARKER = "\u274c";
 const BLUE_MARKER = "\ud83d\udd35";
@@ -21,12 +21,12 @@ const TIER_1_MARKER = "\ud83d\udc8e";
 const TIER_2_MARKER = "\u2b50";
 const TIER_3_MARKER = "\ud83d\udfe0";
 const QUEUE_MARKER = "\ud83d\udcc1";
-const APPLICANT_ROLE_IDS = new Set(["1456524665370710159", "1475079845934272624"]);
+const APPLICANT_ROLE_IDS = new Set(["000000000000000000", "000000000000000000"]);
 export const APPLICATION_REVIEWER_ROLE_IDS = new Set([
-  "1520203769315463361",
-  "1510283500765446294",
-  "1458398607664349322",
-  "1458806178078265346",
+  "000000000000000000",
+  "000000000000000000",
+  "000000000000000000",
+  "000000000000000000",
 ]);
 
 type ApplicationCommandOption = {

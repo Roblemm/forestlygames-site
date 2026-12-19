@@ -16,7 +16,7 @@ import { getDb, type Db } from "@/db";
 import { advertisingBudgets, advertisingCommitmentAttributions, commitments, payments, projects, studios } from "@/db/schema";
 import { getAdvertisingGameFinancials, getStudioReportedAdvertisingCosts } from "./advertising";
 import { isAgreementReviewablePersonLabel } from "@/lib/commitment-person-slot";
-import { PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
+import { PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { toNumber } from "@/lib/budget/numbers";
 import { advertisingExpenseProjectFilter, gmgPaymentProjectFilter, notArchivedFilter } from "@/lib/budget/query-helpers";
 import { getBudgetSettingsMap } from "@/lib/budget/queries/reference";
@@ -55,7 +55,7 @@ export async function getGmgKpis(db: Db = getDb()): Promise<GmgKpis | null> {
   }
   const cap = toNumber(gmg.overallCapAmount);
   const settings = await getBudgetSettingsMap(db);
-  const coffeeAccount = (settings[PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY] ?? "").trim();
+  const coffeeAccount = (settings[PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY] ?? "").trim();
   const coffeePaidSourceConfigured = coffeeAccount.length > 0;
 
   let coffeePaidTotal = "0";

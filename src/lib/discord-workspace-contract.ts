@@ -1,6 +1,6 @@
 import {z} from "zod/v4";
 import {discordAddReactionInput} from "./discord-mcp-contract";
-export const HIRING_GUILD="1456519652279586992",APPLICATION_PARENT="1458395028568277022",CAREERS_PARENT="1507863923087511562";
+export const HIRING_GUILD="000000000000000000",APPLICATION_PARENT="000000000000000000",CAREERS_PARENT="000000000000000000";
 const id=z.string().regex(/^\d{17,20}$/);
 export const channelReadInput=z.object({channelId:id,guildId:id.optional()}).strict();
 export const messagesReadInput=channelReadInput.extend({before:id.optional(),limit:z.number().int().min(1).max(100).default(25)});

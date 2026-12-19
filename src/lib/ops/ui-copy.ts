@@ -155,7 +155,7 @@ export const PartnerStudio_LABELS = {
   leftAfterGameBudgets: "Left after game budgets",
   leftAfterMoneyOwed: "Left after money owed",
   gameBudgetsAssigned: "Assigned to games",
-  coffeePaid: "Coffee paid",
+  coffeePaid: "demo-fund paid",
   roomAfterCoffee: "Room after Coffee payouts",
   showBudgetDetails: "Show budget details",
 } as const;

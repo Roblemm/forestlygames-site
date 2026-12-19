@@ -41,14 +41,14 @@ describe("replacePendingPayment", () => {
         commitmentId: commitment.id,
         amount: "125.00",
         paidAt: new Date("2026-07-02T12:00:00Z"),
-        method: "Coffee's PartnerStudio Fund",
+        method: "Maple Demo Fund",
       });
 
       const rows = await db.select().from(payments).where(eq(payments.commitmentId, commitment.id));
       assert.equal(rows.length, 1);
       assert.equal(rows[0]?.status, "Pending");
       assert.equal(rows[0]?.amount, "125.00");
-      assert.equal(rows[0]?.method, "Coffee's PartnerStudio Fund");
+      assert.equal(rows[0]?.method, "Maple Demo Fund");
     } finally {
       await db.delete(payments).where(eq(payments.commitmentId, commitment.id));
       await db.delete(commitments).where(eq(commitments.id, commitment.id));

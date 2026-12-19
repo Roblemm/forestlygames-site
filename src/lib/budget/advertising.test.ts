@@ -8,7 +8,7 @@ import type { Db } from "@/db";
 import { commitments, payments, projects, studios } from "@/db/schema";
 import { gmgPaymentProjectFilter } from "./query-helpers";
 import { getGmgKpis } from "./queries/overview";
-import { PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY } from "./coffee-gmg-fund";
+import { PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY } from "./coffee-gmg-fund";
 import { paymentAmountUsdSql } from "./currency-sql";
 import { remainingCommitmentSql } from "./remaining-sql";
 import { remainingReservations } from "./reservations";
@@ -33,7 +33,7 @@ beforeEach(async () => {
     INSERT INTO studios VALUES('${studio}','PartnerStudio','gmg',5000),('${otherStudio}','Forestly','forestly',null);
     INSERT INTO projects VALUES('${project}','Test game','${studio}',500,true,false),('${otherProject}','Other game','${otherStudio}',100,true,false);
     INSERT INTO commitments VALUES('${commitment}','${project}',200,'USD','APPROVED');
-    INSERT INTO payments VALUES('${payment}','${commitment}',50,'Recorded','Coffee''s PartnerStudio Fund','2026-09-21T04:00:00Z');
+    INSERT INTO payments VALUES('${payment}','${commitment}',50,'Recorded','Maple Demo Fund','2026-09-21T04:00:00Z');
   `);
   await pg.exec(migration);
   await pg.exec(readFileSync("drizzle/0030_overhead_planning.sql", "utf8"));
@@ -61,7 +61,7 @@ test("strict dates, exact amounts, units and conflicting duplicates are checked 
 
 test("centralizing real advertising preserves paid amounts and game allocation consumption; report-only spend and other currencies stay separate", async () => {
   const adProject = "6ed9e7f3-ea10-4f07-8190-2f66d763f02d";
-  await pg.query("insert into budget_settings values($1,$2)", [PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY, "Coffee's PartnerStudio Fund"]);
+  await pg.query("insert into budget_settings values($1,$2)", [PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY, "Maple Demo Fund"]);
   const beforeKpis = await getGmgKpis(db);
   const before = await pg.query<{ paid: string }>("select sum(amount)::text paid from payments where status='Recorded'");
   await pg.query("insert into projects values($1,'Advertising',$2,null,true,true)", [adProject, studio]);
@@ -97,7 +97,7 @@ test("centralizing real advertising preserves paid amounts and game allocation c
   assert.equal((await getAdvertisingGameFinancials(db))[project].adPaidUsd, 50);
   const [capPaid] = await db.select({ paid: sql<string>`sum(${paymentAmountUsdSql})::text` }).from(payments).innerJoin(commitments, eq(commitments.id, payments.commitmentId)).innerJoin(projects, eq(projects.id, commitments.projectId)).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(and(gmgPaymentProjectFilter(), eq(payments.status, "Recorded")));
   assert.equal(Number(capPaid.paid), 347.7); // explicit Advertising project stays inside cap accounting
-  const [coffeePaid] = await db.select({ paid: sql<string>`sum(${paymentAmountUsdSql})::text` }).from(payments).innerJoin(commitments, eq(commitments.id, payments.commitmentId)).innerJoin(projects, eq(projects.id, commitments.projectId)).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(and(gmgPaymentProjectFilter(), eq(payments.status, "Recorded"), eq(payments.method, "Coffee's PartnerStudio Fund")));
+  const [coffeePaid] = await db.select({ paid: sql<string>`sum(${paymentAmountUsdSql})::text` }).from(payments).innerJoin(commitments, eq(commitments.id, payments.commitmentId)).innerJoin(projects, eq(projects.id, commitments.projectId)).innerJoin(studios, eq(studios.id, projects.owningStudioId)).where(and(gmgPaymentProjectFilter(), eq(payments.status, "Recorded"), eq(payments.method, "Maple Demo Fund")));
   assert.equal(Number(coffeePaid.paid), 50); // bank charges do not invent additional Coffee funding
 });
 
@@ -159,7 +159,7 @@ test("payer evidence updates use optimistic concurrency and do not infer funding
   const updated = await savePaymentFundingDetails({ ...input, expectedUpdatedAt: saved.updatedAt }, db);
   assert.notEqual(updated.updatedAt, saved.updatedAt);
   await assert.rejects(savePaymentFundingDetails({ ...input, expectedUpdatedAt: saved.updatedAt }, db), /changed/);
-  assert.equal((await pg.query<{method:string}>("select method from payments")).rows[0].method, "Coffee's PartnerStudio Fund");
+  assert.equal((await pg.query<{method:string}>("select method from payments")).rows[0].method, "Maple Demo Fund");
 });
 
 test("real production financial SQL and protected allocations stay unchanged after all additive writes", async () => {

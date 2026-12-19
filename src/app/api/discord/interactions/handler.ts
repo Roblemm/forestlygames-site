@@ -141,8 +141,8 @@ const MODAL_PROJECT_ADD_PREFIX = "m:project:add:";
 const MODAL_PROJECT_EDIT_PREFIX = "m:project:edit:";
 const MODAL_COMMITMENTS_SEARCH_PREFIX = "m:commitments:search:";
 const MODAL_INITIATE_DETAILS_PREFIX = "m:initiate:details:";
-const OWNER_MENTION_ROLE_ID = process.env.ONBOARDING_OWNER_MENTION_ROLE_ID ?? "850543724022595654";
-const PENDING_BOARD_CHANNEL_ID = "1525637524138233977";
+const OWNER_MENTION_ROLE_ID = process.env.ONBOARDING_OWNER_MENTION_ROLE_ID ?? "000000000000000000";
+const PENDING_BOARD_CHANNEL_ID = "000000000000000000";
 
 const PAY_METHOD_MANUAL = "__manual__";
 const HIRE_NEW_COMMITMENT = "__new__";
@@ -2008,7 +2008,7 @@ async function studioView(slug: string, ctx: ViewCtx): Promise<DiscordPayload> {
             ? gmgCapStackedBlock(gmg)
             : [
                 `${paint(ANSI.GRAY, "Planned       ")}${coloredBar(s.allocated, s.cap, 16)}`,
-                `${paint(ANSI.GRAY, isGmg ? "Coffee paid    " : "Paid          ")}${coloredBar(paid, s.cap, 16)}`,
+                `${paint(ANSI.GRAY, isGmg ? "demo-fund paid    " : "Paid          ")}${coloredBar(paid, s.cap, 16)}`,
               ].join("\n"),
         ),
       }),
@@ -2168,7 +2168,7 @@ function projectsBlock(
 function gmgCapStackedBlock(k: GmgKpis): string {
   const committedUsd = Math.max(0, k.cap - k.leftAfterDetailedCommitments);
   const segments = [
-    { label: "Coffee paid", value: k.coffeePaidSoFar, color: ANSI.BOLD_CYAN },
+    { label: "demo-fund paid", value: k.coffeePaidSoFar, color: ANSI.BOLD_CYAN },
     { label: "Open commitments", value: committedUsd, color: ANSI.BOLD_YELLOW },
     { label: "Budgeted on games", value: k.budgetedGamesUsd, color: ANSI.BOLD_RED },
     { label: "Unallocated", value: k.unallocatedToGames, color: ANSI.BOLD_GREEN },
@@ -5603,7 +5603,7 @@ export async function triggerDiscordAutomation(input: {
     guild_id: process.env.DISCORD_GUILD_ID,
     channel_id: input.channelId,
     user: { id: input.actorId, username: input.actorId },
-    member: { roles: [process.env.ONBOARDING_OWNER_ROLE_ID ?? "1491942285393399868"] },
+    member: { roles: [process.env.ONBOARDING_OWNER_ROLE_ID ?? "000000000000000000"] },
     data: {
       name: "onboard",
       options: [{ name: "person", type: 6, value: input.personId }],

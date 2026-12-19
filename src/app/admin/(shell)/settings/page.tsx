@@ -10,7 +10,7 @@ import { OpsShowDetails } from "@/components/admin/ops-ui/OpsShowDetails";
 import { getCachedGmgKpis } from "@/lib/admin/cached/overview";
 import { getCachedFundingSources, getCachedLedgerAccounts } from "@/lib/admin/cached/reference";
 import { canAccessOwnerArea, requireAdminPermissionContext } from "@/lib/admin/permissions";
-import { PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
+import { PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { formatUsd } from "@/lib/format-money";
 import { gmgBudgetTitle, HELP, PAGE_TITLES } from "@/lib/ops/ui-copy";
 
@@ -53,7 +53,7 @@ export default async function AdminSettingsPage() {
       </section>
 
       <details className="hq-disclosure"><summary>☕ Coffee payout account</summary><div className="hq-disclosure-body">
-        <p className="mt-1 text-sm text-zinc-500">Which account name counts as Coffee paid on the PartnerStudio budget board.</p>
+        <p className="mt-1 text-sm text-zinc-500">Which account name counts as demo-fund paid on the PartnerStudio budget board.</p>
         <form action={updateCoffeePaidSourceAction} className="mt-4 flex max-w-xl flex-col gap-3 sm:flex-row sm:items-end">
           <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm text-zinc-400">
             Account name
@@ -61,7 +61,7 @@ export default async function AdminSettingsPage() {
               name="accountName"
               list="ledger-account-names"
               defaultValue={coffeePaidSource}
-              placeholder="Coffee's PartnerStudio Fund"
+              placeholder="Maple Demo Fund"
               className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-zinc-100"
             />
             <datalist id="ledger-account-names">
@@ -77,7 +77,7 @@ export default async function AdminSettingsPage() {
         <OpsShowDetails summary="Show technical details" className="mt-4">
           <p className="text-xs text-zinc-500">
             Matches <code className="text-zinc-400">payments.method</code> exactly. Setting key:{" "}
-            <code className="text-zinc-400">{PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY}</code>.
+            <code className="text-zinc-400">{PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY}</code>.
             {gmg ? ` Current cap: ${gmgBudgetTitle(formatUsd(gmg.cap))}.` : null}
           </p>
         </OpsShowDetails>

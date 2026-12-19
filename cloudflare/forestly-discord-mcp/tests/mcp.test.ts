@@ -14,7 +14,7 @@ neonConfig.fetchFunction = async (_url: unknown, init?: RequestInit) => {
   return Response.json({ fields: [], rows: [], rowCount: 0 });
 };
 after(() => { hooks.deregister(); neonConfig.fetchFunction = oldFetch; });
-const guild = "000000000000000000", other = "1456519652279586992";
+const guild = "000000000000000000", other = "100000000000000001";
 const env = { DATABASE_URL: "postgresql://test:test@localhost/test", DISCORD_GUILD_ID: guild, DISCORD_ARCHIVE_GUILD_IDS: `${guild},${other}` };
 const handler = createMcpHandler(() => createForestlyServer(env as Parameters<typeof createForestlyServer>[0]), { legacy: "stateless", responseMode: "auto" });
 async function rpc(method: string, params: unknown = {}) {
@@ -56,10 +56,10 @@ test("explicit approved guild is applied to the query", async () => {
 });
 
 test("live read-only Roblox tool returns real watchlist experience through MCP", { skip: process.env.FORESTLY_LIVE_ROBLOX_TEST !== "true" }, async () => {
-  const result = await rpc("tools/call", { name: "roblox_get_experience", arguments: { universeId: "9848348280" } });
+  const result = await rpc("tools/call", { name: "roblox_get_experience", arguments: { universeId: "9999999999" } });
   assert.ok(!result.result.isError, JSON.stringify(result));
   const data = result.result.structuredContent.data;
-  assert.equal(data.universeId, "9848348280");
+  assert.equal(data.universeId, "9999999999");
   assert.equal(typeof data.visits, "number");
   console.log(JSON.stringify({ universeId: data.universeId, name: data.name, visits: data.visits, currentPlayers: data.currentPlayers, observedAt: data.observedAt }));
 });

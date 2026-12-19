@@ -2,6 +2,10 @@
 
 ForestlyGames Website is the public web presence and internal operations dashboard for ForestlyGames, a Roblox game studio. The project combines a motion-forward studio site with private tools for tracking games, budgets, commitments, payments, open roles, Discord activity, and operational updates.
 
+## Safe Local Review
+
+For code review or evaluation, use a fresh local PostgreSQL database with fictional seed data. Do not use production credentials, connect to live Discord/Roblox services, run production migrations, or enable scheduled integrations during a local review. Example environment values are blank or placeholders.
+
 ## What This Project Includes
 
 - Public marketing pages for the studio, games, about, and contact routes

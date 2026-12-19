@@ -9,7 +9,7 @@ import { adminCacheTags, revalidateAdminCache } from "@/lib/admin/cache";
 import { getDb } from "@/db";
 import { budgetSettings, fundingSources, resourceLines } from "@/db/schema";
 import { toNumber } from "@/lib/budget/numbers";
-import { PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
+import { PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { recordAdminActivity } from "@/lib/ops/admin-activity";
 import { formatUsd } from "@/lib/format-money";
 import { eq } from "drizzle-orm";
@@ -30,13 +30,13 @@ export async function updateCoffeePaidSourceAction(formData: FormData) {
   const [existing] = await db
     .select()
     .from(budgetSettings)
-    .where(eq(budgetSettings.key, PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY))
+    .where(eq(budgetSettings.key, PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY))
     .limit(1);
   const beforeAccount = existing?.value ?? "";
   await db
     .insert(budgetSettings)
     .values({
-      key: PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY,
+      key: PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY,
       value: accountName,
       updatedAt: new Date(),
     })
@@ -49,10 +49,10 @@ export async function updateCoffeePaidSourceAction(formData: FormData) {
     actorUserId: actor.actorUserId,
     eventType: "coffee_paid_source_updated",
     summary: beforeAccount
-      ? `Changed Coffee paid source from "${beforeAccount}" to "${accountName}"`
-      : `Set Coffee paid source to "${accountName}"`,
+      ? `Changed demo-fund paid source from "${beforeAccount}" to "${accountName}"`
+      : `Set demo-fund paid source to "${accountName}"`,
     targetType: "budget_setting",
-    targetId: PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY,
+    targetId: PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY,
     before: { accountName: beforeAccount },
     after: { accountName },
   });

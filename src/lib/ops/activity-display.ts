@@ -510,8 +510,8 @@ export function describeAdminActivityEntry(entry: ActivityEntryLike): string {
   if (entry.eventType === "coffee_paid_source_updated" && before && after) {
     const b = String(before.accountName ?? "");
     const a = String(after.accountName ?? "");
-    if (!b) return `Set the Coffee paid source account to "${a}".`;
-    return `Changed the Coffee paid source account from "${b}" to "${a}".`;
+    if (!b) return `Set the demo-fund paid source account to "${a}".`;
+    return `Changed the demo-fund paid source account from "${b}" to "${a}".`;
   }
 
   if (!entry.summary.endsWith(".")) return `${entry.summary}.`;

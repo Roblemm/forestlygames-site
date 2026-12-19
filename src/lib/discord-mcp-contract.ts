@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 
 // Retained only as the backwards-compatible default, not a destination allowlist.
-export const discordMcpDestination = { guildId: "000000000000000000", channelId: "1306597648144531506" } as const;
+export const discordMcpDestination = { guildId: "000000000000000000", channelId: "000000000000000000" } as const;
 export const DISCORD_ATTACHMENT_TOTAL_BYTES = 3 * 1024 * 1024;
 const attachment = z.object({
   filename: z.string().min(1).max(200).regex(/^[^\x00-\x1f\x7f/\\]+$/, "Use a filename, not a path."),

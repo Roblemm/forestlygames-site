@@ -31,7 +31,7 @@ async function save(key: string, guildId: string, scope: string, metadata: State
 }
 
 export async function storeDiscordArchiveChannels(guildId: string, channels: DiscordRestChannel[], parents = new Map<string, string>()) {
-  if(guildId === "1456519652279586992") await indexHiringThreads(guildId,channels);
+  if(guildId === "000000000000000000") await indexHiringThreads(guildId,channels);
   for (let i = 0; i < channels.length; i += 100) {
     const values = channels.slice(i, i + 100).map((channel) => ({
       id: channel.id, guildId, name: channel.name ?? channel.id, parentId: channel.parent_id ?? null,

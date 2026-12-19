@@ -35,7 +35,7 @@ import {
   isCommitmentOverdue,
   parseCommitmentStatus,
 } from "@/lib/budget/commitment-status";
-import { COFFEE_PartnerStudio_FUND_LEDGER_NAME } from "@/lib/budget/coffee-gmg-fund";
+import { DEMO_PARTNER_FUND_LEDGER_NAME } from "@/lib/budget/coffee-gmg-fund";
 import { composeCommitmentPersonLabel, parseCommitmentPersonSlot } from "@/lib/commitment-person-slot";
 import { useCommitmentBudgetLineAuto } from "@/components/admin/useCommitmentBudgetLineAuto";
 import { formSignature } from "@/lib/admin-form-serialize";
@@ -919,8 +919,8 @@ export function ProjectWorkspace({
   }, [searchParams, activeTab]);
 
   const defaultPayMethod = useMemo(() => {
-    if (studioSlug === "gmg" && accountNames.includes(COFFEE_PartnerStudio_FUND_LEDGER_NAME)) {
-      return COFFEE_PartnerStudio_FUND_LEDGER_NAME;
+    if (studioSlug === "gmg" && accountNames.includes(DEMO_PARTNER_FUND_LEDGER_NAME)) {
+      return DEMO_PARTNER_FUND_LEDGER_NAME;
     }
     return undefined;
   }, [studioSlug, accountNames]);

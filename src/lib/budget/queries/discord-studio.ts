@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 import { getDb } from "@/db";
 import { commitments, fundingSources, openRoles, payments, projects, studios } from "@/db/schema";
-import { PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
+import { PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY } from "@/lib/budget/coffee-gmg-fund";
 import { toNumber } from "@/lib/budget/numbers";
 import { notArchivedFilter } from "@/lib/budget/query-helpers";
 import { getBudgetSettingsMap } from "@/lib/budget/queries/reference";
@@ -515,7 +515,7 @@ export async function getLedgerAccountUtilization(): Promise<Record<string, Ledg
     ensure(name).budgeted += toNumber(row.budgeted);
   }
 
-  const coffeeAccount = (settings[PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY] ?? "").trim();
+  const coffeeAccount = (settings[PARTNER_CAP_PAID_SOURCE_ACCOUNT_KEY] ?? "").trim();
   if (coffeeAccount && gmg) {
     map[coffeeAccount] = {
       paid: gmg.coffeePaidSoFar,

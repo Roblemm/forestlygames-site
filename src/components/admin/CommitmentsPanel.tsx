@@ -16,7 +16,7 @@ import { ProjectPill } from "@/components/admin/ProjectPill";
 import { RecordPaymentModal } from "@/components/admin/RecordPaymentModal";
 import { StudioBadge } from "@/components/admin/StudioBadge";
 import { commitmentStatusAllowsPay, compareCommitmentsOpenFirst, isCommitmentOverdue, parseCommitmentStatus } from "@/lib/budget/commitment-status";
-import { COFFEE_PartnerStudio_FUND_LEDGER_NAME } from "@/lib/budget/coffee-gmg-fund";
+import { DEMO_PARTNER_FUND_LEDGER_NAME } from "@/lib/budget/coffee-gmg-fund";
 import type { CommitmentAdminListRow } from "@/lib/budget/queries/commitments-admin";
 import { formatAdminDate, studioShorthandFromSlug } from "@/lib/format-admin";
 import { formatNativeMoney } from "@/lib/format-money";
@@ -97,8 +97,8 @@ export function CommitmentsPanel({
 
   const payDefaultMethod = useMemo(() => {
     if (!payTarget) return undefined;
-    if (payTarget.studioSlug === "gmg" && accountNames.includes(COFFEE_PartnerStudio_FUND_LEDGER_NAME)) {
-      return COFFEE_PartnerStudio_FUND_LEDGER_NAME;
+    if (payTarget.studioSlug === "gmg" && accountNames.includes(DEMO_PARTNER_FUND_LEDGER_NAME)) {
+      return DEMO_PARTNER_FUND_LEDGER_NAME;
     }
     return undefined;
   }, [payTarget, accountNames]);
