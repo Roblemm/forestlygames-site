@@ -38,11 +38,10 @@ async function main() {
   const [gmg] = await db
     .insert(schema.studios)
     .values({
-      slug: "gmg",
+      slug: "moonlit-studio",
       name: "Moonlit Studio",
       budgetPolicy: "hard_cap",
-      // USD dollars (not cents). Dashboard CSV row 4 labels the cap but does not export a number there;
-      // set your real cap in /admin or update after seed. Default matches intended $5k PartnerStudio cap.
+      // Fictional demo cap; adjust in /admin for local experiments.
       overallCapAmount: "10000.00",
       currency: "USD",
     })
@@ -57,18 +56,18 @@ async function main() {
       fundingSourceId: coffee.id,
       name: "Moonlight Rally",
       status: "Active",
-      projectBudgetAmount: "500.00",
+      projectBudgetAmount: "1000.00",
       countsAgainstStudioCap: true,
       budgetRule: "normal",
-      studioCapReserve: "500.00",
+      studioCapReserve: "1000.00",
     })
     .returning();
 
   await db.insert(schema.commitments).values({
     projectId: p1.id,
     personLabel: "Avery Demo",
-    amount: "200.00",
-    dueDate: "2026-05-04",
+    amount: "250.00",
+    dueDate: "2030-06-15",
     status: "APPROVED",
     publicCode: "C001",
     agreementNeedsReview: true,
@@ -76,14 +75,14 @@ async function main() {
 
   await db.insert(schema.resourceLines).values([
     {
-      ownerLabel: "Normal",
+      ownerLabel: "Casey Sample",
       resourceType: "Robux",
       amountNative: "1000",
       usdEquivalent: "100.00",
       sortOrder: 0,
     },
     {
-      ownerLabel: "",
+      ownerLabel: "Riley Sample",
       resourceType: "Maple Demo Fund",
       amountNative: null,
       usdEquivalent: "1000.00",
