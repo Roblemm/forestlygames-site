@@ -36,7 +36,7 @@ test("project priorities match the website and exclude unsupported urgent", () =
 });
 
 test("global record lists reject project filters while linked lists accept them", () => {
-  const input = { projectId: "00000000-0000-4000-8000-000000000001" };
+  const input = { projectId: "5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158" };
   assert.equal(globalRecordsInput.safeParse(input).success, false);
   assert.equal(recordsInput.safeParse(input).success, true);
 });

@@ -70,7 +70,7 @@ test("old OAuth grants cannot use project writes or reach the backend", async ()
   globalThis.fetch = async () => { calls++; throw new Error("Unexpected backend call"); };
   try {
     const response = await rpc("tools/call", { name: "forestly_update_project_state", arguments: {
-      projectId: "00000000-0000-4000-8000-000000000001", requestId: "00000000-0000-4000-8000-000000000002", expectedUpdatedAt: "2026-09-01T00:00:00Z", reason: "Requested by owner", patch: { lastUpdate: "Reviewed" },
+      projectId: "5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158", requestId: "4a4c6af2-da64-43cc-afe4-e65dcc9c5d00", expectedUpdatedAt: "2026-09-01T00:00:00Z", reason: "Requested by owner", patch: { lastUpdate: "Reviewed" },
     } });
     assert.equal(response.result.isError, true);
     assert.equal(calls, 0);
@@ -90,7 +90,7 @@ test("explicit owner write scope uses only the fixed authenticated operations en
   };
   try {
     const writeHandler = createMcpHandler(() => createForestlyServer({ ...env, MCP_OPS_WRITE_SECRET: "write-test" } as Parameters<typeof createForestlyServer>[0], { userId: "forestly-owner", scopes: ["mcp:read", "mcp:write"] }), { legacy: "stateless", responseMode: "auto" });
-    const response = await writeHandler.fetch(new Request("https://example.test/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-03-26" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "forestly_update_project_state", arguments: { projectId: "00000000-0000-4000-8000-000000000001", requestId: "00000000-0000-4000-8000-000000000002", expectedUpdatedAt: "2026-09-01T00:00:00Z", reason: "Requested by owner", patch: { lastUpdate: "Reviewed" } } } }) }));
+    const response = await writeHandler.fetch(new Request("https://example.test/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-03-26" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "forestly_update_project_state", arguments: { projectId: "5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158", requestId: "4a4c6af2-da64-43cc-afe4-e65dcc9c5d00", expectedUpdatedAt: "2026-09-01T00:00:00Z", reason: "Requested by owner", patch: { lastUpdate: "Reviewed" } } } }) }));
     assert.equal(response.status, 200);
     assert.equal(calls, 1);
   } finally { globalThis.fetch = old; }
@@ -101,11 +101,11 @@ test("project write grants cannot silently gain finance or Roblox writes", async
   let calls = 0;
   globalThis.fetch = async () => { calls++; return Response.json({ data: {} }); };
   const entries = [
-    {name:"discord_set_message_pin",scope:"mcp:discord:write",arguments:{channelId:"100000000000000001",messageId:"100000000000000002",pinned:true,requestId:"00000000-0000-4000-8000-000000000004",reason:"Owner requested pin"}},
-    {name:"discord_change_member_role",scope:"mcp:discord:write",arguments:{guildId:guild,userId:"100000000000000001",roleId:"100000000000000002",action:"add",requestId:"00000000-0000-4000-8000-000000000004",reason:"Owner requested assignment"}},
+    {name:"discord_set_message_pin",scope:"mcp:discord:write",arguments:{channelId:"100000000000000001",messageId:"100000000000000002",pinned:true,requestId:"a9173e75-baea-45c4-9aa7-c8697a01da2e",reason:"Owner requested pin"}},
+    {name:"discord_change_member_role",scope:"mcp:discord:write",arguments:{guildId:guild,userId:"100000000000000001",roleId:"100000000000000002",action:"add",requestId:"a9173e75-baea-45c4-9aa7-c8697a01da2e",reason:"Owner requested assignment"}},
     { name:"roblox_api_request",scope:"mcp:roblox:write",arguments:{method:"GET",path:"/cloud/v2/universes/9560207033",reason:"Inspect requested universe",dryRun:false} },
-    { name: "forestly_write_payment", scope: "mcp:finance:write", arguments: { kind: "create", paymentId: "00000000-0000-4000-8000-000000000001", projectId: "00000000-0000-4000-8000-000000000002", commitmentId: "00000000-0000-4000-8000-000000000003", requestId: "00000000-0000-4000-8000-000000000004", reason: "Owner requested record", currency: "USD", expectedRemaining: "50.00", values: { amount: "10.00", paidAt: "2026-09-01T00:00:00Z", status: "Recorded", method: null, reference: null, notes: null } } },
-    { name: "roblox_change_group_role", scope: "mcp:roblox:write", arguments: { groupId: "7027091", userId: "123", roleId: "2", action: "assign", expectedRoles: [], requestId: "00000000-0000-4000-8000-000000000004", reason: "Owner requested role", dryRun: true } },
+    { name: "forestly_write_payment", scope: "mcp:finance:write", arguments: { kind: "create", paymentId: "5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158", projectId: "4a4c6af2-da64-43cc-afe4-e65dcc9c5d00", commitmentId: "bee3bdff-212a-4e5a-9021-33f61ebcb400", requestId: "a9173e75-baea-45c4-9aa7-c8697a01da2e", reason: "Owner requested record", currency: "USD", expectedRemaining: "50.00", values: { amount: "10.00", paidAt: "2026-09-01T00:00:00Z", status: "Recorded", method: null, reference: null, notes: null } } },
+    { name: "roblox_change_group_role", scope: "mcp:roblox:write", arguments: { groupId: "7027091", userId: "123", roleId: "2", action: "assign", expectedRoles: [], requestId: "a9173e75-baea-45c4-9aa7-c8697a01da2e", reason: "Owner requested role", dryRun: true } },
   ];
   try {
     for (const entry of entries) for (const granted of [false, true]) {
@@ -199,7 +199,7 @@ test('expanded tools advertise finance scopes and reject unauthorized commitment
  }
  const original=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;throw Error('Unexpected backend call');};
  try{
- const result=await rpc('tools/call',{name:'forestly_update_commitment',arguments:{commitmentId:'00000000-0000-4000-8000-000000000001',projectId:'00000000-0000-4000-8000-000000000002',requestId:'00000000-0000-4000-8000-000000000003',expectedUpdatedAt:'2026-09-10T00:00:00Z',reason:'Approved increase',patch:{amount:'90'}}});
+ const result=await rpc('tools/call',{name:'forestly_update_commitment',arguments:{commitmentId:'5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158',projectId:'4a4c6af2-da64-43cc-afe4-e65dcc9c5d00',requestId:'bee3bdff-212a-4e5a-9021-33f61ebcb400',expectedUpdatedAt:'2026-09-10T00:00:00Z',reason:'Approved increase',patch:{amount:'90'}}});
  assert.equal(result.result.isError,true);assert.equal(calls,0);
  const catalog=await rpc('tools/call',{name:'roblox_list_analytics_metrics',arguments:{metric:'UniqueUsersWithImpressions'}});
  assert.ok(catalog.result.structuredContent.data.metrics[0].dimensions.includes('AcquisitionSource'));
@@ -215,7 +215,7 @@ test("Discord post tool advertises flexible channels, attachments and separate O
   assert.equal(tool.inputSchema.properties.attachments.maxItems, 10);
   assert.ok(tool.inputSchema.properties.attachments.items.properties.dataBase64);
   assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);
-  const denied = await rpc("tools/call",{name:"discord_post_message",arguments:{content:"No send",requestId:"00000000-0000-4000-8000-000000000001",reason:"Test"}});
+  const denied = await rpc("tools/call",{name:"discord_post_message",arguments:{content:"No send",requestId:"5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158",reason:"Test"}});
   assert.equal(denied.result.isError,true);
 });
 
@@ -266,7 +266,7 @@ test("thread tools expose separate read and Discord write permissions", async()=
  assert.deepEqual(create._meta.securitySchemes[0].scopes,["mcp:discord:write"]);
  assert.equal(create.inputSchema.properties.dryRun.default,true);
  assert.equal(read.annotations.readOnlyHint,true);
- const denied=await rpc("tools/call",{name:"discord_create_thread",arguments:{parentChannelId:"100000000000000001",name:"test",requestId:"00000000-0000-4000-8000-000000000001",reason:"test"}});
+ const denied=await rpc("tools/call",{name:"discord_create_thread",arguments:{parentChannelId:"100000000000000001",name:"test",requestId:"5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158",reason:"test"}});
  assert.equal(denied.result.isError,true);
 });
 
@@ -290,7 +290,7 @@ test("message edit/delete tools require Discord write scope and advertise previe
   const tool=list.result.tools.find((t:{name:string})=>t.name===name);
   assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);
   assert.equal(tool.annotations.destructiveHint,true);assert.equal(tool.inputSchema.properties.dryRun.default,true);assert.ok(tool.inputSchema.properties.expectedVersion);
-  const denied=await rpc("tools/call",{name,arguments:{channelId:"100000000000000001",messageId:"100000000000000002",content:"test",requestId:"00000000-0000-4000-8000-000000000001",reason:"test"}});
+  const denied=await rpc("tools/call",{name,arguments:{channelId:"100000000000000001",messageId:"100000000000000002",content:"test",requestId:"5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158",reason:"test"}});
   assert.equal(denied.result.isError,true);
  }
 });
@@ -301,7 +301,7 @@ test("failed authorized delete preview returns HTTP 200 MCP isError with backend
  globalThis.fetch=async()=>{calls++;return Response.json({error:"Discord message lookup returned HTTP 404; no mutation attempted."},{status:404});};
  try{
   const handler=createMcpHandler(()=>createForestlyServer({...env,MCP_OPS_WRITE_SECRET:"test"} as Parameters<typeof createForestlyServer>[0],{userId:"forestly-owner",scopes:["mcp:read","mcp:discord:write"]}),{legacy:"stateless",responseMode:"auto"});
-  const response=await handler.fetch(new Request("https://example.test/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream","mcp-protocol-version":"2025-03-26"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"discord_delete_message",arguments:{channelId:"100000000000000003",messageId:"100000000000000004",requestId:"00000000-0000-4000-8000-000000000001",reason:"preview",dryRun:true}}})}));
+  const response=await handler.fetch(new Request("https://example.test/mcp",{method:"POST",headers:{"content-type":"application/json",accept:"application/json, text/event-stream","mcp-protocol-version":"2025-03-26"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"discord_delete_message",arguments:{channelId:"100000000000000003",messageId:"100000000000000004",requestId:"5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158",reason:"preview",dryRun:true}}})}));
   assert.equal(response.status,200);const text=await response.text();const result=JSON.parse(text.startsWith("event:")?text.split("data: ")[1].trim():text);
   assert.equal(result.result.isError,true);assert.match(result.result.content[0].text,/message lookup returned HTTP 404/);assert.equal(calls,1);
  }finally{globalThis.fetch=saved;}
@@ -311,7 +311,7 @@ test("failed authorized delete preview returns HTTP 200 MCP isError with backend
 test("reaction tool advertises Discord write scope, emoji input and dry run",async()=>{
  const list=await rpc("tools/list");const tool=list.result.tools.find((t:{name:string})=>t.name==="discord_add_reaction");
  assert.deepEqual(tool._meta.securitySchemes[0].scopes,["mcp:discord:write"]);assert.equal(tool.inputSchema.properties.dryRun.default,true);assert.equal(tool.inputSchema.properties.emoji.type,"string");
- const denied=await rpc("tools/call",{name:"discord_add_reaction",arguments:{channelId:"100000000000000001",messageId:"100000000000000002",emoji:"👍",requestId:"00000000-0000-4000-8000-000000000001",reason:"test"}});assert.equal(denied.result.isError,true);
+ const denied=await rpc("tools/call",{name:"discord_add_reaction",arguments:{channelId:"100000000000000001",messageId:"100000000000000002",emoji:"👍",requestId:"5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158",reason:"test"}});assert.equal(denied.result.isError,true);
 });
 
 

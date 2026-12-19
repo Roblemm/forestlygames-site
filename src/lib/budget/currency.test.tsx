@@ -45,12 +45,12 @@ test("USD reports convert mixed currencies once while native balances remain unc
     create table commitments(id uuid primary key, amount numeric, currency text, status text);
     create table payments(id uuid, commitment_id uuid, amount numeric, status text);
     insert into commitments values
-      ('00000000-0000-0000-0000-000000000001',500,'Robux','APPROVED'),
-      ('00000000-0000-0000-0000-000000000002',100,'USD','APPROVED');
+      ('ef9e6ae6-9eff-4835-8795-e55651eb3f8f',500,'Robux','APPROVED'),
+      ('9f78cc8b-3ce3-4b06-9b96-14bb939c4768',100,'USD','APPROVED');
     insert into payments values
-      (gen_random_uuid(),'00000000-0000-0000-0000-000000000001',100,'Recorded'),
-      (gen_random_uuid(),'00000000-0000-0000-0000-000000000001',50,'Pending'),
-      (gen_random_uuid(),'00000000-0000-0000-0000-000000000002',25,'Recorded');
+      (gen_random_uuid(),'ef9e6ae6-9eff-4835-8795-e55651eb3f8f',100,'Recorded'),
+      (gen_random_uuid(),'ef9e6ae6-9eff-4835-8795-e55651eb3f8f',50,'Pending'),
+      (gen_random_uuid(),'9f78cc8b-3ce3-4b06-9b96-14bb939c4768',25,'Recorded');
   `);
   const db = drizzle(pg);
   const balances = await db.select({
@@ -66,7 +66,7 @@ test("USD reports convert mixed currencies once while native balances remain unc
   for (const [value, expected] of [["0.004", 2], ["bad", 1.75], ["0", 1.75], ["-1", 1.75]] as const) {
     await pg.query("update budget_settings set value=$1", [value]);
     const [row] = await db.select({usd: sql<string>`${amountToUsdSql(sql`${commitments.amount}`, sql`${commitments.currency}`)}`})
-      .from(commitments).where(eq(commitments.id, "00000000-0000-0000-0000-000000000001"));
+      .from(commitments).where(eq(commitments.id, "ef9e6ae6-9eff-4835-8795-e55651eb3f8f"));
     assert.equal(Number(row.usd), expected);
   }
 });

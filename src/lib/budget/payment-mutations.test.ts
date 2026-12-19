@@ -11,8 +11,8 @@ import {
 import { parseAmount, lineBalance } from "./money";
 
 const pg = new PGlite();
-const projectId = "11111111-1111-1111-1111-111111111111",
-  commitmentId = "22222222-2222-2222-2222-222222222222";
+const projectId = "85c6b02c-90c1-459c-823b-3bc6682195e9",
+  commitmentId = "ea3051b8-06d1-45a8-aff1-ceeeeec35cf8";
 const client = {
   query: async (text: string, params?: unknown[]) => pg.query(text, params),
 } as unknown as Pick<PoolClient, "query">;

@@ -3,7 +3,7 @@ import { beforeEach, after, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Db } from "@/db";
-import { fundingReceiptEdit, PartnerStudio_FUNDING_SETTING_KEY, getGmgFunding, normalizeFundingEdit, normalizeFundingReconciliation, normalizePromiseFundingItems, runGmgFundingMutation, runGmgFundingFormAction, type FundingClient, type FundingMutation, type FundingReconciliation, type PromiseFundingItem } from "./funding";
+import { fundingReceiptEdit, Studio A_FUNDING_SETTING_KEY, getGmgFunding, normalizeFundingEdit, normalizeFundingReconciliation, normalizePromiseFundingItems, runGmgFundingMutation, runGmgFundingFormAction, type FundingClient, type FundingMutation, type FundingReconciliation, type PromiseFundingItem } from "./funding";
 
 const pg = new PGlite(), db = drizzle(pg) as unknown as Db, client = pg as unknown as FundingClient;
 const input: FundingMutation = { promisedAmount: "1590", receivedAmount: "0", fundingReceivedTotal: null, notes: "Owner confirms unreceived1590; older total not yet verified", expectedRevision: null, actorLabel: "Jath", actorUserId: "237742030980251650" };
@@ -49,7 +49,7 @@ test("promise-only saves are audited and CAS protected, including same-value ret
   assert.deepEqual((await pg.query("SELECT * FROM payments")).rows, [{ id: "existing", amount: "90" }]);
 });
 
-test("explicit funded budget updates the PartnerStudio cap and audit atomically; prior spending and unreceived promises are not subtracted or added", async () => {
+test("explicit funded budget updates the Studio A cap and audit atomically; prior spending and unreceived promises are not subtracted or added", async () => {
   const first = await runGmgFundingMutation({ ...input, fundingReceivedTotal: "6000.56", notes: "Owner supplied agreed reset funded budget6000.56 including spent funds" }, client);
   assert.equal(first.fundingReceivedTotal, "6000.56"); assert.ok(first.fundingReceivedVerifiedAt); assert.equal(await cap(), "6000.56");
   assert.equal((await pg.query<{ cap: string }>("SELECT overall_cap_amount::text AS cap FROM studios WHERE slug='forestly'")).rows[0].cap, "1234.00");
@@ -70,7 +70,7 @@ test("audit failure rolls back both metadata and cap; stale revision cannot recr
 });
 
 test("corrupt stored JSON remains an explicit error, and exact-text revisions preserve whitespace", async () => {
-  await pg.query("INSERT INTO budget_settings VALUES($1,$2,now())", [PartnerStudio_FUNDING_SETTING_KEY, "broken"]);
+  await pg.query("INSERT INTO budget_settings VALUES($1,$2,now())", [Studio A_FUNDING_SETTING_KEY, "broken"]);
   await assert.rejects(getGmgFunding(db), /needs review/);
   await pg.exec("DELETE FROM budget_settings");
   const first = await runGmgFundingMutation(input, client), raw = " \n" + first.revision + "\n ";
@@ -150,10 +150,10 @@ const promiseItems: PromiseFundingItem[] = [
 
 test("funding receipt advances only its category and funded cap together; stale replay creates no second receipt", async()=>{
  const first=await runGmgFundingMutation({...input,promiseItems,fundingReceivedTotal:"7584.06"},client);
- const edit=fundingReceiptEdit(first,{itemId:"bonus-pool",amount:"100.01",reference:"Bluevine transfer reference"});
+ const edit=fundingReceiptEdit(first,{itemId:"bonus-pool",amount:"100.01",reference:"TestBank transfer reference"});
  const next=await runGmgFundingMutation({...edit,actorLabel:"Jath",actorUserId:"owner"},client);
  assert.equal(next.fundingReceivedTotal,"7684.07");assert.equal(await cap(),"7684.07");assert.equal(next.outstandingAmount,"1989.99");
- assert.equal(next.promiseItems[0].receivedAmount,"0.00");assert.equal(next.promiseItems[1].receivedAmount,"100.01");assert.match(next.promiseItems[1].notes,/Bluevine transfer reference/);
+ assert.equal(next.promiseItems[0].receivedAmount,"0.00");assert.equal(next.promiseItems[1].receivedAmount,"100.01");assert.match(next.promiseItems[1].notes,/TestBank transfer reference/);
  await assert.rejects(runGmgFundingMutation({...edit,actorLabel:"Jath",actorUserId:"owner"},client),/changed/);
  assert.equal(await audits(),2);assert.deepEqual((await pg.query("SELECT * FROM payments")).rows,[{id:"existing",amount:"90"}]);
 });

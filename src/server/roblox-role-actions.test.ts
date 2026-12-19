@@ -23,7 +23,7 @@ test("role preview, intent audit, replay and uncertain outcomes preserve unrelat
     if (String(url).includes("/memberships?")) return Response.json({ groupMemberships: [{ user: "users/123", roles }] });
     return Response.json({ path: "groups/7027091/roles/2", displayName: "Developer", rank: 10 });
   };
-  const input = { groupId: "7027091", userId: "123", roleId: "2", action: "assign", expectedRoles: [...roles], requestId: "00000000-0000-4000-8000-000000000051", reason: "Owner requested developer role", dryRun: true };
+  const input = { groupId: "7027091", userId: "123", roleId: "2", action: "assign", expectedRoles: [...roles], requestId: "1e51cd85-e9bc-41e8-ba1e-ba521f5e3b82", reason: "Owner requested developer role", dryRun: true };
   try {
     await changeOpsGroupRole(input); assert.equal(writes, 0); assert.equal((await pg.query("select * from admin_activity_log")).rows.length, 0);
     await assert.rejects(changeOpsGroupRole({ ...input, expectedRoles: [] }), /roles changed/);
@@ -31,7 +31,7 @@ test("role preview, intent audit, replay and uncertain outcomes preserve unrelat
     const replay = await changeOpsGroupRole({ ...input, dryRun: false }); assert.equal(replay.state, "complete"); assert.equal(writes, 1);
     await assert.rejects(changeOpsGroupRole({ ...input, dryRun: false, reason: "Different request payload" }), /different operation/);
     fail = true;
-    const removal = { ...input, dryRun: false, action: "unassign", expectedRoles: [...roles], requestId: "00000000-0000-4000-8000-000000000052" };
+    const removal = { ...input, dryRun: false, action: "unassign", expectedRoles: [...roles], requestId: "6f120866-ed27-4cde-bcc7-1ddb3e66c3ea" };
     await assert.rejects(changeOpsGroupRole(removal), /uncertain/);
     assert.equal((await changeOpsGroupRole(removal)).state, "uncertain"); assert.equal(writes, 2);
   } finally {

@@ -40,7 +40,7 @@ test("delete preview reports missing messages and ownership failures without gen
   return Response.json({id:message,channel_id:channel,author:{id:"100000000000000009"},type:0});
  };
  try{
-  const request=()=>new Request("https://example.test/api/mcp/ops",{method:"POST",headers:{authorization:"Bearer write-test"},body:JSON.stringify({operation:"discord_delete_message",input:{channelId:channel,messageId:message,requestId:"00000000-0000-4000-8000-000000000001",reason:"test preview",dryRun:true}})});
+  const request=()=>new Request("https://example.test/api/mcp/ops",{method:"POST",headers:{authorization:"Bearer write-test"},body:JSON.stringify({operation:"discord_delete_message",input:{channelId:channel,messageId:message,requestId:"5c2ffa1a-fc98-4ffb-aa5f-afe3d2433158",reason:"test preview",dryRun:true}})});
   let result=await POST(request());assert.equal(result.status,404);assert.match((await result.json()).error,/message lookup/);
   mode="other-author";result=await POST(request());assert.equal(result.status,403);assert.match((await result.json()).error,/selected bot/);
  }finally{globalThis.fetch=originalFetch;for(const key of keys){if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];}}

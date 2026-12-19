@@ -9,7 +9,7 @@ import type { Db } from "@/db";
 import { forecastOverhead, normalizeOverheadSchedule, overheadHorizon, type OverheadDashboardData, type OverheadSchedule } from "./overhead";
 import { getOverheadDashboardData, saveOverheadSchedule } from "./queries/overhead";
 
-const project = "11111111-1111-4111-8111-111111111111", commitment = "22222222-2222-4222-8222-222222222222", id = "33333333-3333-4333-8333-333333333333";
+const project = "51ee018b-57ac-4bab-9eaf-a2e1bb0535d1", commitment = "70a15cba-0ae6-46e7-a1c1-bc30a5029ea3", id = "7d89b48a-1a40-402a-b4d2-858244ecdafe";
 const plan: OverheadSchedule = { id, projectId: project, commitmentId: commitment, name: "Codex", amount: "200.00", currency: "USD", cadence: "monthly", startsOn: "2026-01-31", endsOn: null, active: true, sourceEvidence: "Confirmed monthly subscription", notes: null, updatedAt: "2026-10-20T00:00:00Z", updatedBy: "Owner" };
 const data = (extra: Partial<OverheadDashboardData> = {}): OverheadDashboardData => ({ today: "2026-02-01", projects: [], schedules: [plan], commitments: [{ id: commitment, projectId: project, projectName: "Overhead", studioName: "Forestly", label: "Codex", amount: "200.00", currency: "USD", status: "PAID", dueDate: "2026-01-31", paid: "200.00", pending: "0" }], payments: [], ...extra });
 
@@ -55,7 +55,7 @@ beforeEach(async () => {
     CREATE TABLE advertising_budgets(expense_project_id uuid);
     INSERT INTO studios VALUES('${id}','Forestly'); INSERT INTO projects VALUES('${project}','${id}','Overhead',true,null,null);
     INSERT INTO commitments VALUES('${commitment}','${project}','Codex',200,'USD','PAID','2026-10-15',null);
-    INSERT INTO payments VALUES('${id}','${commitment}',200,'Recorded','2026-10-15T12:00:00Z','Bluevine');`);
+    INSERT INTO payments VALUES('${id}','${commitment}',200,'Recorded','2026-10-15T12:00:00Z','TestBank');`);
   await pg.exec(readFileSync("drizzle/0030_overhead_planning.sql", "utf8"));
 });
 after(() => pg.close());
@@ -64,7 +64,7 @@ test("saving/editing plans is additive, rejects duplicate active plans and stale
   const before = JSON.stringify((await pg.query("select p.amount,c.amount as commitment_amount,j.project_budget_amount from payments p cross join commitments c cross join projects j")).rows);
   const save = { ...plan, expectedUpdatedAt: null, actorLabel: "Owner" };
   const created = await saveOverheadSchedule(save, db);
-  await assert.rejects(saveOverheadSchedule({ ...save, id: "44444444-4444-4444-8444-444444444444" }, db), /already|existing/);
+  await assert.rejects(saveOverheadSchedule({ ...save, id: "3d59a706-baec-4aff-a7f2-85632da36ba3" }, db), /already|existing/);
   const updated = await saveOverheadSchedule({ ...save, expectedUpdatedAt: created.updatedAt, active: false }, db);
   assert.notEqual(updated.updatedAt, created.updatedAt);
   await assert.rejects(saveOverheadSchedule({ ...save, expectedUpdatedAt: created.updatedAt }, db), /changed/);

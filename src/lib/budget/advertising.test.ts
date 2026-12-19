@@ -30,7 +30,7 @@ beforeEach(async () => {
     CREATE TABLE payments(id uuid PRIMARY KEY,commitment_id uuid REFERENCES commitments(id),amount numeric,status text,method text,paid_at timestamptz);
     CREATE TABLE budget_settings(key text,value text);
     INSERT INTO budget_settings VALUES('robux_to_usd','0.0035');
-    INSERT INTO studios VALUES('${studio}','PartnerStudio','gmg',5000),('${otherStudio}','Forestly','forestly',null);
+    INSERT INTO studios VALUES('${studio}','Studio A','gmg',5000),('${otherStudio}','Forestly','forestly',null);
     INSERT INTO projects VALUES('${project}','Test game','${studio}',500,true,false),('${otherProject}','Other game','${otherStudio}',100,true,false);
     INSERT INTO commitments VALUES('${commitment}','${project}',200,'USD','APPROVED');
     INSERT INTO payments VALUES('${payment}','${commitment}',50,'Recorded','Maple Demo Fund','2026-09-21T04:00:00Z');
@@ -89,7 +89,7 @@ test("centralizing real advertising preserves paid amounts and game allocation c
   await assert.rejects(pg.query("update projects set counts_against_studio_cap=false where id=$1", [adProject]), /cap/);
   for (const amount of ["97.70", "100.00", "100.00"]) {
     const created = await pg.query<{id:string}>("insert into commitments(id,project_id,amount,currency,status) values(gen_random_uuid(),$1,$2,'USD','PAID') returning id", [adProject, amount]);
-    await pg.query("insert into payments values(gen_random_uuid(),$1,$2,'Recorded','Bluevine','2026-10-02T12:00:00Z')", [created.rows[0].id, amount]);
+    await pg.query("insert into payments values(gen_random_uuid(),$1,$2,'Recorded','TestBank','2026-10-02T12:00:00Z')", [created.rows[0].id, amount]);
   }
   const ledger = await getAdvertisingFinancialLedger(db);
   assert.equal(Math.round(ledger.filter(row => !row.gameProjectId).reduce((sum,row) => sum + row.paidUsd,0) * 100), 29770);
@@ -152,7 +152,7 @@ test("baseline date provides account-wide comparisons and Indianapolis business 
 });
 
 test("payer evidence updates use optimistic concurrency and do not infer funding from method", async () => {
-  const input = { paymentId: payment, paidBy: "business" as const, accountLabel: "Bluevine", evidence: "Bank export row matched by owner", notes: null, expectedUpdatedAt: null, actorLabel: "Owner" };
+  const input = { paymentId: payment, paidBy: "business" as const, accountLabel: "TestBank", evidence: "Bank export row matched by owner", notes: null, expectedUpdatedAt: null, actorLabel: "Owner" };
   await assert.rejects(savePaymentFundingDetails({ ...input, evidence: null }, db), /evidence/);
   const saved = await savePaymentFundingDetails(input, db);
   await assert.rejects(savePaymentFundingDetails(input, db), /changed/);
