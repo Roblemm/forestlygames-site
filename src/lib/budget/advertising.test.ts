@@ -18,9 +18,9 @@ import { getAdvertisingFinancialLedger, getAdvertisingGameFinancials } from "./q
 
 const pg = new PGlite();
 const db = drizzle(pg) as unknown as Db;
-const studio = "11111111-1111-4111-8111-111111111111", otherStudio = "22222222-2222-4222-8222-222222222222";
-const project = "33333333-3333-4333-8333-333333333333", otherProject = "44444444-4444-4444-8444-444444444444";
-const commitment = "55555555-5555-4555-8555-555555555555", payment = "66666666-6666-4666-8666-666666666666";
+const studio = "a9edd140-eee2-4430-98f4-301313c6edf1", otherStudio = "ad887a50-7c3b-41da-864a-f393794f73b3";
+const project = "d9f95ccb-dd01-49cc-8013-f352fc462c90", otherProject = "40348a10-8cc0-4f8a-bc16-c6d1565abc6b";
+const commitment = "86591419-8fea-4e04-8274-5944c2f2bbe8", payment = "9cc48db4-1772-48d9-82d2-b654dd7791a1";
 const migration = readFileSync("drizzle/0029_advertising_reconciliation.sql", "utf8");
 beforeEach(async () => {
   await pg.exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public;
@@ -60,7 +60,7 @@ test("strict dates, exact amounts, units and conflicting duplicates are checked 
 });
 
 test("centralizing real advertising preserves paid amounts and game allocation consumption; report-only spend and other currencies stay separate", async () => {
-  const adProject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const adProject = "6ed9e7f3-ea10-4f07-8190-2f66d763f02d";
   await pg.query("insert into budget_settings values($1,$2)", [PartnerStudio_CAP_PAID_SOURCE_ACCOUNT_KEY, "Coffee's PartnerStudio Fund"]);
   const beforeKpis = await getGmgKpis(db);
   const before = await pg.query<{ paid: string }>("select sum(amount)::text paid from payments where status='Recorded'");
@@ -140,8 +140,8 @@ test("baseline date provides account-wide comparisons and Indianapolis business 
   assert.equal(data.postResetPayments.length, 1);
   assert.equal(data.postResetPayments[0].paidBy, "unknown"); // existing method does not identify payer
   assert.equal(data.postResetPayments[0].personLabel, "Test contractor");
-  await pg.exec(`INSERT INTO commitments VALUES('77777777-7777-4777-8777-777777777777','${otherProject}',500,'ROBUX','APPROVED');
-    INSERT INTO payments VALUES('88888888-8888-4888-8888-888888888888','77777777-7777-4777-8777-777777777777',100,'Recorded',null,'2026-09-21T04:00:00Z');`);
+  await pg.exec(`INSERT INTO commitments VALUES('f76b4b01-3b70-476b-a1ca-943040b635f6','${otherProject}',500,'ROBUX','APPROVED');
+    INSERT INTO payments VALUES('b31b5b18-ab13-45f3-80b4-212948caa891','f76b4b01-3b70-476b-a1ca-943040b635f6',100,'Recorded',null,'2026-09-21T04:00:00Z');`);
   const shared = await getAdvertisingDashboardData(db);
   assert.equal(shared.postResetPayments.length, 2);
   assert.equal(shared.postResetPayments.find(p => p.currency === "ROBUX")?.amount, "100");
